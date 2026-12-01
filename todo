@@ -1,0 +1,4 @@
+- comment foncionne le access gate + gated en terme de template ?
+- setup cargo mutant
+- lcov + couverture de test
+- verification compliance par rapport a opentofu

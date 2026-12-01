@@ -18,10 +18,14 @@ fmt-baseline:
 tofu-validate:
   cargo run --quiet -- verify baseline/config --deny-warnings
 
-install:
+# Build and install both the `realmspec` CLI binary and VS Code extension locally
+install: install-cli vscode-install
+
+install-cli:
   cargo install --path crates/cli --force
 
 vscode-package:
+  rm -f editors/vscode/realmspec-vscode-*.vsix
   cd editors/vscode && bun install && bun run package
 
 vscode-install: vscode-package
