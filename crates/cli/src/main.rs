@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use realmspec_codegen_hcl::emit;
 use realmspec_hir::{Program, lower};
-use realmspec_source::{DiagnosticBag, Severity, SourceDb, render_diagnostic};
+use realmspec_source::{DiagnosticBag, Severity, SourceDb, filter_diagnostics, render_diagnostic};
 use realmspec_syntax::{FileAst, format_source, parse_file};
 use serde_json::json;
 
@@ -47,6 +47,10 @@ enum Command {
         /// Print generated files to stdout instead of writing them to disk
         #[arg(long)]
         dry_run: bool,
+
+        /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
+        #[arg(long, value_delimiter = ',')]
+        allow: Vec<String>,
     },
 
     /// Parse, resolve, and run static Keycloak lints without writing any files.
@@ -57,6 +61,10 @@ enum Command {
         /// Exit with non-zero status if any warning is emitted
         #[arg(long)]
         deny_warnings: bool,
+
+        /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
+        #[arg(long, value_delimiter = ',')]
+        allow: Vec<String>,
 
         /// Output format (`text` for terminal, `json` for CI/LLMs, `sarif` for SARIF 2.1.0 / GitHub Code Scanning)
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
@@ -75,6 +83,10 @@ enum Command {
         /// Exit with non-zero status if any RealmSpec warning is emitted
         #[arg(long)]
         deny_warnings: bool,
+
+        /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
+        #[arg(long, value_delimiter = ',')]
+        allow: Vec<String>,
 
         /// Skip `<engine> init -backend=false` (useful with `--keep-dir` already initialized)
         #[arg(long)]
@@ -160,16 +172,19 @@ fn main() -> ExitCode {
             out,
             clean,
             dry_run,
-        } => cmd_build(&input, &out, clean, dry_run, use_color),
+            allow,
+        } => cmd_build(&input, &out, clean, dry_run, &allow, use_color),
         Command::Check {
             input,
             deny_warnings,
+            allow,
             format,
-        } => cmd_check(&input, deny_warnings, format, use_color),
+        } => cmd_check(&input, deny_warnings, &allow, format, use_color),
         Command::Verify {
             input,
             engine,
             deny_warnings,
+            allow,
             no_init,
             skip_if_missing,
             keep_dir,
@@ -177,6 +192,7 @@ fn main() -> ExitCode {
             input: &input,
             engine,
             deny_warnings,
+            allow: &allow,
             no_init,
             skip_if_missing,
             keep_dir: keep_dir.as_deref(),
@@ -222,6 +238,7 @@ fn main() -> ExitCode {
 
 pub(crate) fn load_and_compile(
     input: &Path,
+    cli_allow: &[String],
 ) -> Result<(SourceDb, Vec<FileAst>, Program, DiagnosticBag), String> {
     let paths = collect_realm_files(input)?;
     if paths.is_empty() {
@@ -244,6 +261,7 @@ pub(crate) fn load_and_compile(
 
     let lowered = lower(&asts);
     diags.extend(lowered.diagnostics.items().iter().cloned());
+    let diags = filter_diagnostics(&db, diags, cli_allow);
 
     Ok((db, asts, lowered.program, diags))
 }
@@ -287,9 +305,10 @@ fn cmd_build(
     out_dir: &Path,
     clean: bool,
     dry_run: bool,
+    allow: &[String],
     use_color: bool,
 ) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(input) {
+    let (db, _asts, program, diags) = match load_and_compile(input, allow) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");
@@ -357,8 +376,14 @@ fn cmd_build(
     ExitCode::SUCCESS
 }
 
-fn cmd_check(input: &Path, deny_warnings: bool, format: OutputFormat, use_color: bool) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(input) {
+fn cmd_check(
+    input: &Path,
+    deny_warnings: bool,
+    allow: &[String],
+    format: OutputFormat,
+    use_color: bool,
+) -> ExitCode {
+    let (db, _asts, program, diags) = match load_and_compile(input, allow) {
         Ok(res) => res,
         Err(msg) => {
             match format {
@@ -561,7 +586,7 @@ fn cmd_fmt(input: &Path, check: bool) -> ExitCode {
 }
 
 fn cmd_inspect(stage: InspectStage, input: &Path, use_color: bool) -> ExitCode {
-    let (db, asts, program, diags) = match load_and_compile(input) {
+    let (db, asts, program, diags) = match load_and_compile(input, &[]) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");

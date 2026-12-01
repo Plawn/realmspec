@@ -35,6 +35,7 @@ pub const LINTS: &[(&str, &str, &str)] = &[
         "error",
         "Unknown OIDC client scope (not built-in and not declared via `client_scope`)",
     ),
+    ("E207", "error", "Cyclic composite role inheritance"),
     (
         "W101",
         "warning",
@@ -58,9 +59,65 @@ pub const LINTS: &[(&str, &str, &str)] = &[
         "Realm sets `verify_email = true` without an `smtp` block",
     ),
     (
+        "W301",
+        "warning",
+        "Hardcoded secret/password literal instead of a sensitive `var.*`",
+    ),
+    (
+        "W302",
+        "warning",
+        "Dangerous global wildcard (`*`, `http://*`, `https://*`) in `redirect` or `origins`",
+    ),
+    ("W303", "warning", "Realm disables TLS (`ssl = none`)"),
+    (
+        "W304",
+        "warning",
+        "Public OIDC client disables PKCE (`pkce = none`)",
+    ),
+    (
+        "W305",
+        "warning",
+        "Legacy OAuth2 grant enabled (`implicit_flow` or `direct_access_grants`)",
+    ),
+    (
+        "W306",
+        "warning",
+        "OIDC client enables `standard_flow = true` with an empty `redirect` list",
+    ),
+    (
+        "W307",
+        "warning",
+        "`smtp` configured without TLS (`ssl = false` and `starttls = false`)",
+    ),
+    (
+        "W308",
+        "warning",
+        "Inconsistent `tokens` durations (`access > session_idle` or `session_idle > session_max`)",
+    ),
+    (
+        "W309",
+        "warning",
+        "Self-registration enabled (`registration = true`) without `verify_email = true`",
+    ),
+    (
+        "W310",
+        "warning",
+        "Confidential client omits `secret` (Keycloak will auto-generate a state-only secret)",
+    ),
+    (
+        "W401",
+        "warning",
+        "Variable `var` declared but never referenced",
+    ),
+    (
+        "W402",
+        "warning",
+        "`client_scope` or `flow` declared but never referenced",
+    ),
+    (
         "I204",
         "info",
-        "Auto-enabled `allowAdminRoleMapping = \"true\"` on IdP",
+        "Auto-enabled `allowAdminRoleMapping = \"true\"` on IdP granting `realm-management.*`",
     ),
 ];
 
@@ -218,7 +275,7 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
 mod tests {
     use realmspec_codegen_hcl::emit;
     use realmspec_hir::lower;
-    use realmspec_source::{DiagnosticBag, SourceDb};
+    use realmspec_source::{DiagnosticBag, SourceDb, filter_diagnostics};
     use realmspec_syntax::parse_file;
 
     fn assert_markdown_snippets_compile(label: &str, doc: &str, min_snippets: usize) {
@@ -257,6 +314,7 @@ mod tests {
             diags.extend(parsed.diagnostics);
             let lowered = lower(&[parsed.ast]);
             diags.extend(lowered.diagnostics.items().iter().cloned());
+            let diags = filter_diagnostics(&db, diags, &[]);
 
             assert_eq!(
                 diags.error_count(),
@@ -315,6 +373,11 @@ mod tests {
             "book/src/security-and-ops.md",
             include_str!("../../../book/src/security-and-ops.md"),
             3,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/diagnostics.md",
+            include_str!("../../../book/src/diagnostics.md"),
+            1,
         );
     }
 }

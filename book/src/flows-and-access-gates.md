@@ -78,6 +78,10 @@ realm "demo" {
 
   # Explicit instantiation from a flow template
   flow "finance-browser" from gated(role.finance-user, "Finance")
+
+  flow_bindings {
+    browser = flow.finance-browser
+  }
 }
 ```
 
@@ -99,6 +103,11 @@ var "access_gate_enforced" {
   default = false
 }
 
+var "client_secrets" {
+  type      = map(string)
+  sensitive = true
+}
+
 flow template gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
@@ -114,10 +123,12 @@ flow template gated(required_role, label) {
 
 realm "core" {
   client "grafana" : web {
+    secret   = var.client_secrets["grafana"]
     redirect = ["https://grafana.acme.example/login/generic_oauth"]
   }
 
   client "admin-tool" : web {
+    secret   = var.client_secrets["admin-tool"]
     redirect = ["https://admin.acme.example/callback"]
   }
 

@@ -120,6 +120,11 @@ moved {
   to   = keycloak_role.core__role__admin
 }
 
+var "bot_secret" {
+  type      = string
+  sensitive = true
+}
+
 realm "core" {
   roles {
     reader "Read-only"
@@ -144,11 +149,13 @@ realm "core" {
 
   client "forge" : spa {
     full_scope_allowed = false
+    redirect           = ["https://forge.acme.example/*"]
     default_scopes     = ["roles", "profile", "email", "forge-api"]
     scope_mappings     = [role.admin]
   }
 
   client "bot" : service {
+    secret                = var.bot_secret
     service_account_roles = [role.admin, builtin.realm-management.view-users]
   }
 

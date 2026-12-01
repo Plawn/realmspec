@@ -8,7 +8,7 @@ use std::path::Path;
 
 use realmspec_codegen_hcl::emit;
 use realmspec_hir::lower;
-use realmspec_source::{DiagnosticBag, SourceDb};
+use realmspec_source::{DiagnosticBag, SourceDb, filter_diagnostics};
 use realmspec_syntax::{format_source, parse_file};
 use serde_json::{Value, json};
 
@@ -198,10 +198,11 @@ fn compile_from_args(
         }
         let lowered = lower(&asts);
         diags.extend(lowered.diagnostics.items().iter().cloned());
+        let diags = filter_diagnostics(&db, diags, &[]);
         return Ok((db, lowered.program, diags));
     }
     if let Some(path) = args.get("path").and_then(Value::as_str) {
-        let (db, _asts, prog, diags) = load_and_compile(Path::new(path))?;
+        let (db, _asts, prog, diags) = load_and_compile(Path::new(path), &[])?;
         return Ok((db, prog, diags));
     }
     Err("expected either `path` or `source` argument".to_string())

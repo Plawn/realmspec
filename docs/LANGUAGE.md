@@ -86,6 +86,7 @@ var "keycloak_admin_password" {
   sensitive = true
 }
 
+# realmspec:allow(W401)
 var "client_secrets" {
   type      = map(string)
   sensitive = true
@@ -649,13 +650,28 @@ hcl in realm.demo {
 | `E203` | error | Cross-realm IdP references an undeclared source realm |
 | `E205` | error | `audience = client.<id>` references an unknown client |
 | `E206` | error | Unknown OIDC scope (neither built-in nor declared via `client_scope`) |
+| `E207` | error | Cyclic composite role inheritance |
 | `W101` | warning | Unknown attribute in a block (includes Levenshtein "did you mean ...?" hint) |
 | `W102` | warning | Unknown protocol mapper flag or option |
 | `W202` | warning | Public (`: spa`) client defines a `secret` — remove `secret` or switch to `: web` |
 | `W203` | warning | `service_account_roles` set while `service_accounts = false` — enable `service_accounts = true` or use `: service` |
 | `W204` | warning | IdP maps users to a group with `builtin.realm-management.*` while `allow_admin_role_mapping = false` |
 | `W205` | warning | Realm sets `verify_email = true` without an `smtp { ... }` block |
-| `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an intra-instance IdP |
+| `W301` | warning | Hardcoded secret/password literal instead of a sensitive `var.*` |
+| `W302` | warning | Dangerous global wildcard (`*`, `http://*`, `https://*`) in `redirect` or `origins` |
+| `W303` | warning | Realm disables TLS (`ssl = none`) |
+| `W304` | warning | Public client disables PKCE (`pkce = none`) |
+| `W305` | warning | Legacy OAuth2 grant enabled (`implicit_flow` or `direct_access_grants`) |
+| `W306` | warning | `standard_flow = true` with an empty `redirect` list |
+| `W307` | warning | `smtp` configured without `starttls = true` or `ssl = true` |
+| `W308` | warning | Inconsistent `tokens` durations (`access > session_idle` or `session_idle > session_max`) |
+| `W309` | warning | Self-registration (`registration = true`) without `verify_email = true` |
+| `W310` | warning | Confidential client omits `secret` |
+| `W401` | warning | Variable `var` declared but never referenced |
+| `W402` | warning | `client_scope` or `flow` declared but never referenced |
+| `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an IdP granting `realm-management.*` |
+
+> **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `# realmspec:allow(W305)` above a declaration (or `# realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.
 
 ### Top Pitfalls to Avoid
 1. **Do NOT use `=` inside `roles { ... }`** — write `admin "Description"`, not `admin = "Description"`.

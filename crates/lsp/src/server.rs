@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
 use realmspec_hir::{Program, lower};
-use realmspec_source::{DiagnosticBag, FileId, Severity, SourceDb};
+use realmspec_source::{DiagnosticBag, FileId, Severity, SourceDb, filter_diagnostics};
 use realmspec_syntax::parse_file;
 use serde_json::{Value, json};
 
@@ -254,6 +254,7 @@ impl LspServer {
 
         let lowered = lower(&asts);
         diags.extend(lowered.diagnostics.items().iter().cloned());
+        let diags = filter_diagnostics(&db, diags, &[]);
 
         // Group diagnostics by URI
         let mut per_uri: BTreeMap<String, Vec<Value>> = BTreeMap::new();

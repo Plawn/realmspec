@@ -421,6 +421,181 @@ pub fn render_diagnostic(db: &SourceDb, diag: &Diagnostic, color: bool) -> Strin
     out
 }
 
+/// Filter diagnostics using CLI `--allow` codes and inline comment directives:
+/// - `# realmspec:allow(W303, W305)` (or `// realmspec:allow(...)`) on the same line,
+///   immediately preceding comment lines, or right inside an opening block line.
+/// - `# realmspec:allow-file(W303)` or `#! realmspec:allow(W303)` anywhere in the file.
+///
+/// Only `Warning` and `Info` diagnostics can be suppressed; `Error` diagnostics are never silenced.
+pub fn filter_diagnostics(
+    db: &SourceDb,
+    diags: DiagnosticBag,
+    cli_allow: &[String],
+) -> DiagnosticBag {
+    let cli_codes: Vec<String> = cli_allow
+        .iter()
+        .flat_map(|s| s.split(','))
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    let mut out = DiagnosticBag::new();
+    for diag in diags.items {
+        if diag.severity == Severity::Error {
+            out.push(diag);
+            continue;
+        }
+        let code_up = diag.code.to_ascii_uppercase();
+        if cli_codes.iter().any(|c| c == "ALL" || c == &code_up) {
+            continue;
+        }
+        if !diag.primary_span.is_dummy() {
+            if let Some(file) = db.get(diag.primary_span.file) {
+                if is_suppressed_in_file(file, diag.primary_span, &code_up) {
+                    continue;
+                }
+            }
+        }
+        out.push(diag);
+    }
+    out
+}
+
+fn is_suppressed_in_file(file: &SourceFile, span: Span, code_up: &str) -> bool {
+    let total_lines = file.lines.line_starts.len();
+
+    // 1. File-level directives (`# realmspec:allow-file(...)` or `#! realmspec:allow(...)`)
+    for line_idx in 0..total_lines {
+        let line = file.line_slice(line_idx);
+        if let Some(codes) = parse_file_allow_directive(line) {
+            if codes.iter().any(|c| c == "ALL" || c == code_up) {
+                return true;
+            }
+        }
+    }
+
+    let start_line = file.lines.line_col(span.start).line;
+    let end_line = file
+        .lines
+        .line_col(span.end.saturating_sub(1).max(span.start))
+        .line;
+
+    // 2. Trailing directive on the diagnostic's own start line
+    if line_allows_code(file.line_slice(start_line), code_up) {
+        return true;
+    }
+
+    // 3. Contiguous comment lines immediately preceding `start_line`
+    let mut cur = start_line;
+    while cur > 0 {
+        cur -= 1;
+        let trimmed = file.line_slice(cur).trim();
+        if trimmed.is_empty() {
+            break;
+        }
+        if trimmed.starts_with('#') || trimmed.starts_with("//") {
+            if line_allows_code(trimmed, code_up) {
+                return true;
+            }
+        } else {
+            break;
+        }
+    }
+
+    // 4. For multi-line block spans, also check leading comment lines right inside the opening `{`
+    if end_line > start_line {
+        let mut inside = start_line + 1;
+        while inside <= end_line && inside < total_lines {
+            let trimmed = file.line_slice(inside).trim();
+            if trimmed.is_empty() {
+                inside += 1;
+                continue;
+            }
+            if trimmed.starts_with('#') || trimmed.starts_with("//") {
+                if line_allows_code(trimmed, code_up) {
+                    return true;
+                }
+                inside += 1;
+            } else {
+                break;
+            }
+        }
+    }
+
+    false
+}
+
+fn extract_comment_body(line: &str) -> Option<&str> {
+    let mut in_str = false;
+    let mut escaped = false;
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && in_str {
+            escaped = true;
+        } else if b == b'"' {
+            in_str = !in_str;
+        } else if !in_str {
+            if b == b'#' {
+                return Some(&line[i + 1..]);
+            }
+            if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+                return Some(&line[i + 2..]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_allow_list(after_prefix: &str) -> Option<Vec<String>> {
+    let rest = after_prefix.trim_start().strip_prefix('(')?;
+    let inside = rest.split(')').next()?;
+    let codes: Vec<String> = inside
+        .split(',')
+        .map(|s| s.trim().to_ascii_uppercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if codes.is_empty() { None } else { Some(codes) }
+}
+
+fn parse_file_allow_directive(line: &str) -> Option<Vec<String>> {
+    let trimmed = line.trim();
+    if let Some(rest) = trimmed.strip_prefix("#!") {
+        let body = rest.trim_start();
+        if let Some(after) = body.strip_prefix("realmspec:allow") {
+            return parse_allow_list(after);
+        }
+    }
+    let body = extract_comment_body(line)?.trim_start();
+    if let Some(after) = body.strip_prefix("realmspec:allow-file") {
+        return parse_allow_list(after);
+    }
+    None
+}
+
+fn line_allows_code(line: &str, code_up: &str) -> bool {
+    let Some(body) = extract_comment_body(line) else {
+        return false;
+    };
+    let body = body.trim_start();
+    if let Some(after) = body.strip_prefix("realmspec:allow") {
+        if after.starts_with("-file") {
+            return false;
+        }
+        if let Some(codes) = parse_allow_list(after) {
+            return codes.iter().any(|c| c == "ALL" || c == code_up);
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -455,5 +630,42 @@ mod tests {
         assert!(rendered.contains("core.realm:2:20"));
         assert!(rendered.contains("declared optional here"));
         assert!(rendered.contains("help: remove"));
+    }
+
+    #[test]
+    fn filter_diagnostics_supports_cli_allow_and_inline_directives() {
+        let mut db = SourceDb::new();
+        let src = "# realmspec:allow-file(W303)\nrealm \"dev\" {\n  # realmspec:allow(W305)\n  client \"legacy\" : web {\n    direct_access_grants = true\n  }\n}\n";
+        let fid = db.add_file("dev.realm", src);
+        let mut bag = DiagnosticBag::new();
+        bag.push(Diagnostic::warning(
+            "W303",
+            "ssl none",
+            Span::new(fid, 29, 41),
+        ));
+        bag.push(Diagnostic::warning(
+            "W305",
+            "legacy grant",
+            Span::new(fid, 69, 92),
+        ));
+        bag.push(Diagnostic::warning(
+            "W310",
+            "no secret",
+            Span::new(fid, 69, 92),
+        ));
+        // Errors are never suppressed even by `--allow all`
+        bag.push(Diagnostic::error(
+            "E201",
+            "scope conflict",
+            Span::new(fid, 69, 92),
+        ));
+
+        let filtered = filter_diagnostics(&db, bag.clone(), &[]);
+        let codes: Vec<&str> = filtered.items().iter().map(|d| d.code).collect();
+        assert_eq!(codes, vec!["W310", "E201"]);
+
+        let filtered_cli = filter_diagnostics(&db, bag, &["W310".to_string()]);
+        let codes_cli: Vec<&str> = filtered_cli.items().iter().map(|d| d.code).collect();
+        assert_eq!(codes_cli, vec!["E201"]);
     }
 }

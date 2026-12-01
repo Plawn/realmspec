@@ -21,6 +21,7 @@ pub struct VerifyOptions<'a> {
     pub input: &'a Path,
     pub engine: VerifyEngine,
     pub deny_warnings: bool,
+    pub allow: &'a [String],
     pub no_init: bool,
     pub skip_if_missing: bool,
     pub keep_dir: Option<&'a Path>,
@@ -41,7 +42,7 @@ impl Drop for TempDirGuard {
 }
 
 pub fn cmd_verify(opts: VerifyOptions<'_>) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(opts.input) {
+    let (db, _asts, program, diags) = match load_and_compile(opts.input, opts.allow) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");

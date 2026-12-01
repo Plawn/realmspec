@@ -527,7 +527,12 @@ impl LowerCtx {
                 }
             }
             Some(RealmAttr::Ssl) => {
-                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                let ssl_val = if matches!(attr.value.value, Expr::None) {
+                    Some("none".to_string())
+                } else {
+                    self.expect_ident_or_string_val(&attr.value)
+                };
+                if let Some(s) = ssl_val {
                     if !matches!(s.as_str(), "external" | "all" | "none") {
                         self.diags.push(Diagnostic::error(
                             "E107",
