@@ -739,6 +739,42 @@ impl LowerCtx {
         }
     }
 
+    pub(super) fn set_bool(&mut self, target: &mut bool, expr: &Spanned<Expr>) {
+        if let Some(b) = self.expect_bool_val(expr) {
+            *target = b;
+        }
+    }
+
+    pub(super) fn set_str(&mut self, target: &mut String, expr: &Spanned<Expr>) {
+        if let Some(s) = self.expect_string_val(expr) {
+            *target = s;
+        }
+    }
+
+    pub(super) fn set_ident_or_str(&mut self, target: &mut String, expr: &Spanned<Expr>) {
+        if let Some(s) = self.expect_ident_or_string_val(expr) {
+            *target = s;
+        }
+    }
+
+    pub(super) fn set_int(&mut self, target: &mut i64, expr: &Spanned<Expr>) {
+        if let Some(i) = self.expect_int_val(expr) {
+            *target = i;
+        }
+    }
+
+    pub(super) fn set_duration_secs(&mut self, target: &mut i64, expr: &Spanned<Expr>) {
+        if let Some(s) = self.expect_duration_secs(expr) {
+            *target = s;
+        }
+    }
+
+    pub(super) fn set_str_list(&mut self, target: &mut Vec<String>, expr: &Spanned<Expr>) {
+        if let Some(list) = self.expect_string_list(expr) {
+            *target = list;
+        }
+    }
+
     pub(super) fn expect_string_list(&mut self, expr: &Spanned<Expr>) -> Option<Vec<String>> {
         match &expr.value {
             Expr::List(items) => {

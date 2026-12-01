@@ -27,18 +27,12 @@ impl LowerCtx {
             match item {
                 ClientItem::Attr(attr) => match SamlClientAttr::from_path(&attr.path) {
                     Some(SamlClientAttr::Name) => sc.name = self.expect_string_val(&attr.value),
-                    Some(SamlClientAttr::Enabled) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            sc.enabled = b;
-                        }
-                    }
+                    Some(SamlClientAttr::Enabled) => self.set_bool(&mut sc.enabled, &attr.value),
                     Some(SamlClientAttr::RootUrl) => {
                         sc.root_url = self.expect_string_val(&attr.value)
                     }
                     Some(SamlClientAttr::Redirect) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            sc.valid_redirect_uris = l;
-                        }
+                        self.set_str_list(&mut sc.valid_redirect_uris, &attr.value)
                     }
                     Some(SamlClientAttr::AcsUrl) => {
                         sc.assertion_consumer_post_url = self.expect_string_val(&attr.value)
@@ -47,19 +41,13 @@ impl LowerCtx {
                         sc.master_saml_processing_url = self.expect_string_val(&attr.value)
                     }
                     Some(SamlClientAttr::SignDocuments) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            sc.sign_documents = b;
-                        }
+                        self.set_bool(&mut sc.sign_documents, &attr.value)
                     }
                     Some(SamlClientAttr::SignAssertions) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            sc.sign_assertions = b;
-                        }
+                        self.set_bool(&mut sc.sign_assertions, &attr.value)
                     }
                     Some(SamlClientAttr::NameIdFormat) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            sc.name_id_format = s;
-                        }
+                        self.set_ident_or_str(&mut sc.name_id_format, &attr.value)
                     }
                     None => self.warn_unknown_attr(
                         &attr.path,
@@ -114,20 +102,12 @@ impl LowerCtx {
         for attr in &decl.attrs {
             match AuthzAttr::from_path(&attr.path) {
                 Some(AuthzAttr::PolicyEnforcementMode) => {
-                    if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                        policy_enforcement_mode = s;
-                    }
+                    self.set_ident_or_str(&mut policy_enforcement_mode, &attr.value)
                 }
                 Some(AuthzAttr::DecisionStrategy) => {
-                    if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                        decision_strategy = s;
-                    }
+                    self.set_ident_or_str(&mut decision_strategy, &attr.value)
                 }
-                Some(AuthzAttr::Scopes) => {
-                    if let Some(l) = self.expect_string_list(&attr.value) {
-                        scopes = l;
-                    }
-                }
+                Some(AuthzAttr::Scopes) => self.set_str_list(&mut scopes, &attr.value),
                 None => self.warn_unknown_attr(&attr.path, "authorization", AuthzAttr::SPECS),
             }
         }
@@ -137,16 +117,8 @@ impl LowerCtx {
             let mut rscopes = Vec::new();
             for attr in &r.attrs {
                 match AuthzResourceAttr::from_path(&attr.path) {
-                    Some(AuthzResourceAttr::Uris) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            uris = l;
-                        }
-                    }
-                    Some(AuthzResourceAttr::Scopes) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            rscopes = l;
-                        }
-                    }
+                    Some(AuthzResourceAttr::Uris) => self.set_str_list(&mut uris, &attr.value),
+                    Some(AuthzResourceAttr::Scopes) => self.set_str_list(&mut rscopes, &attr.value),
                     None => self.warn_unknown_attr(
                         &attr.path,
                         &format!("resource `{}`", r.name.value),
@@ -167,15 +139,9 @@ impl LowerCtx {
             for attr in &p.attrs {
                 match AuthzPolicyAttr::from_path(&attr.path) {
                     Some(AuthzPolicyAttr::DecisionStrategy) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            ds = s;
-                        }
+                        self.set_ident_or_str(&mut ds, &attr.value)
                     }
-                    Some(AuthzPolicyAttr::Logic) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            logic = s;
-                        }
-                    }
+                    Some(AuthzPolicyAttr::Logic) => self.set_ident_or_str(&mut logic, &attr.value),
                     Some(AuthzPolicyAttr::Roles) => {
                         if let Expr::List(items) = &attr.value.value {
                             for it in items {
@@ -217,25 +183,11 @@ impl LowerCtx {
             for attr in &p.attrs {
                 match AuthzPermAttr::from_path(&attr.path) {
                     Some(AuthzPermAttr::DecisionStrategy) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            ds = s;
-                        }
+                        self.set_ident_or_str(&mut ds, &attr.value)
                     }
-                    Some(AuthzPermAttr::Resources) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            pres = l;
-                        }
-                    }
-                    Some(AuthzPermAttr::Scopes) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            pscopes = l;
-                        }
-                    }
-                    Some(AuthzPermAttr::Policies) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            policies = l;
-                        }
-                    }
+                    Some(AuthzPermAttr::Resources) => self.set_str_list(&mut pres, &attr.value),
+                    Some(AuthzPermAttr::Scopes) => self.set_str_list(&mut pscopes, &attr.value),
+                    Some(AuthzPermAttr::Policies) => self.set_str_list(&mut policies, &attr.value),
                     None => self.warn_unknown_attr(
                         &attr.path,
                         &format!("permission `{}`", p.name.value),

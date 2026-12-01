@@ -154,11 +154,7 @@ impl LowerCtx {
     fn apply_idp_attr(&mut self, alias: &str, draft: &mut IdpDraft, attr: &Attr) {
         match IdpAttr::from_path(&attr.path) {
             Some(IdpAttr::DisplayName) => draft.display_name = self.expect_string_val(&attr.value),
-            Some(IdpAttr::Enabled) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    draft.enabled = b;
-                }
-            }
+            Some(IdpAttr::Enabled) => self.set_bool(&mut draft.enabled, &attr.value),
             Some(IdpAttr::When) => {
                 draft.when = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
             }
@@ -178,31 +174,15 @@ impl LowerCtx {
             Some(IdpAttr::Secret) => {
                 draft.ext_secret = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
             }
-            Some(IdpAttr::DefaultScopes) => {
-                if let Some(s) = self.expect_string_val(&attr.value) {
-                    draft.default_scopes = s;
-                }
-            }
+            Some(IdpAttr::DefaultScopes) => self.set_str(&mut draft.default_scopes, &attr.value),
             Some(IdpAttr::ValidateSignature) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    draft.validate_signature = b;
-                }
+                self.set_bool(&mut draft.validate_signature, &attr.value)
             }
             Some(IdpAttr::BackchannelSupported) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    draft.backchannel_supported = b;
-                }
+                self.set_bool(&mut draft.backchannel_supported, &attr.value)
             }
-            Some(IdpAttr::TrustEmail) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    draft.trust_email = b;
-                }
-            }
-            Some(IdpAttr::StoreToken) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    draft.store_token = b;
-                }
-            }
+            Some(IdpAttr::TrustEmail) => self.set_bool(&mut draft.trust_email, &attr.value),
+            Some(IdpAttr::StoreToken) => self.set_bool(&mut draft.store_token, &attr.value),
             Some(IdpAttr::SyncMode) => {
                 if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
                     draft.sync_mode = s.to_uppercase();
@@ -765,24 +745,12 @@ impl LowerCtx {
                     Some(SamlIdpAttr::DisplayName) => {
                         saml.display_name = self.expect_string_val(&attr.value)
                     }
-                    Some(SamlIdpAttr::Enabled) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            saml.enabled = b;
-                        }
-                    }
+                    Some(SamlIdpAttr::Enabled) => self.set_bool(&mut saml.enabled, &attr.value),
                     Some(SamlIdpAttr::When) => {
                         saml.when = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
                     }
-                    Some(SamlIdpAttr::EntityId) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            saml.entity_id = s;
-                        }
-                    }
-                    Some(SamlIdpAttr::SsoUrl) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            saml.sso_url = s;
-                        }
-                    }
+                    Some(SamlIdpAttr::EntityId) => self.set_str(&mut saml.entity_id, &attr.value),
+                    Some(SamlIdpAttr::SsoUrl) => self.set_str(&mut saml.sso_url, &attr.value),
                     Some(SamlIdpAttr::SloUrl) => saml.slo_url = self.expect_string_val(&attr.value),
                     Some(SamlIdpAttr::SigningCertificate) => {
                         saml.signing_certificate =
@@ -797,9 +765,7 @@ impl LowerCtx {
                         }
                     }
                     Some(SamlIdpAttr::TrustEmail) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            saml.trust_email = b;
-                        }
+                        self.set_bool(&mut saml.trust_email, &attr.value)
                     }
                     Some(SamlIdpAttr::FirstBrokerLoginFlow) => {
                         saml.first_broker_login_flow = self.expect_ident_or_string_val(&attr.value)

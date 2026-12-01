@@ -78,21 +78,17 @@ fn emit_migrations_file(moved: &[MovedBlock], imports: &[ImportBlock]) -> String
 
 pub(crate) fn emit_migrations(w: &mut HclWriter, moved: &[MovedBlock], imports: &[ImportBlock]) {
     for m in moved {
-        w.line("moved {");
-        w.indent();
-        w.attr_raw("from", &m.from);
-        w.attr_raw("to", &m.to);
-        w.dedent();
-        w.line("}");
+        w.block("moved", |w| {
+            w.attr_raw("from", &m.from);
+            w.attr_raw("to", &m.to);
+        });
         w.blank();
     }
     for imp in imports {
-        w.line("import {");
-        w.indent();
-        w.attr_raw("to", &imp.to);
-        w.attr_expr("id", &imp.id);
-        w.dedent();
-        w.line("}");
+        w.block("import", |w| {
+            w.attr_raw("to", &imp.to);
+            w.attr_expr("id", &imp.id);
+        });
         w.blank();
     }
 }
@@ -113,45 +109,32 @@ fn emit_provider(cfg: &ProviderConfig) -> String {
     let mut w = HclWriter::new();
     w.raw(GENERATED_HEADER);
 
-    w.line("terraform {");
-    w.indent();
-    if let Some(req) = &cfg.required_version {
-        w.attr_str("required_version", req);
-    }
-    w.blank();
-    w.line("required_providers {");
-    w.indent();
-    w.line("keycloak = {");
-    w.indent();
-    w.attr_str("source", "keycloak/keycloak");
-    if let Some(ver) = &cfg.provider_version {
-        w.attr_str("version", ver);
-    }
-    w.dedent();
-    w.line("}");
-    w.dedent();
-    w.line("}");
-    if let Some(path) = &cfg.backend_local {
+    w.block("terraform", |w| {
+        w.opt_str("required_version", cfg.required_version.as_deref());
         w.blank();
-        w.line("backend \"local\" {");
-        w.indent();
-        w.attr_str("path", path);
-        w.dedent();
-        w.line("}");
-    }
-    w.dedent();
-    w.line("}");
+        w.block("required_providers", |w| {
+            w.block("keycloak =", |w| {
+                w.attr_str("source", "keycloak/keycloak");
+                w.opt_str("version", cfg.provider_version.as_deref());
+            });
+        });
+        w.opt_block(
+            "backend \"local\"",
+            cfg.backend_local.as_ref(),
+            |w, path| {
+                w.attr_str("path", path);
+            },
+        );
+    });
     w.blank();
 
-    w.line("provider \"keycloak\" {");
-    w.indent();
-    w.attr_expr("url", &cfg.url);
-    w.attr_str("realm", &cfg.realm);
-    w.attr_str("client_id", &cfg.client_id);
-    w.attr_expr("username", &cfg.username);
-    w.attr_expr("password", &cfg.password);
-    w.dedent();
-    w.line("}");
+    w.block("provider \"keycloak\"", |w| {
+        w.attr_expr("url", &cfg.url);
+        w.attr_str("realm", &cfg.realm);
+        w.attr_str("client_id", &cfg.client_id);
+        w.attr_expr("username", &cfg.username);
+        w.attr_expr("password", &cfg.password);
+    });
 
     w.finish()
 }
@@ -164,20 +147,14 @@ fn emit_variables(vars: &BTreeMap<VarName, TfVar>) -> String {
         if i > 0 {
             w.blank();
         }
-        w.line(&format!("variable \"{}\" {{", escape_hcl(&var.name)));
-        w.indent();
-        if let Some(desc) = &var.description {
-            w.attr_str("description", desc);
-        }
-        w.attr_raw("type", &var.var_type);
-        if let Some(default) = &var.default {
-            w.attr_expr("default", default);
-        }
-        if var.sensitive {
-            w.attr_bool("sensitive", true);
-        }
-        w.dedent();
-        w.line("}");
+        w.block(&format!("variable \"{}\"", escape_hcl(&var.name)), |w| {
+            w.opt_str("description", var.description.as_deref());
+            w.attr_raw("type", &var.var_type);
+            w.opt_expr("default", var.default.as_ref());
+            if var.sensitive {
+                w.attr_bool("sensitive", true);
+            }
+        });
     }
 
     w.finish()

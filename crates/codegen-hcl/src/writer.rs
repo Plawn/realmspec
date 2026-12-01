@@ -1,5 +1,6 @@
 //! HCL pretty-printer, expression formatter, and deterministic OpenTofu address NewType (`TfAddr`).
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Deref;
 
@@ -240,12 +241,70 @@ impl HclWriter {
         self.blank();
     }
 
+    /// Emit a `# ── title ──` section and run `body` for each item when `items` is non-empty.
+    pub(crate) fn section_for<T>(
+        &mut self,
+        title: &str,
+        items: impl IntoIterator<Item = T>,
+        mut body: impl FnMut(&mut Self, T),
+    ) {
+        let mut iter = items.into_iter().peekable();
+        if iter.peek().is_none() {
+            return;
+        }
+        self.blank();
+        self.section(title);
+        for item in iter {
+            body(self, item);
+        }
+    }
+
+    /// Emit an indented HCL block (`{header} {\n  ...\n}`).
+    pub(crate) fn block(&mut self, header: &str, body: impl FnOnce(&mut Self)) {
+        self.line(&format!("{header} {{"));
+        self.indent();
+        body(self);
+        self.dedent();
+        self.line("}");
+    }
+
+    /// Emit a blank line followed by an indented HCL block when `opt` is `Some`.
+    pub(crate) fn opt_block<T>(
+        &mut self,
+        header: &str,
+        opt: Option<&T>,
+        body: impl FnOnce(&mut Self, &T),
+    ) {
+        if let Some(val) = opt {
+            self.blank();
+            self.block(header, |w| body(w, val));
+        }
+    }
+
+    /// Emit a top-level `resource "<tf_type>" "<addr>" { ... }` followed by a blank line.
+    pub(crate) fn resource(&mut self, tf_type: &str, addr: &str, body: impl FnOnce(&mut Self)) {
+        self.block(&format!("resource \"{tf_type}\" \"{addr}\""), body);
+        self.blank();
+    }
+
+    /// Emit a top-level `data "<tf_type>" "<addr>" { ... }` followed by a blank line.
+    pub(crate) fn data(&mut self, tf_type: &str, addr: &str, body: impl FnOnce(&mut Self)) {
+        self.block(&format!("data \"{tf_type}\" \"{addr}\""), body);
+        self.blank();
+    }
+
     pub(crate) fn attr_raw(&mut self, key: &str, raw_val: &str) {
         self.line(&format!("{} = {}", format_key(key), raw_val));
     }
 
     pub(crate) fn attr_str(&mut self, key: &str, val: &str) {
         self.line(&format!("{} = \"{}\"", format_key(key), escape_hcl(val)));
+    }
+
+    pub(crate) fn opt_str(&mut self, key: &str, val: Option<&str>) {
+        if let Some(v) = val {
+            self.attr_str(key, v);
+        }
     }
 
     pub(crate) fn attr_bool(&mut self, key: &str, val: bool) {
@@ -260,8 +319,50 @@ impl HclWriter {
         self.line(&format!("{} = {}", format_key(key), val));
     }
 
+    pub(crate) fn opt_int(&mut self, key: &str, val: Option<i64>) {
+        if let Some(v) = val {
+            self.attr_int(key, v);
+        }
+    }
+
     pub(crate) fn attr_expr(&mut self, key: &str, expr: &HclExpr) {
         self.line(&format!("{} = {}", format_key(key), format_hcl_expr(expr)));
+    }
+
+    pub(crate) fn opt_expr(&mut self, key: &str, expr: Option<&HclExpr>) {
+        if let Some(e) = expr {
+            self.attr_expr(key, e);
+        }
+    }
+
+    pub(crate) fn non_empty_str_list<S: AsRef<str>>(&mut self, key: &str, items: &[S]) {
+        if !items.is_empty() {
+            self.attr_str_list(key, items);
+        }
+    }
+
+    pub(crate) fn non_empty_raw_list(&mut self, key: &str, items: &[String]) {
+        if !items.is_empty() {
+            self.attr_raw_list(key, items);
+        }
+    }
+
+    pub(crate) fn map_attr(&mut self, key: &str, entries: &BTreeMap<String, String>) {
+        if entries.is_empty() {
+            return;
+        }
+        self.block(&format!("{} =", format_key(key)), |w| {
+            for (k, v) in entries {
+                w.attr_str(k, v);
+            }
+        });
+    }
+
+    pub(crate) fn hcl_snippets(&mut self, snippets: &[String]) {
+        for snippet in snippets {
+            self.blank();
+            self.indented_snippet(snippet);
+        }
     }
 
     pub(crate) fn attr_str_list<S: AsRef<str>>(&mut self, key: &str, items: &[S]) {

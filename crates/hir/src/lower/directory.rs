@@ -17,22 +17,10 @@ impl LowerCtx {
         let mut domains = Vec::new();
         for attr in &decl.attrs {
             match OrgAttr::from_path(&attr.path) {
-                Some(OrgAttr::Alias) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        alias = s;
-                    }
-                }
+                Some(OrgAttr::Alias) => self.set_str(&mut alias, &attr.value),
                 Some(OrgAttr::Description) => description = self.expect_string_val(&attr.value),
-                Some(OrgAttr::Enabled) => {
-                    if let Some(b) = self.expect_bool_val(&attr.value) {
-                        enabled = b;
-                    }
-                }
-                Some(OrgAttr::Domains) => {
-                    if let Some(l) = self.expect_string_list(&attr.value) {
-                        domains = l;
-                    }
-                }
+                Some(OrgAttr::Enabled) => self.set_bool(&mut enabled, &attr.value),
+                Some(OrgAttr::Domains) => self.set_str_list(&mut domains, &attr.value),
                 None => self.warn_unknown_attr(
                     &attr.path,
                     &format!("organization `{name}`"),
@@ -73,49 +61,19 @@ impl LowerCtx {
 
         for attr in &decl.attrs {
             match LdapAttr::from_path(&attr.path) {
-                Some(LdapAttr::ConnectionUrl) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        connection_url = s;
-                    }
-                }
-                Some(LdapAttr::UsersDn) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        users_dn = s;
-                    }
-                }
+                Some(LdapAttr::ConnectionUrl) => self.set_str(&mut connection_url, &attr.value),
+                Some(LdapAttr::UsersDn) => self.set_str(&mut users_dn, &attr.value),
                 Some(LdapAttr::BindDn) => bind_dn = self.expect_string_val(&attr.value),
                 Some(LdapAttr::BindCredential) => {
                     bind_credential = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
                 }
-                Some(LdapAttr::Vendor) => {
-                    if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                        vendor = s;
-                    }
-                }
-                Some(LdapAttr::EditMode) => {
-                    if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                        edit_mode = s;
-                    }
-                }
-                Some(LdapAttr::UsernameAttr) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        username_attr = s;
-                    }
-                }
-                Some(LdapAttr::RdnAttr) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        rdn_attr = s;
-                    }
-                }
-                Some(LdapAttr::UuidAttr) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        uuid_attr = s;
-                    }
-                }
+                Some(LdapAttr::Vendor) => self.set_ident_or_str(&mut vendor, &attr.value),
+                Some(LdapAttr::EditMode) => self.set_ident_or_str(&mut edit_mode, &attr.value),
+                Some(LdapAttr::UsernameAttr) => self.set_str(&mut username_attr, &attr.value),
+                Some(LdapAttr::RdnAttr) => self.set_str(&mut rdn_attr, &attr.value),
+                Some(LdapAttr::UuidAttr) => self.set_str(&mut uuid_attr, &attr.value),
                 Some(LdapAttr::UserClasses) => {
-                    if let Some(l) = self.expect_string_list(&attr.value) {
-                        user_object_classes = l;
-                    }
+                    self.set_str_list(&mut user_object_classes, &attr.value)
                 }
                 None => {
                     self.warn_unknown_attr(&attr.path, &format!("ldap `{name}`"), LdapAttr::SPECS)
@@ -137,30 +95,16 @@ impl LowerCtx {
             let mut membership_attr = "member".to_string();
             for attr in &sg.attrs {
                 match LdapGroupSyncAttr::from_path(&attr.path) {
-                    Some(LdapGroupSyncAttr::GroupsDn) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            groups_dn = s;
-                        }
-                    }
-                    Some(LdapGroupSyncAttr::Mode) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            mode = s;
-                        }
-                    }
+                    Some(LdapGroupSyncAttr::GroupsDn) => self.set_str(&mut groups_dn, &attr.value),
+                    Some(LdapGroupSyncAttr::Mode) => self.set_ident_or_str(&mut mode, &attr.value),
                     Some(LdapGroupSyncAttr::GroupNameAttr) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            group_name_attr = s;
-                        }
+                        self.set_str(&mut group_name_attr, &attr.value)
                     }
                     Some(LdapGroupSyncAttr::GroupClasses) => {
-                        if let Some(l) = self.expect_string_list(&attr.value) {
-                            group_object_classes = l;
-                        }
+                        self.set_str_list(&mut group_object_classes, &attr.value)
                     }
                     Some(LdapGroupSyncAttr::MembershipAttr) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            membership_attr = s;
-                        }
+                        self.set_str(&mut membership_attr, &attr.value)
                     }
                     None => {
                         self.warn_unknown_attr(&attr.path, "sync_groups", LdapGroupSyncAttr::SPECS)
@@ -220,23 +164,15 @@ impl LowerCtx {
                 Some(UserAttr::Email) => user.email = self.expect_string_val(&attr.value),
                 Some(UserAttr::FirstName) => user.first_name = self.expect_string_val(&attr.value),
                 Some(UserAttr::LastName) => user.last_name = self.expect_string_val(&attr.value),
-                Some(UserAttr::Enabled) => {
-                    if let Some(b) = self.expect_bool_val(&attr.value) {
-                        user.enabled = b;
-                    }
-                }
+                Some(UserAttr::Enabled) => self.set_bool(&mut user.enabled, &attr.value),
                 Some(UserAttr::EmailVerified) => {
-                    if let Some(b) = self.expect_bool_val(&attr.value) {
-                        user.email_verified = b;
-                    }
+                    self.set_bool(&mut user.email_verified, &attr.value)
                 }
                 Some(UserAttr::InitialPassword) => {
                     user.initial_password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
                 }
                 Some(UserAttr::Temporary) => {
-                    if let Some(b) = self.expect_bool_val(&attr.value) {
-                        user.temporary_password = b;
-                    }
+                    self.set_bool(&mut user.temporary_password, &attr.value)
                 }
                 Some(UserAttr::Roles) => {
                     if let Expr::List(items) = &attr.value.value {

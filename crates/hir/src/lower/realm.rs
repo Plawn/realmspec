@@ -450,6 +450,19 @@ impl LowerCtx {
         }
     }
 
+    fn set_realm_bool(
+        &mut self,
+        realm_name: &str,
+        expr: &realmspec_source::Spanned<Expr>,
+        apply: impl FnOnce(&mut Realm, bool),
+    ) {
+        if let Some(b) = self.expect_bool_val(expr) {
+            if let Some(r) = self.program.realms.get_mut(realm_name) {
+                apply(r, b);
+            }
+        }
+    }
+
     fn apply_realm_attr(&mut self, realm_name: &str, attr: &Attr) {
         match RealmAttr::from_path(&attr.path) {
             Some(RealmAttr::DisplayName) => {
@@ -460,60 +473,32 @@ impl LowerCtx {
                 }
             }
             Some(RealmAttr::Enabled) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.enabled = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.enabled = b)
             }
             Some(RealmAttr::Registration) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.registration_allowed = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.registration_allowed = b)
             }
             Some(RealmAttr::ResetPassword) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.reset_password_allowed = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.reset_password_allowed = b)
             }
             Some(RealmAttr::LoginWithEmail) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.login_with_email_allowed = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| {
+                    r.login_with_email_allowed = b
+                })
             }
             Some(RealmAttr::DuplicateEmails) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.duplicate_emails_allowed = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| {
+                    r.duplicate_emails_allowed = b
+                })
             }
             Some(RealmAttr::RememberMe) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.remember_me = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.remember_me = b)
             }
             Some(RealmAttr::VerifyEmail) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.verify_email = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.verify_email = b)
             }
             Some(RealmAttr::EditUsername) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.edit_username_allowed = b;
-                    }
-                }
+                self.set_realm_bool(realm_name, &attr.value, |r, b| r.edit_username_allowed = b)
             }
             Some(RealmAttr::Ssl) => {
                 let ssl_val = if matches!(attr.value.value, Expr::None) {

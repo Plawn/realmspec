@@ -321,16 +321,8 @@ impl LowerCtx {
     fn apply_client_attr(&mut self, realm_name: &str, client: &mut Client, attr: &Attr) {
         match ClientAttr::from_path(&attr.path) {
             Some(ClientAttr::Name) => client.name = self.expect_string_val(&attr.value),
-            Some(ClientAttr::Enabled) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.enabled = b;
-                }
-            }
-            Some(ClientAttr::Public) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.public = b;
-                }
-            }
+            Some(ClientAttr::Enabled) => self.set_bool(&mut client.enabled, &attr.value),
+            Some(ClientAttr::Public) => self.set_bool(&mut client.public, &attr.value),
             Some(ClientAttr::Secret) => {
                 client.secret = match &attr.value.value {
                     Expr::None => None,
@@ -343,40 +335,22 @@ impl LowerCtx {
                     _ => self.expect_ident_or_string_val(&attr.value),
                 };
             }
-            Some(ClientAttr::StandardFlow) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.standard_flow = b;
-                }
-            }
-            Some(ClientAttr::ImplicitFlow) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.implicit_flow = b;
-                }
-            }
+            Some(ClientAttr::StandardFlow) => self.set_bool(&mut client.standard_flow, &attr.value),
+            Some(ClientAttr::ImplicitFlow) => self.set_bool(&mut client.implicit_flow, &attr.value),
             Some(ClientAttr::DirectAccessGrants) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.direct_access_grants = b;
-                }
+                self.set_bool(&mut client.direct_access_grants, &attr.value)
             }
             Some(ClientAttr::ServiceAccounts) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.service_accounts = b;
-                }
+                self.set_bool(&mut client.service_accounts, &attr.value)
             }
             Some(ClientAttr::FullScopeAllowed) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.full_scope_allowed = b;
-                }
+                self.set_bool(&mut client.full_scope_allowed, &attr.value)
             }
             Some(ClientAttr::FrontchannelLogout) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.frontchannel_logout = b;
-                }
+                self.set_bool(&mut client.frontchannel_logout, &attr.value)
             }
             Some(ClientAttr::BackchannelLogoutSession) => {
-                if let Some(b) = self.expect_bool_val(&attr.value) {
-                    client.backchannel_logout_session = b;
-                }
+                self.set_bool(&mut client.backchannel_logout_session, &attr.value)
             }
             Some(ClientAttr::RootUrl) => client.root_url = self.expect_string_val(&attr.value),
             Some(ClientAttr::BaseUrl) => client.base_url = self.expect_string_val(&attr.value),
