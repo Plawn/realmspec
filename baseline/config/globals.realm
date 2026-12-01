@@ -1,4 +1,4 @@
-# Provider, variables OpenTofu, templates partagés (baseline acme.example)
+// Provider, variables OpenTofu, templates partagés (baseline acme.example)
 
 provider keycloak {
   required_version = ">= 1.11"
@@ -29,7 +29,7 @@ var partner_client_secret: secret = ""
 /// Attache les flows gated-<app> aux clients. Remplir les groupes apps/* AVANT de passer à true.
 var access_gate_enforced: bool = false
 
-# ── External IdPs ────────────────────────────────────────────────────────────
+// ── External IdPs ────────────────────────────────────────────────────────────
 
 /// External partner Keycloak realm (`internal`)
 extern idp partner : keycloak_oidc {
@@ -37,7 +37,7 @@ extern idp partner : keycloak_oidc {
   issuer       = "https://identity.partner.example/realms/internal"
 }
 
-# ── Templates ────────────────────────────────────────────────────────────────
+// ── Templates ────────────────────────────────────────────────────────────────
 
 template realm standard {
   enabled          = true

@@ -6,7 +6,7 @@ When you point `realmspec` at a directory, it recursively loads every `*.realm` 
 
 - Put shared `provider`, `var`, `extern idp`/`extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
 - Put each realm in its own file (`core.realm`, `orbit.realm`, `ledger.realm`).
-- Cross-realm references like `idp "core" from realm.core` resolve automatically across files.
+- Cross-realm references like `idp from realm.core` resolve automatically across files.
 
 ## Typed Reference Paths
 
@@ -57,9 +57,9 @@ realm "dev" {
 
 ## Values, Strong Types & External Symbols
 
-- **Comments**: `#`, `//`, and `///` doc comments (compiled to `description` on `var` declarations)
+- **Comments**: `//` and `///` doc comments (compiled to `description` on `var` declarations)
 - **Identifiers**: letters, digits, `_`, and `-` (hyphens work cleanly: `grafana-admin`, `wg-portal`)
 - **Special literal**: `none` (clears `theme = none`, disables `pkce = none`, or skips `all_group = none`)
 - **Expressions**: `var.client_secrets.grafana`, `var.partner_secret != ""`, `!a && b`
 - **Strong variable types**: `secret`, `url`, `email`, `duration`, `string`, `bool`, `number`, `any`, `map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })` — statically checked and compiled to OpenTofu `sensitive` + `validation` blocks.
-- **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp "partner" from partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.
+- **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp from partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.

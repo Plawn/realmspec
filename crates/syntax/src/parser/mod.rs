@@ -422,25 +422,6 @@ impl Parser {
         }
     }
 
-    pub(super) fn parse_extern_decl(&mut self, doc: Option<String>) -> Option<(bool, ExternDecl)> {
-        let start = self.expect_kw("extern")?;
-        let kind = self.expect_ident()?;
-        let is_scope = match kind.value.as_str() {
-            "scope" => true,
-            "claim" => false,
-            other => {
-                self.diags.push(Diagnostic::error(
-                    "E010",
-                    format!("expected `scope` or `claim` after `extern`, found `{other}`"),
-                    kind.span,
-                ));
-                return None;
-            }
-        };
-        let decl = self.parse_extern_symbol_tail(start, is_scope, doc)?;
-        Some((is_scope, decl))
-    }
-
     fn parse_extern_symbol_tail(
         &mut self,
         start: Span,
@@ -555,7 +536,7 @@ impl Parser {
 
     fn parse_extern_group_decl(&mut self, doc: Option<String>) -> Option<ExternGroupDecl> {
         let start = self.expect_kw("group")?;
-        let name = self.expect_ident_or_string()?;
+        let name = self.expect_string()?;
         let mut end = name.span;
         let mut children = Vec::new();
         if self.eat(&TokenKind::LBrace).is_some() {
@@ -597,18 +578,18 @@ impl Parser {
 
     fn parse_top_hcl(&mut self) -> Option<TopHclDecl> {
         let start = self.expect_kw("hcl")?;
-        let target_realm = if self.eat_kw("in").is_some() {
-            Some(self.parse_path()?)
-        } else {
-            None
-        };
+        if self.at_kw("in") {
+            let sp = self.cur().span;
+            self.diags.push(Diagnostic::error(
+                "E010",
+                "`hcl in realm.<name> { ... }` was removed; place `hcl_resource { ... }` directly inside `realm \"<name>\" { ... }`",
+                sp,
+            ));
+            return None;
+        }
         let body = self.expect_raw_block()?;
         let span = start.merge(body.span);
-        Some(TopHclDecl {
-            target_realm,
-            body,
-            span,
-        })
+        Some(TopHclDecl { body, span })
     }
 
     fn parse_var_decl(&mut self, doc: Option<String>) -> Option<VarDecl> {
@@ -644,7 +625,7 @@ impl Parser {
 
     fn parse_provider_decl(&mut self) -> Option<ProviderDecl> {
         let start = self.expect_kw("provider")?;
-        let name = self.expect_ident_or_string()?;
+        let name = self.expect_ident()?;
         let (attrs, end) = self.parse_attr_block()?;
         Some(ProviderDecl {
             name,

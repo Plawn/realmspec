@@ -12,11 +12,11 @@ Run `realmspec check <path>` with:
 To acknowledge a legitimate exception without disabling a lint globally, add a comment directive right above the declaration (or on the same line, or at the top of the file):
 
 ```realmspec
-# realmspec:allow-file(W303)
+// realmspec:allow-file(W303)
 realm "local-dev" {
   ssl = none
 
-  # realmspec:allow(W305, W310)
+  // realmspec:allow(W305, W310)
   client "legacy" : web {
     direct_access_grants = true
     redirect             = ["http://localhost:8080/*"]
@@ -24,7 +24,7 @@ realm "local-dev" {
 }
 ```
 
-Both `# realmspec:allow(W305)` (also `#realmspec:allow(...)` / `// realmspec:allow(...)`) and file-level `# realmspec:allow-file(...)` / `#! realmspec:allow(...)` work identically across CLI (`check`, `build`, `verify`) and VS Code (`realmspec lsp`).
+Use `// realmspec:allow(W305)` for a single declaration and `// realmspec:allow-file(W303)` for an entire file — both work identically across CLI (`check`, `build`, `verify`) and VS Code (`realmspec lsp`).
 
 In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`) is a clickable LSP 3.17 `codeDescription` link pointing directly to its section below.
 
@@ -70,7 +70,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | [`W309`](#w309) | warning | — | Self-registration enabled (`registration = true`) without `verify_email = true` |
 | [`W310`](#w310) | warning | — | Confidential client omits `secret` |
 | [`W401`](#w401) | warning | — | Variable `var` declared but never referenced |
-| [`W402`](#w402) | warning | — | `client_scope` or `flow` declared but never referenced |
+| [`W402`](#w402) | warning | — | `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
 | [`I204`](#i204) | info | Yes | Auto-enabled `allowAdminRoleMapping = "true"` on an IdP granting admin roles |
 
 ---

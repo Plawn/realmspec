@@ -226,7 +226,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
     assert!(!smtp_labels.contains(&"brute_force"));
 
     // 11. Hover on an attribute name inside `smtp { starttls = true }` shows AttrSpec doc
-    let smtp_hover_src = "realm \"r\" {\n  smtp {\n    host = \"mail.example.com\"\n    from = \"a@b.c\"\n    from_display_name = \"Auth\"\n    starttls = true\n  }\n}\n";
+    let smtp_hover_src = "realm \"r\" {\n  smtp {\n    host = \"mail.example.com\"\n    from = \"a@b.c\"\n    from_name = \"Auth\"\n    starttls = true\n  }\n}\n";
     server.handle_message(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didChange",
@@ -250,8 +250,8 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
     assert!(attr_md.contains("smtp.starttls"), "{attr_md}");
     assert!(attr_md.contains("STARTTLS"), "{attr_md}");
 
-    // Alias hover (`from_display_name` -> canonical `smtp.from_name`)
-    let alias_hover = server.handle_message(&json!({
+    // Hover on canonical `from_name`
+    let from_name_hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 11,
         "method": "textDocument/hover",
@@ -260,11 +260,10 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
             "position": { "line": 4, "character": 8 }
         }
     }));
-    let alias_md = alias_hover[0]["result"]["contents"]["value"]
+    let from_name_md = from_name_hover[0]["result"]["contents"]["value"]
         .as_str()
         .unwrap();
-    assert!(alias_md.contains("smtp.from_name"), "{alias_md}");
-    assert!(alias_md.contains("from_display_name"), "{alias_md}");
+    assert!(from_name_md.contains("smtp.from_name"), "{from_name_md}");
 
     // 12. Semantic tokens full returns valid 5-tuple delta-encoded data
     let sem = server.handle_message(&json!({
@@ -295,7 +294,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
 
     // 13. Hover & semantic tokens on var types and IdP kind
     let types_uri = "file:///tmp/realmspec_lsp_types.realm";
-    let types_src = "var keycloak_url: url = \"https://idp.example\"\nvar secrets: map(secret)\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
+    let types_src = "var keycloak_url: url = \"https://idp.example\"\nvar secrets: map(secret)\nextern idp ext : keycloak_oidc {\n  issuer = \"https://idp.example\"\n}\n";
     server.handle_message(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",
@@ -328,7 +327,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": types_uri },
-            "position": { "line": 3, "character": 16 }
+            "position": { "line": 2, "character": 20 }
         }
     }));
     let ik_md = idp_kind_hover[0]["result"]["contents"]["value"]
@@ -423,7 +422,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
   }
 }
 realm "ledger" {
-  idp "core" from realm.core {
+  idp from realm.core {
     broker_client = realm.core.client.ledger-broker
   }
 }
@@ -491,14 +490,14 @@ realm "ledger" {
     // 16. `extern claim` typed enum values: Ctrl+Click, Hover, and `<claim>.` completion
     let ext_uri = "file:///tmp/realmspec_lsp_extern_claim.realm";
     let ext_src = r#"var s: secret
+extern idp corp : oidc { issuer = "https://idp.corp.example" }
 extern claim corp_roles = "https://corp.example/roles" {
   admin
   ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
 }
 realm "r" {
   roles { contributor "Contributor" }
-  idp "corp" : oidc {
-    issuer    = "https://idp.corp.example"
+  idp from corp {
     client_id = "c"
     secret    = var.s
     map claim corp_roles == corp_roles.ops -> role.contributor (sync = force)
@@ -526,7 +525,7 @@ realm "r" {
             "position": { "line": 11, "character": 40 }
         }
     }));
-    assert_eq!(ext_def[0]["result"]["range"]["start"]["line"], 3);
+    assert_eq!(ext_def[0]["result"]["range"]["start"]["line"], 4);
 
     let ext_hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
@@ -783,7 +782,7 @@ realm "orbit" {
   }
   group "admins" {}
 
-  idp "partner" from partner {
+  idp from partner {
     client_id      = "orbit-broker"
     secret         = var.sec
     default_scopes = [openid, read_org]
@@ -810,14 +809,14 @@ realm "orbit" {
         "params": {}
     }));
 
-    // 1. Go-to-definition on `partner` in `idp "partner" from partner` (line 18, col 22)
+    // 1. Go-to-definition on `partner` in `idp from partner` (line 18, col 12)
     let def_idp = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 2,
         "method": "textDocument/definition",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 18, "character": 22 }
+            "position": { "line": 18, "character": 12 }
         }
     }));
     assert_eq!(def_idp[0]["result"]["range"]["start"]["line"], 2);
@@ -858,14 +857,14 @@ realm "orbit" {
     }));
     assert_eq!(def_grp[0]["result"]["range"]["start"]["line"], 9);
 
-    // 5. Hover on `partner` in `from partner` mentions `ExternIdp`
+    // 5. Hover on `partner` in `idp from partner` mentions `ExternIdp`
     let hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 6,
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 18, "character": 22 }
+            "position": { "line": 18, "character": 12 }
         }
     }));
     let hover_md = hover[0]["result"]["contents"]["value"].as_str().unwrap();
@@ -878,7 +877,7 @@ realm "orbit" {
         "method": "textDocument/completion",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 18, "character": 21 }
+            "position": { "line": 18, "character": 11 }
         }
     }));
     let from_labels: Vec<&str> = comp_from[0]["result"]

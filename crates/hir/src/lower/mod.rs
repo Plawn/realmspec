@@ -76,8 +76,8 @@ impl LowerCtx {
             for item in &file.items {
                 match &item.value {
                     TopItem::Var(v) => self.lower_var(v),
-                    TopItem::ExternScope(e) => self.lower_extern_scope(None, e),
-                    TopItem::ExternClaim(e) => self.lower_extern_claim(None, e),
+                    TopItem::ExternScope(e) => self.lower_extern_scope(e),
+                    TopItem::ExternClaim(e) => self.lower_extern_claim(e),
                     TopItem::ExternIdp(e) => self.lower_extern_idp(e),
                     _ => {}
                 }
@@ -380,7 +380,7 @@ impl LowerCtx {
         }
     }
 
-    pub(super) fn lower_extern_scope(&mut self, realm_name: Option<&str>, decl: &ExternDecl) {
+    pub(super) fn lower_extern_scope(&mut self, decl: &ExternDecl) {
         let name = decl.name.value.clone();
         let wire_name = decl
             .wire_name
@@ -400,48 +400,26 @@ impl LowerCtx {
             doc: doc.clone(),
             span: decl.span,
         };
-        if let Some(rn) = realm_name {
-            if let Some(realm) = self.program.realms.get_mut(rn) {
-                if realm.extern_scopes.contains_key(name.as_str()) {
-                    self.diags.push(Diagnostic::error(
-                        "E102",
-                        format!("duplicate `extern scope {name}` in realm `{rn}`"),
-                        decl.name.span,
-                    ));
-                    return;
-                }
-                realm
-                    .extern_scopes
-                    .insert(ScopeName::from(name.clone()), sym);
-            }
-            self.program.symbols.define_with_doc(
-                SymbolKind::ExternScope,
-                format!("realm.{rn}.extern.scope.{name}"),
+        if self.program.extern_scopes.contains_key(name.as_str()) {
+            self.diags.push(Diagnostic::error(
+                "E102",
+                format!("duplicate `extern scope {name}`"),
                 decl.name.span,
-                doc,
-            );
-        } else {
-            if self.program.extern_scopes.contains_key(name.as_str()) {
-                self.diags.push(Diagnostic::error(
-                    "E102",
-                    format!("duplicate `extern scope {name}`"),
-                    decl.name.span,
-                ));
-                return;
-            }
-            self.program
-                .extern_scopes
-                .insert(ScopeName::from(name.clone()), sym);
-            self.program.symbols.define_with_doc(
-                SymbolKind::ExternScope,
-                format!("extern.scope.{name}"),
-                decl.name.span,
-                doc,
-            );
+            ));
+            return;
         }
+        self.program
+            .extern_scopes
+            .insert(ScopeName::from(name.clone()), sym);
+        self.program.symbols.define_with_doc(
+            SymbolKind::ExternScope,
+            format!("extern.scope.{name}"),
+            decl.name.span,
+            doc,
+        );
     }
 
-    pub(super) fn lower_extern_claim(&mut self, realm_name: Option<&str>, decl: &ExternDecl) {
+    pub(super) fn lower_extern_claim(&mut self, decl: &ExternDecl) {
         let name = decl.name.value.clone();
         let wire_name = decl
             .wire_name
@@ -455,10 +433,7 @@ impl LowerCtx {
             (None, None) => Some(format!("External JWT claim `{name}`")),
         };
         let mut values = BTreeMap::new();
-        let sym_prefix = match realm_name {
-            Some(rn) => format!("realm.{rn}.extern.claim.{name}"),
-            None => format!("extern.claim.{name}"),
-        };
+        let sym_prefix = format!("extern.claim.{name}");
         for v in &decl.values {
             let vname = v.name.value.clone();
             if values.contains_key(&vname) {
@@ -504,41 +479,21 @@ impl LowerCtx {
             doc: doc.clone(),
             span: decl.span,
         };
-        if let Some(rn) = realm_name {
-            if let Some(realm) = self.program.realms.get_mut(rn) {
-                if realm.extern_claims.contains_key(name.as_str()) {
-                    self.diags.push(Diagnostic::error(
-                        "E102",
-                        format!("duplicate `extern claim {name}` in realm `{rn}`"),
-                        decl.name.span,
-                    ));
-                    return;
-                }
-                realm.extern_claims.insert(name.clone(), sym);
-            }
-            self.program.symbols.define_with_doc(
-                SymbolKind::ExternClaim,
-                format!("realm.{rn}.extern.claim.{name}"),
+        if self.program.extern_claims.contains_key(name.as_str()) {
+            self.diags.push(Diagnostic::error(
+                "E102",
+                format!("duplicate `extern claim {name}`"),
                 decl.name.span,
-                doc,
-            );
-        } else {
-            if self.program.extern_claims.contains_key(name.as_str()) {
-                self.diags.push(Diagnostic::error(
-                    "E102",
-                    format!("duplicate `extern claim {name}`"),
-                    decl.name.span,
-                ));
-                return;
-            }
-            self.program.extern_claims.insert(name.clone(), sym);
-            self.program.symbols.define_with_doc(
-                SymbolKind::ExternClaim,
-                format!("extern.claim.{name}"),
-                decl.name.span,
-                doc,
-            );
+            ));
+            return;
         }
+        self.program.extern_claims.insert(name.clone(), sym);
+        self.program.symbols.define_with_doc(
+            SymbolKind::ExternClaim,
+            format!("extern.claim.{name}"),
+            decl.name.span,
+            doc,
+        );
     }
 
     fn lower_var(&mut self, decl: &VarDecl) {
@@ -791,29 +746,7 @@ impl LowerCtx {
             for item in &file.items {
                 match &item.value {
                     TopItem::Hcl(raw) => {
-                        if let Some(target_path) = &raw.target_realm {
-                            let realm_name = if target_path.segments.len() == 2
-                                && target_path.first() == Some("realm")
-                            {
-                                target_path.segments[1].value.clone()
-                            } else {
-                                target_path.as_dotted()
-                            };
-                            if let Some(realm) = self.program.realms.get_mut(realm_name.as_str()) {
-                                self.program
-                                    .symbols
-                                    .record_ref(&format!("realm.{realm_name}"), target_path.span);
-                                realm.hcl_resources.push(raw.body.value.clone());
-                            } else {
-                                self.diags.push(Diagnostic::error(
-                                    "E103",
-                                    format!("`hcl in` references unknown realm `{realm_name}`"),
-                                    target_path.span,
-                                ));
-                            }
-                        } else {
-                            self.program.hcl_blocks.push(raw.body.value.clone());
-                        }
+                        self.program.hcl_blocks.push(raw.body.value.clone());
                     }
                     TopItem::Moved(m) => {
                         if let Some(mb) = self.lower_moved_block(m) {
@@ -1203,6 +1136,129 @@ impl LowerCtx {
         }
     }
 
+    pub(super) fn expect_ident_val(&mut self, expr: &Spanned<Expr>, what: &str) -> Option<String> {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() == 1 => Some(p.segments[0].value.clone()),
+            Expr::String(s) => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!(
+                            "expected bare identifier for {what}, not string literal `\"{s}\"`"
+                        ),
+                        expr.span,
+                    )
+                    .with_help(format!("write `{s}` without quotes")),
+                );
+                None
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    format!("expected bare identifier for {what}"),
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    pub(super) fn expect_enum_val(
+        &mut self,
+        expr: &Spanned<Expr>,
+        attr_name: &str,
+        allowed: &[&str],
+    ) -> Option<String> {
+        let raw = match &expr.value {
+            Expr::None => "none".to_string(),
+            Expr::Path(p) if p.segments.len() == 1 => p.segments[0].value.clone(),
+            Expr::String(s) => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!(
+                            "`{attr_name}` expects a bare enum symbol ({}), not string literal `\"{s}\"`",
+                            allowed.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>().join(", ")
+                        ),
+                        expr.span,
+                    )
+                    .with_help(format!("write `{s}` without quotes")),
+                );
+                return None;
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    format!(
+                        "`{attr_name}` expects a bare enum symbol ({})",
+                        allowed
+                            .iter()
+                            .map(|v| format!("`{v}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                    expr.span,
+                ));
+                return None;
+            }
+        };
+        if allowed.contains(&raw.as_str()) {
+            Some(raw)
+        } else {
+            self.diags.push(Diagnostic::error(
+                "E107",
+                format!(
+                    "invalid `{attr_name}` value `{raw}`; expected {}",
+                    allowed
+                        .iter()
+                        .map(|v| format!("`{v}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                expr.span,
+            ));
+            None
+        }
+    }
+
+    pub(super) fn set_enum(
+        &mut self,
+        target: &mut String,
+        expr: &Spanned<Expr>,
+        attr_name: &str,
+        allowed: &[&str],
+    ) {
+        if let Some(v) = self.expect_enum_val(expr, attr_name, allowed) {
+            *target = v;
+        }
+    }
+
+    pub(super) fn expect_ident_list(
+        &mut self,
+        expr: &Spanned<Expr>,
+        what: &str,
+    ) -> Option<Vec<String>> {
+        match &expr.value {
+            Expr::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    if let Some(id) = self.expect_ident_val(it, what) {
+                        out.push(id);
+                    }
+                }
+                Some(out)
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    format!("expected list of bare identifiers for {what}"),
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
     pub(super) fn expect_ident_or_string_val(&mut self, expr: &Spanned<Expr>) -> Option<String> {
         match &expr.value {
             Expr::String(s) => Some(s.clone()),
@@ -1235,11 +1291,10 @@ impl LowerCtx {
     pub(super) fn expect_duration_str(&mut self, expr: &Spanned<Expr>) -> Option<String> {
         match &expr.value {
             Expr::Duration { seconds, .. } => Some(format_keycloak_duration(*seconds)),
-            Expr::String(s) => Some(s.clone()),
             _ => {
                 self.diags.push(Diagnostic::error(
                     "E105",
-                    "expected duration (e.g. `5m`, `14d`, `60d`) or duration string",
+                    "expected duration literal (e.g. `5m`, `14d`, `60d`)",
                     expr.span,
                 ));
                 None
@@ -1271,11 +1326,10 @@ impl LowerCtx {
                 ));
                 None
             }),
-            Expr::Int(n) => Some(n),
             _ => {
                 self.diags.push(Diagnostic::error(
                     "E105",
-                    "expected duration (e.g. `30s`, `15m`) or integer seconds",
+                    "expected duration literal (e.g. `30s`, `15m`, `12h`)",
                     expr.span,
                 ));
                 None
@@ -1316,12 +1370,6 @@ impl LowerCtx {
 
     pub(super) fn set_str(&mut self, target: &mut String, expr: &Spanned<Expr>) {
         if let Some(s) = self.expect_string_val(expr) {
-            *target = s;
-        }
-    }
-
-    pub(super) fn set_ident_or_str(&mut self, target: &mut String, expr: &Spanned<Expr>) {
-        if let Some(s) = self.expect_ident_or_string_val(expr) {
             *target = s;
         }
     }
@@ -1502,20 +1550,7 @@ impl LowerCtx {
                         .record_ref(&format!("extern.idp.{idp_name}.scope.{sym}"), expr.span);
                     return Some(ScopeName::from(wire));
                 }
-                // 1. Realm-scoped `extern scope`
-                if let Some(ext) = self
-                    .program
-                    .realms
-                    .get(realm_name)
-                    .and_then(|r| r.extern_scopes.get(sym.as_str()))
-                {
-                    let wire = ext.wire_name.clone();
-                    self.program
-                        .symbols
-                        .record_ref(&format!("realm.{realm_name}.extern.scope.{sym}"), expr.span);
-                    return Some(ScopeName::from(wire));
-                }
-                // 2. Global `extern scope`
+                // 1. Global `extern scope`
                 if let Some(ext) = self.program.extern_scopes.get(sym.as_str()) {
                     let wire = ext.wire_name.clone();
                     self.program
@@ -1592,10 +1627,10 @@ impl LowerCtx {
         }
     }
 
-    /// Look up an `extern claim` by alias: enclosing `extern idp` first, then current realm, then global.
+    /// Look up an `extern claim` by alias: enclosing `extern idp` first, then global.
     pub(super) fn lookup_extern_claim(
         &self,
-        realm_name: &str,
+        _realm_name: &str,
         extern_idp: Option<&str>,
         claim_alias: &str,
     ) -> Option<(String, &ExternSymbol)> {
@@ -1607,17 +1642,6 @@ impl LowerCtx {
                 .and_then(|e| e.claims.get(claim_alias))
         {
             return Some((format!("extern.idp.{idp_name}.claim.{claim_alias}"), ext));
-        }
-        if let Some(ext) = self
-            .program
-            .realms
-            .get(realm_name)
-            .and_then(|r| r.extern_claims.get(claim_alias))
-        {
-            return Some((
-                format!("realm.{realm_name}.extern.claim.{claim_alias}"),
-                ext,
-            ));
         }
         if let Some(ext) = self.program.extern_claims.get(claim_alias) {
             return Some((format!("extern.claim.{claim_alias}"), ext));
@@ -1760,7 +1784,7 @@ realm "ledger" {
   group "ledger-admins" {
     roles = [role.admin, builtin.realm-management.realm-admin]
   }
-  idp "core" from realm.core {
+  idp from realm.core {
     allow_from_source_groups = [realm.core.group.ledger-admin]
     map realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
   }
@@ -1834,6 +1858,7 @@ realm "r" {
 
         let good = r#"
 extern scope read_org = "read:org"
+extern scope legacy_scope
 extern claim acme_roles = "https://acme.example/roles"
 var secrets: map(secret)
 
@@ -1843,7 +1868,6 @@ template client mcp_spa : spa {
 
 realm "r" {
   client_secrets = var.secrets
-  extern scope legacy_scope
 
   client "app" : mcp_spa {
     redirect       += ["https://app.example/*"]
@@ -1902,13 +1926,13 @@ realm "other" {
   client "wrong-broker" : broker {}
 }
 realm "spoke" {
-  idp "a" from realm.core {
+  idp from realm.core as "a" {
     broker_client = "raw-string"
   }
-  idp "b" from realm.core {
+  idp from realm.core as "b" {
     broker_client = realm.core.client.missing-broker
   }
-  idp "c" from realm.core {
+  idp from realm.core as "c" {
     broker_client = realm.other.client.wrong-broker
   }
 }
@@ -1927,6 +1951,10 @@ realm "spoke" {
         let good = r#"
 var ext_secret: secret
 
+extern idp corp : oidc {
+  issuer = "https://idp.corp.example"
+}
+
 extern claim corp_roles = "https://corp.example/roles" {
   admin
   ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
@@ -1938,13 +1966,12 @@ realm "r" {
     operator    "Operator"
   }
 
-  idp "corp" : oidc {
-    issuer    = "https://idp.corp.example"
+  idp from corp {
     client_id = "r-client"
     secret    = var.ext_secret
 
-    map claim corp_roles == corp_roles.ops -> role.contributor (sync = force)
-    map corp_roles.admin                   -> role.operator    (sync = force)
+    map claim corp_roles == corp_roles.ops   -> role.contributor (sync = force)
+    map claim corp_roles == corp_roles.admin -> role.operator    (sync = force)
   }
 }
 "#;
@@ -1974,18 +2001,21 @@ realm "r" {
 
         let bad = r#"
 var ext_secret: secret
+extern idp corp : oidc {
+  issuer = "https://idp.corp.example"
+}
 extern claim a = "a" { x }
 extern claim b = "b" { y }
 
 realm "r" {
   roles { r1 "R1" }
-  idp "corp" : oidc {
-    issuer    = "https://idp.corp.example"
+  idp from corp {
     client_id = "r-client"
     secret    = var.ext_secret
 
     map claim a == b.y      -> role.r1 (sync = force)
     map claim a == a.ghost  -> role.r1 (sync = force)
+    map a.x                 -> role.r1 (sync = force)
   }
 }
 "#;
@@ -2038,18 +2068,18 @@ realm "orbit" {
     roles = [role.admin]
   }
 
-  idp "partner" from partner {
+  idp from partner {
     client_id      = "orbit-broker"
     secret         = var.partner_secret
     default_scopes = [openid, profile, email, read_org]
     sync           = import
 
-    map claim roles == roles.ops -> role.operator (sync = force)
-    map roles.admin              -> role.admin    (sync = force)
-    map partner.group.infra.ops  -> group.admins  (sync = force)
+    map claim roles == roles.ops   -> role.operator (sync = force)
+    map claim roles == roles.admin -> role.admin    (sync = force)
+    map partner.group.infra.ops    -> group.admins  (sync = force)
   }
 
-  idp "corp" from corp_saml {
+  idp from corp_saml as "corp" {
     sync = force
   }
 }
@@ -2112,22 +2142,25 @@ extern idp partner : oidc {
   group "known"
 }
 
+extern idp other : oidc {
+  issuer = "https://other.example"
+}
+
 realm "r" {
   group "dst" {}
 
-  idp "missing" from ghost {
+  idp from ghost as "missing" {
     client_id = "c"
     secret    = var.sec
   }
 
-  idp "p" from partner {
+  idp from partner as "p" {
     client_id = "c"
     secret    = var.sec
     map partner.group.unknown -> group.dst (sync = force)
   }
 
-  idp "other" : oidc {
-    issuer    = "https://other.example"
+  idp from other {
     client_id = "c"
     secret    = var.sec
     map partner.group.known -> group.dst (sync = force)

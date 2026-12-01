@@ -431,10 +431,10 @@ impl LowerCtx {
             .flatten()
             .chain(client.optional_scopes.iter().flatten())
         {
-            let is_known_extern = realm
+            let is_known_extern = self
+                .program
                 .extern_scopes
                 .values()
-                .chain(self.program.extern_scopes.values())
                 .any(|e| e.wire_name == scope.as_str());
             if !is_builtin_scope(scope)
                 && !realm.client_scopes.contains_key(scope)
@@ -447,7 +447,7 @@ impl LowerCtx {
                         client.span,
                     )
                     .with_help(format!(
-                        "declare `client_scope \"{scope}\" {{ ... }}` or `extern scope {scope}` in realm `{realm_name}`, or use a built-in Keycloak scope"
+                        "declare `client_scope \"{scope}\" {{ ... }}` in realm `{realm_name}`, declare top-level `extern scope {scope}`, or use a built-in Keycloak scope"
                     ))
                     .with_fix(DiagnosticFix::InsertBeforeLine {
                         title: format!("Create `client_scope \"{scope}\"` in this realm"),

@@ -76,7 +76,7 @@ realm "demo" {
     finance-user "Finance app user"
   }
 
-  # Explicit instantiation from a flow template
+  // Explicit instantiation from a flow template
   flow "finance-browser" from gated(role.finance-user, "Finance")
 
   flow_bindings {

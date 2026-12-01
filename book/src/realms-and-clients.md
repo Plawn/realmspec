@@ -71,13 +71,13 @@ If you omit `origins`, RealmSpec automatically extracts unique `scheme://host[:p
 ```realmspec
 var api_secret: secret
 
+// Unmanaged pre-existing Keycloak scope (not created by OpenTofu, still type-checked)
+extern scope legacy_billing
+
 realm "apps" {
   roles {
     api-admin "API admin"
   }
-
-  # Unmanaged pre-existing Keycloak scope (not created by OpenTofu, still type-checked)
-  extern scope legacy_billing
 
   client_scope "tenant" {
     description            = "Shared tenant claims"
@@ -95,7 +95,7 @@ realm "apps" {
     scope_mappings        = [role.api-admin]
 
     authorization {
-      policy_enforcement_mode = "ENFORCING"
+      policy_enforcement_mode = ENFORCING
       scopes                  = ["read", "write"]
 
       resource "projects" {
@@ -132,7 +132,7 @@ realm "apps" {
     root_url       = "https://legacy.acme.example"
     acs_url        = "https://legacy.acme.example/saml/acs"
     sign_documents = true
-    name_id_format = "email"
+    name_id_format = email
   }
 }
 ```

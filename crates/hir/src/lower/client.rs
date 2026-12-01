@@ -363,10 +363,9 @@ impl LowerCtx {
                 };
             }
             Some(ClientAttr::Pkce) => {
-                client.pkce = match &attr.value.value {
-                    Expr::None => None,
-                    _ => self.expect_ident_or_string_val(&attr.value),
-                };
+                if let Some(val) = self.expect_enum_val(&attr.value, "pkce", &["S256", "none"]) {
+                    client.pkce = if val == "none" { None } else { Some(val) };
+                }
             }
             Some(ClientAttr::StandardFlow) => self.set_bool(&mut client.standard_flow, &attr.value),
             Some(ClientAttr::ImplicitFlow) => self.set_bool(&mut client.implicit_flow, &attr.value),

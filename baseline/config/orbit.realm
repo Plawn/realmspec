@@ -1,4 +1,4 @@
-# Realm `orbit` — fédéré avec `core` (intra-instance) et `partner` (externe)
+// Realm `orbit` — fédéré avec `core` (intra-instance) et `partner` (externe)
 
 realm "orbit" : standard {
   display_name = "Orbit"
@@ -25,14 +25,14 @@ realm "orbit" : standard {
     audience = self
   }
 
-  idp "core" from realm.core {
+  idp from realm.core {
     display_name  = "acme.example"
     broker_client = realm.core.client.orbit-broker
     sync          = import
     trust_email   = true
   }
 
-  idp "partner" from partner {
+  idp from partner {
     when        = var.partner_client_secret != ""
     client_id   = var.partner_client_id
     secret      = var.partner_client_secret

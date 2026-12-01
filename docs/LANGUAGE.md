@@ -26,7 +26,7 @@ Key properties of RealmSpec:
 
 ## 2. Lexical Rules, Types & Operators
 
-- **Comments**: `# line comment`, `// line comment`, and `/// doc comment` (attached to `var` / `extern` declarations; compiles to `description` on OpenTofu variables).
+- **Comments**: `// line comment` and `/// doc comment` (attached to `var` / `extern` declarations; compiles to `description` on OpenTofu variables).
 - **Identifiers**: ASCII letters, digits, `_`, `-` (hyphens are allowed in identifiers, e.g. `grafana-admin`, `client-roles`).
 - **Strings**: `"..."` with `\"`, `\\`, `\n`, `\t`. Supports `${...}` interpolation inside HCL expressions (e.g. `"https://${var.domain}/callback"`).
 - **Booleans / Null / None**: `true`, `false`, `none` (used for `theme = none`, `pkce = none`, `all_group = none`).
@@ -78,16 +78,16 @@ var keycloak_url: url
 var keycloak_admin_user: string = "admin"
 var keycloak_admin_password: secret
 
-# realmspec:allow(W401)
+// realmspec:allow(W401)
 var client_secrets: map(secret)
 
-# External OIDC scope or JWT claim with custom wire name (zero bare strings at call sites)
-# realmspec:allow(W402)
+// External OIDC scope or JWT claim with custom wire name (zero bare strings at call sites)
+// realmspec:allow(W402)
 extern scope read_org = "read:org"
-# realmspec:allow(W402)
+// realmspec:allow(W402)
 extern claim acme_roles = "https://acme.example/roles"
 
-# Reusable realm template (applied via `realm "name" : standard { ... }`)
+// Reusable realm template (applied via `realm "name" : standard { ... }`)
 template realm standard {
   enabled          = true
   registration     = false
@@ -104,12 +104,12 @@ template realm standard {
   }
 }
 
-# Reusable client template (applied via `client "id" : spa, local_dev { ... }` or `: local_spa`)
+// Reusable client template (applied via `client "id" : spa, local_dev { ... }` or `: local_spa`)
 template client local_dev {
   redirect += ["http://localhost:3000/*"]
 }
 
-# Reusable parameterized flow template
+// Reusable parameterized flow template
 template flow role_gate(role_ref, error_msg) {
   required auth.cookie
   alternative subflow "forms" {
@@ -143,11 +143,11 @@ realm "acme" {
   remember_me      = true
   verify_email     = false
   edit_username    = false
-  ssl              = external   # external | all | none
+  ssl              = external   // external | all | none
   signature        = RS256
-  theme            = none       # or string; sets login + account + email together
+  theme            = none       // or string; sets login + account + email together
 
-  # Or override themes individually:
+  // Or override themes individually:
   themes {
     login   = "keycloak.v2"
     account = "keycloak.v2"
@@ -242,8 +242,8 @@ realm "apps" {
     }
 
     authorization {
-      policy_enforcement_mode = "ENFORCING"
-      decision_strategy       = "UNANIMOUS"
+      policy_enforcement_mode = ENFORCING
+      decision_strategy       = UNANIMOUS
       scopes                  = ["read", "write"]
 
       resource "projects" {
@@ -272,31 +272,31 @@ realm "apps" {
     optional_scopes = [offline_access]
     audience        = client.api
 
-    map realm_roles                -> claim roles   (id, access, userinfo)
-    map client_roles               -> claim c_roles (client = "api", access)
-    map groups                     -> claim groups  (full_path = false, id, access)
-    map user_property "email"      -> claim mail    (id)
+    map realm_roles           -> claim roles   (id, access, userinfo)
+    map client_roles          -> claim c_roles (client = client.api, access)
+    map groups                -> claim groups  (full_path = false, id, access)
+    map user_property "email" -> claim mail    (id)
   }
 
   client "legacy-sp" : saml {
-    name                        = "Legacy SAML App"
-    root_url                    = "https://legacy.example.com"
-    redirect                    = ["https://legacy.example.com/acs"]
-    acs_url                     = "https://legacy.example.com/acs"
-    sign_documents              = true
-    sign_assertions             = true
-    name_id_format              = "email"
+    name            = "Legacy SAML App"
+    root_url        = "https://legacy.example.com"
+    redirect        = ["https://legacy.example.com/acs"]
+    acs_url         = "https://legacy.example.com/acs"
+    sign_documents  = true
+    sign_assertions = true
+    name_id_format  = email
   }
 }
 ```
 
 **Mapper syntax**:
 - `map realm_roles -> claim <symbol> [(options...)]`
-- `map client_roles -> claim <symbol> [(client = "<id>", ...)]`
+- `map client_roles -> claim <symbol> [(client = client.<id>, ...)]`
 - `map groups -> claim <symbol> [(full_path = true|false, ...)]`
-- `map user_attribute "<attr>" -> claim <symbol> [(multivalued = true|false, aggregate_attributes = true|false, type = "String", ...)]`
-- `map user_property "<prop>" -> claim <symbol> [(type = "String", ...)]`
-- `map hardcoded "<val>" -> claim <symbol> [(type = "String", ...)]`
+- `map user_attribute "<attr>" -> claim <symbol> [(multivalued = true|false, aggregate_attributes = true|false, type = String, ...)]`
+- `map user_property "<prop>" -> claim <symbol> [(type = String, ...)]`
+- `map hardcoded "<val>" -> claim <symbol> [(type = String, ...)]`
 - For non-identifier JWT claim names (e.g. URIs), declare `extern claim my_claim = "https://acme.example/roles"` and reference `claim my_claim`.
 - Flags: `id`, `access`, `userinfo` (if none are given, all 3 default to `true`). Optional `name = "<custom mapper name>"`.
 
@@ -366,14 +366,6 @@ realm "gated" {
 var github_secret: secret
 var ext_secret: secret
 
-/// Standalone external OAuth scope containing `:`
-extern scope gh_user_email = "user:email"
-
-/// Standalone external JWT claim with typed enum values
-extern claim github_org = "org" {
-  acme
-}
-
 /// Reusable external IdP contract — declares provider kind, issuer, scopes, claims, and groups once
 extern idp corp : oidc {
   display_name = "Corp OIDC"
@@ -385,6 +377,22 @@ extern idp corp : oidc {
     ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
   }
   group "platform-admins"
+}
+
+/// Social IdP contract
+extern idp github : github {
+  display_name = "GitHub"
+  scope gh_user_email = "user:email"
+  claim github_org = "org" {
+    acme
+  }
+}
+
+/// SAML 2.0 IdP contract
+extern idp adfs : saml {
+  display_name = "Corporate ADFS"
+  entity_id    = "https://adfs.corp.example.com/services/trust"
+  sso_url      = "https://adfs.corp.example.com/adfs/ls/"
 }
 
 realm "hub" {
@@ -402,9 +410,9 @@ realm "spoke" {
     roles = [role.spoke-admin, builtin.realm-management.realm-admin]
   }
 
-  # 1. Intra-instance federation (wires broker client's secret & 6 OIDC URLs,
-  #    auto-enables `allowAdminRoleMapping = "true"` [I204] because `group.admins` has realm-management.*)
-  idp "hub" from realm.hub {
+  // 1. Intra-instance federation (wires broker client's secret & 6 OIDC URLs,
+  //    auto-enables `allowAdminRoleMapping = "true"` [I204] because `group.admins` has realm-management.*)
+  idp from realm.hub {
     display_name             = "Hub SSO"
     broker_client            = realm.hub.client.spoke-broker
     sync                     = import
@@ -414,21 +422,20 @@ realm "spoke" {
     map realm.hub.group.tenant-admins -> group.admins (sync = force)
   }
 
-  # 2. External OIDC IdP consuming `extern idp corp` (inherits kind, display_name, issuer, scopes, claims, groups)
-  idp "corp" from corp {
+  // 2. External OIDC IdP consuming `extern idp corp` (inherits kind, display_name, issuer, scopes, claims, groups)
+  idp from corp {
     client_id      = "spoke-client"
     secret         = var.ext_secret
     default_scopes = [openid, profile, email, corp_api]
     sync           = force
 
     map claim corp_roles == corp_roles.admin -> role.spoke-admin (sync = force)
-    map corp_roles.ops                       -> group.admins     (sync = force)
+    map claim corp_roles == corp_roles.ops   -> group.admins     (sync = force)
     map corp.group.platform-admins           -> group.admins     (sync = force)
   }
 
-  # 3. Social IdP (: github | : google | : gitlab | : microsoft)
-  idp "github" : github {
-    display_name   = "GitHub"
+  // 3. Social IdP consuming `extern idp github`
+  idp from github {
     client_id      = "Iv1.abcdef"
     secret         = var.github_secret
     default_scopes = [gh_user_email]
@@ -437,12 +444,9 @@ realm "spoke" {
     map claim github_org == github_org.acme -> role.contributor (sync = force)
   }
 
-  # 4. SAML 2.0 IdP
-  idp "adfs" : saml {
-    display_name = "Corporate ADFS"
-    entity_id    = "https://adfs.corp.example.com/services/trust"
-    sso_url      = "https://adfs.corp.example.com/adfs/ls/"
-    sync         = import
+  // 4. SAML 2.0 IdP consuming `extern idp adfs`
+  idp from adfs {
+    sync = import
   }
 }
 ```
@@ -480,8 +484,8 @@ realm "enterprise" {
   }
 
   otp_policy {
-    type      = "totp"
-    algorithm = "HmacSHA256"
+    type      = totp
+    algorithm = HmacSHA256
     digits    = 6
     period    = 30s
   }
@@ -501,8 +505,8 @@ realm "enterprise" {
   webauthn_passwordless {
     rp_entity_name       = "Enterprise"
     rp_id                = "auth.example.com"
-    require_resident_key = "Yes"
-    user_verification    = "required"
+    require_resident_key = Yes
+    user_verification    = required
   }
 
   events {
@@ -515,14 +519,14 @@ realm "enterprise" {
   }
 
   required_action "CONFIGURE_TOTP" {
-    name    = "Configure OTP"
-    enabled = true
-    default = true
+    name     = "Configure OTP"
+    enabled  = true
+    default  = true
     priority = 10
   }
 
   user_profile {
-    unmanaged_attribute_policy = "ADMIN_EDIT"
+    unmanaged_attribute_policy = ADMIN_EDIT
 
     attribute "department" {
       display_name = "Department"
@@ -551,14 +555,14 @@ realm "enterprise" {
     users_dn        = "ou=users,dc=example,dc=com"
     bind_dn         = "cn=svc-kc,dc=example,dc=com"
     bind_credential = var.ldap_password
-    vendor          = "ad"
-    edit_mode       = "READ_ONLY"
+    vendor          = ad
+    edit_mode       = READ_ONLY
 
     map_attr "department" -> "department"
 
     sync_groups {
       groups_dn = "ou=groups,dc=example,dc=com"
-      mode      = "READ_ONLY"
+      mode      = READ_ONLY
     }
   }
 
@@ -580,7 +584,7 @@ realm "enterprise" {
 ## 9. State Migrations (`moved` / `import`) & Raw HCL Escape Hatches
 
 ```realmspec
-# Top-level migrations go into `migrations.gen.tf`
+// Top-level migrations go into `migrations.gen.tf`
 moved {
   from = keycloak_realm.old_demo
   to   = keycloak_realm.demo
@@ -591,7 +595,7 @@ import {
   id = "demo"
 }
 
-# Top-level verbatim HCL goes into `raw.gen.tf`
+// Top-level verbatim HCL goes into `raw.gen.tf`
 hcl {
   locals {
     managed_by = "realmspec"
@@ -599,14 +603,14 @@ hcl {
 }
 
 realm "demo" {
-  # Verbatim HCL injected INSIDE `resource "keycloak_realm" "demo" { ... }`
+  // Verbatim HCL injected INSIDE `resource "keycloak_realm" "demo" { ... }`
   hcl {
     lifecycle {
       prevent_destroy = true
     }
   }
 
-  # Verbatim sibling HCL resource emitted into `demo.gen.tf`
+  // Verbatim sibling HCL resource emitted into `demo.gen.tf`
   hcl_resource {
     resource "keycloak_realm_keystore_rsa_generated" "demo_rsa" {
       name     = "rsa-generated"
@@ -614,17 +618,10 @@ realm "demo" {
     }
   }
 
-  # Realm-scoped migration emitted into `demo.gen.tf`
+  // Realm-scoped migration emitted into `demo.gen.tf`
   moved {
     from = keycloak_role.old_role
     to   = keycloak_role.demo_admin
-  }
-}
-
-# External top-level HCL targeting a specific realm file (`demo.gen.tf`)
-hcl in realm.demo {
-  output "demo_realm_id" {
-    value = keycloak_realm.demo.id
   }
 }
 ```
@@ -669,7 +666,7 @@ hcl in realm.demo {
 | `W402` | warning | `client_scope`, `flow`, `extern scope`, or `extern claim` declared but never referenced |
 | `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an IdP granting `realm-management.*` |
 
-> **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `# realmspec:allow(W305)` above a declaration (or `# realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.
+> **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `// realmspec:allow(W305)` above a declaration (or `// realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.
 
 ### Top Pitfalls to Avoid
 1. **Do NOT use `=` inside `roles { ... }`** — write `admin "Description"`, not `admin = "Description"`.

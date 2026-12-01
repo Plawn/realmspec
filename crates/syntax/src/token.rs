@@ -135,7 +135,6 @@ enum RawHclState {
     None,
     AfterHcl,
     AfterHclResource,
-    AfterHclIn,
 }
 
 pub fn lex(file: FileId, src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
@@ -199,10 +198,9 @@ impl<'a> Lexer<'a> {
                     break;
                 }
             }
-            if self.peek() == Some(b'#')
-                || (self.peek() == Some(b'/')
-                    && self.peek2() == Some(b'/')
-                    && !self.is_doc_comment_start())
+            if self.peek() == Some(b'/')
+                && self.peek2() == Some(b'/')
+                && !self.is_doc_comment_start()
             {
                 while let Some(b) = self.peek() {
                     self.pos += 1;
@@ -324,6 +322,17 @@ impl<'a> Lexer<'a> {
                 b'"' => self.lex_string(start),
                 b'0'..=b'9' => self.lex_number_or_duration(start),
                 b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.lex_ident(start),
+                b'#' => {
+                    self.pos += 1;
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E001",
+                            "unexpected character `#` (`#` comments are not supported; use `//` for comments or `///` for doc comments)",
+                            Span::new(self.file, start, self.pos),
+                        ),
+                    );
+                    continue;
+                }
                 _ => {
                     // Advance past invalid UTF-8 char boundary safely
                     let ch = self.src[self.pos..].chars().next().unwrap_or('\0');
@@ -337,15 +346,9 @@ impl<'a> Lexer<'a> {
                 }
             };
 
-            self.raw_state = match (&self.raw_state, &kind) {
-                (_, TokenKind::Ident(s)) if s == "hcl" => RawHclState::AfterHcl,
-                (_, TokenKind::Ident(s)) if s == "hcl_resource" => RawHclState::AfterHclResource,
-                (RawHclState::AfterHcl, TokenKind::Ident(s)) if s == "in" => {
-                    RawHclState::AfterHclIn
-                }
-                (RawHclState::AfterHclIn, TokenKind::Ident(_) | TokenKind::Dot) => {
-                    RawHclState::AfterHclIn
-                }
+            self.raw_state = match &kind {
+                TokenKind::Ident(s) if s == "hcl" => RawHclState::AfterHcl,
+                TokenKind::Ident(s) if s == "hcl_resource" => RawHclState::AfterHclResource,
                 _ => RawHclState::None,
             };
 

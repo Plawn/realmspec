@@ -175,7 +175,9 @@ impl LowerCtx {
                     }
                 }
                 Some(PasswordPolicyAttr::HashAlgorithm) => {
-                    if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                    if let Some(s) = self
+                        .expect_ident_val(&attr.value, "`hash_algorithm` (e.g. `pbkdf2-sha256`)")
+                    {
                         parts.push(format!("hashAlgorithm({s})"));
                     }
                 }
@@ -203,11 +205,14 @@ impl LowerCtx {
         for attr in &block.attrs {
             match OtpPolicyAttr::from_path(&attr.path) {
                 Some(OtpPolicyAttr::Type) => {
-                    self.set_ident_or_str(&mut policy.otp_type, &attr.value)
+                    self.set_enum(&mut policy.otp_type, &attr.value, "type", &["totp", "hotp"])
                 }
-                Some(OtpPolicyAttr::Algorithm) => {
-                    self.set_ident_or_str(&mut policy.algorithm, &attr.value)
-                }
+                Some(OtpPolicyAttr::Algorithm) => self.set_enum(
+                    &mut policy.algorithm,
+                    &attr.value,
+                    "algorithm",
+                    &["HmacSHA1", "HmacSHA256", "HmacSHA512"],
+                ),
                 Some(OtpPolicyAttr::Digits) => self.set_int(&mut policy.digits, &attr.value),
                 Some(OtpPolicyAttr::Period) => {
                     self.set_duration_secs(&mut policy.period, &attr.value)
@@ -294,20 +299,56 @@ impl LowerCtx {
                 }
                 Some(WebAuthnAttr::RpId) => wa.rp_id = self.expect_string_val(&attr.value),
                 Some(WebAuthnAttr::SignatureAlgorithms) => {
-                    self.set_str_list(&mut wa.signature_algorithms, &attr.value)
+                    if let Some(list) = self.expect_ident_list(
+                        &attr.value,
+                        "`signature_algorithms` (e.g. `[ES256, RS256]`)",
+                    ) {
+                        wa.signature_algorithms = list;
+                    }
                 }
                 Some(WebAuthnAttr::AttestationConveyance) => {
-                    wa.attestation_conveyance_preference =
-                        self.expect_ident_or_string_val(&attr.value);
+                    wa.attestation_conveyance_preference = self.expect_enum_val(
+                        &attr.value,
+                        "attestation_conveyance",
+                        &["none", "indirect", "direct"],
+                    );
                 }
                 Some(WebAuthnAttr::AuthenticatorAttachment) => {
-                    wa.authenticator_attachment = self.expect_ident_or_string_val(&attr.value);
+                    wa.authenticator_attachment = self
+                        .expect_enum_val(
+                            &attr.value,
+                            "authenticator_attachment",
+                            &["platform", "cross-platform", "not-specified"],
+                        )
+                        .map(|v| {
+                            if v == "not-specified" {
+                                "not specified".to_string()
+                            } else {
+                                v
+                            }
+                        });
                 }
                 Some(WebAuthnAttr::RequireResidentKey) => {
-                    wa.require_resident_key = self.expect_ident_or_string_val(&attr.value);
+                    wa.require_resident_key = self
+                        .expect_enum_val(
+                            &attr.value,
+                            "require_resident_key",
+                            &["Yes", "No", "not-specified"],
+                        )
+                        .map(|v| {
+                            if v == "not-specified" {
+                                "not specified".to_string()
+                            } else {
+                                v
+                            }
+                        });
                 }
                 Some(WebAuthnAttr::UserVerification) => {
-                    wa.user_verification_requirement = self.expect_ident_or_string_val(&attr.value);
+                    wa.user_verification_requirement = self.expect_enum_val(
+                        &attr.value,
+                        "user_verification",
+                        &["required", "preferred", "discouraged"],
+                    );
                 }
                 None => self.warn_unknown_attr(&attr.path, block_label, WebAuthnAttr::SPECS),
             }
@@ -361,7 +402,11 @@ impl LowerCtx {
         for attr in &decl.attrs {
             match UserProfileAttr::from_path(&attr.path) {
                 Some(UserProfileAttr::UnmanagedAttributePolicy) => {
-                    unmanaged = self.expect_ident_or_string_val(&attr.value);
+                    unmanaged = self.expect_enum_val(
+                        &attr.value,
+                        "unmanaged_attribute_policy",
+                        &["ENABLED", "ADMIN_VIEW", "ADMIN_EDIT"],
+                    );
                 }
                 None => self.warn_unknown_attr(&attr.path, "user_profile", UserProfileAttr::SPECS),
             }

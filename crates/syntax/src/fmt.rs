@@ -58,7 +58,7 @@ pub fn format_source(src: &str) -> String {
         };
         let line_depth = depth.saturating_sub(leading_closes);
 
-        let is_comment = trimmed.starts_with('#') || trimmed.starts_with("//");
+        let is_comment = trimmed.starts_with("//");
         let opens_raw_hcl = !is_comment && !in_block_comment && line_opens_raw_hcl(trimmed);
 
         if !is_comment {
@@ -246,9 +246,7 @@ fn strip_trailing_comment(line: &str) -> &str {
             escaped = true;
         } else if b == b'"' {
             in_str = !in_str;
-        } else if !in_str
-            && (b == b'#' || (b == b'/' && matches!(bytes.get(i + 1), Some(b'/') | Some(b'*'))))
-        {
+        } else if !in_str && b == b'/' && matches!(bytes.get(i + 1), Some(b'/') | Some(b'*')) {
             return &line[..i];
         }
         i += 1;
@@ -415,7 +413,7 @@ mod tests {
     #[test]
     fn formats_indentation_alignment_comments_and_is_idempotent() {
         let messy = r#"
-# Top comment
+// Top comment
 realm "core" {
 display_name="acme.example"
 reset_password = true
@@ -439,7 +437,7 @@ reset_password = true
         assert_eq!(once, twice, "formatter must be idempotent");
         assert!(once.contains("  display_name   = \"acme.example\""));
         assert!(once.contains("  reset_password = true"));
-        assert!(once.contains("# Top comment"));
+        assert!(once.contains("// Top comment"));
         assert!(
             once.contains("      lifecycle {\n        ignore_changes = [client_secret]\n      }")
         );

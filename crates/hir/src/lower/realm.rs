@@ -329,16 +329,6 @@ impl LowerCtx {
             );
         }
 
-        // Pre-pass: register realm-scoped `extern scope` / `extern claim` declarations
-        // before lowering clients/IdPs so order inside the realm does not matter.
-        for item in &decl.items {
-            match item {
-                RealmItem::ExternScope(e) => self.lower_extern_scope(Some(&name), e),
-                RealmItem::ExternClaim(e) => self.lower_extern_claim(Some(&name), e),
-                _ => {}
-            }
-        }
-
         // Apply templates first (recursively supporting `template realm foo : bar`)
         for tpl_ref in &decl.templates {
             let mut visited = Vec::new();
@@ -346,9 +336,7 @@ impl LowerCtx {
         }
 
         for item in &decl.items {
-            if !matches!(item, RealmItem::ExternScope(_) | RealmItem::ExternClaim(_)) {
-                self.apply_realm_item(&name, item);
-            }
+            self.apply_realm_item(&name, item);
         }
     }
 
@@ -469,8 +457,6 @@ impl LowerCtx {
             RealmItem::Group(group) => self.lower_group(realm_name, None, group),
             RealmItem::Client(client) => self.lower_client(realm_name, client),
             RealmItem::ClientScope(scope) => self.lower_client_scope(realm_name, scope),
-            RealmItem::ExternScope(e) => self.lower_extern_scope(Some(realm_name), e),
-            RealmItem::ExternClaim(e) => self.lower_extern_claim(Some(realm_name), e),
             RealmItem::Flow(flow) => self.lower_flow(realm_name, flow),
             RealmItem::FlowBindings(block) => {
                 for attr in &block.attrs {
@@ -583,27 +569,15 @@ impl LowerCtx {
                 self.set_realm_bool(realm_name, &attr.value, |r, b| r.edit_username_allowed = b)
             }
             Some(RealmAttr::Ssl) => {
-                let ssl_val = if matches!(attr.value.value, Expr::None) {
-                    Some("none".to_string())
-                } else {
-                    self.expect_ident_or_string_val(&attr.value)
-                };
-                if let Some(s) = ssl_val {
-                    if !matches!(s.as_str(), "external" | "all" | "none") {
-                        self.diags.push(Diagnostic::error(
-                            "E107",
-                            format!(
-                                "invalid `ssl` value `{s}`; expected `external`, `all`, or `none`"
-                            ),
-                            attr.value.span,
-                        ));
-                    } else if let Some(r) = self.program.realms.get_mut(realm_name) {
-                        r.ssl_required = s;
-                    }
+                if let Some(s) =
+                    self.expect_enum_val(&attr.value, "ssl", &["external", "all", "none"])
+                    && let Some(r) = self.program.realms.get_mut(realm_name)
+                {
+                    r.ssl_required = s;
                 }
             }
             Some(RealmAttr::Signature) => {
-                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                if let Some(s) = self.expect_ident_val(&attr.value, "`signature` (e.g. `RS256`)") {
                     if let Some(r) = self.program.realms.get_mut(realm_name) {
                         r.default_signature_algorithm = Some(s);
                     }

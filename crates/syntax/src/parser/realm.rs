@@ -30,12 +30,12 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut items = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let doc = self.take_doc_comments();
+            let _ = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             let before = self.pos;
-            if let Some(item) = self.parse_realm_item(doc) {
+            if let Some(item) = self.parse_realm_item() {
                 items.push(item);
             } else {
                 if self.pos == before {
@@ -47,7 +47,7 @@ impl Parser {
         Some((items, end))
     }
 
-    fn parse_realm_item(&mut self, doc: Option<String>) -> Option<RealmItem> {
+    fn parse_realm_item(&mut self) -> Option<RealmItem> {
         if self.at_kw("tokens") && self.peek(1).kind == TokenKind::LBrace {
             let start = self.bump().span;
             let (attrs, end) = self.parse_attr_block()?;
@@ -77,12 +77,13 @@ impl Parser {
             return Some(RealmItem::ClientScope(self.parse_client_scope_decl()?));
         }
         if self.at_kw("extern") {
-            let (is_scope, decl) = self.parse_extern_decl(doc)?;
-            return Some(if is_scope {
-                RealmItem::ExternScope(decl)
-            } else {
-                RealmItem::ExternClaim(decl)
-            });
+            let sp = self.cur().span;
+            self.diags.push(Diagnostic::error(
+                "E010",
+                "`extern` declarations are only allowed at top level (or inside `extern idp { ... }`)",
+                sp,
+            ));
+            return None;
         }
         if self.at_kw("flow") {
             return Some(RealmItem::Flow(self.parse_flow_decl()?));
@@ -97,7 +98,7 @@ impl Parser {
         }
         if self.at_kw("required_action") {
             let start = self.bump().span;
-            let alias = self.expect_ident_or_string()?;
+            let alias = self.expect_string()?;
             let (attrs, end) = self.parse_attr_block()?;
             return Some(RealmItem::RequiredAction(RequiredActionDecl {
                 alias,
@@ -209,7 +210,7 @@ impl Parser {
 
     pub(super) fn parse_named_block_decl(&mut self, kw: &str) -> Option<NamedBlockDecl> {
         let start = self.expect_kw(kw)?;
-        let name = self.expect_ident_or_string()?;
+        let name = self.expect_string()?;
         let (attrs, end) = self.parse_attr_block()?;
         Some(NamedBlockDecl {
             name,
@@ -333,7 +334,7 @@ impl Parser {
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
-            let Some(name) = self.expect_ident_or_string() else {
+            let Some(name) = self.expect_ident() else {
                 self.recover_in_block();
                 continue;
             };

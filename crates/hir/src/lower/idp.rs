@@ -115,8 +115,7 @@ impl LowerCtx {
             _ => None,
         };
 
-        let is_saml = matches!(&decl.origin, IdpOrigin::ProviderKind(k) if k.value == "saml")
-            || extern_decl.as_ref().is_some_and(|e| e.kind.value == "saml");
+        let is_saml = extern_decl.as_ref().is_some_and(|e| e.kind.value == "saml");
         if is_saml {
             self.lower_saml_idp(realm_name, decl, extern_decl.as_ref());
             return;
@@ -166,9 +165,6 @@ impl LowerCtx {
             }
             IdpOrigin::ExternIdp(_) => {
                 let kind = &extern_decl.as_ref().unwrap().kind;
-                self.resolve_provider_idp(&alias, decl.span, kind, &mut draft)
-            }
-            IdpOrigin::ProviderKind(kind) => {
                 self.resolve_provider_idp(&alias, decl.span, kind, &mut draft)
             }
         }) else {
@@ -284,7 +280,9 @@ impl LowerCtx {
             Some(IdpAttr::TrustEmail) => self.set_bool(&mut draft.trust_email, &attr.value),
             Some(IdpAttr::StoreToken) => self.set_bool(&mut draft.store_token, &attr.value),
             Some(IdpAttr::SyncMode) => {
-                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                if let Some(s) =
+                    self.expect_enum_val(&attr.value, "sync", &["import", "force", "legacy"])
+                {
                     draft.sync_mode = s.to_uppercase();
                 }
             }
@@ -293,19 +291,20 @@ impl LowerCtx {
                     Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("flow") => {
                         Some(p.segments[1].value.clone())
                     }
-                    _ => self.expect_ident_or_string_val(&attr.value),
+                    _ => self.expect_string_val(&attr.value),
                 };
             }
-            Some(IdpAttr::Pkce) => match &attr.value.value {
-                Expr::None | Expr::Bool(false) => {
-                    draft.pkce_enabled = false;
-                    draft.pkce_method = None;
+            Some(IdpAttr::Pkce) => {
+                if let Some(val) = self.expect_enum_val(&attr.value, "pkce", &["S256", "none"]) {
+                    if val == "none" {
+                        draft.pkce_enabled = false;
+                        draft.pkce_method = None;
+                    } else {
+                        draft.pkce_enabled = true;
+                        draft.pkce_method = Some(val);
+                    }
                 }
-                _ => {
-                    draft.pkce_enabled = true;
-                    draft.pkce_method = self.expect_ident_or_string_val(&attr.value);
-                }
-            },
+            }
             Some(IdpAttr::AllowAdminRoleMapping) => match &attr.value.value {
                 Expr::Bool(b) => draft.allow_admin_explicit = Some(*b),
                 Expr::Path(p) if p.as_dotted() == "auto" => draft.allow_admin_explicit = None,
@@ -362,31 +361,23 @@ impl LowerCtx {
                 let (val, label) = match &m.expected.value {
                     Expr::String(s) => (s.clone(), s.clone()),
                     Expr::Path(p)
-                        if p.segments.len() >= 4
+                        if (p.segments.len() >= 4
                             && p.first() == Some("realm")
-                            && p.segments[2].value == "group" =>
+                            && p.segments[2].value == "group")
+                            || (p.segments.len() >= 3 && p.segments[1].value == "group") =>
                     {
-                        let r = &p.segments[1].value;
-                        let gp = p.segments[3..]
-                            .iter()
-                            .map(|s| s.value.as_str())
-                            .collect::<Vec<_>>()
-                            .join("/");
-                        self.program
-                            .symbols
-                            .record_ref(&format!("realm.{r}.group.{gp}"), p.span);
-                        let leaf = p
-                            .segments
-                            .last()
-                            .map(|s| s.value.clone())
-                            .unwrap_or_default();
-                        (leaf.clone(), leaf)
-                    }
-                    Expr::Path(p) if p.segments.len() >= 3 && p.segments[1].value == "group" => {
-                        let Some(res) = self.resolve_extern_idp_group_ref(p) else {
-                            return;
-                        };
-                        res
+                        self.diags.push(
+                            Diagnostic::error(
+                                "E105",
+                                format!(
+                                    "use `map {} -> ...` directly for group mappings instead of `map claim {} == ...`",
+                                    p.as_dotted(),
+                                    c.value
+                                ),
+                                m.span,
+                            ),
+                        );
+                        return;
                     }
                     Expr::Path(p) if p.segments.len() == 2 => {
                         let claim_alias = &p.segments[0].value;
@@ -449,7 +440,7 @@ impl LowerCtx {
                     _ => {
                         self.diags.push(Diagnostic::error(
                             "E105",
-                            "expected `extern claim` value (e.g. `corp_roles.ops`), string literal, or group reference after `==` in IdP claim mapper",
+                            "expected typed claim value (`<claim>.<variant>`) or string/regex literal after `==` in IdP claim mapper",
                             m.expected.span,
                         ));
                         return;
@@ -458,7 +449,7 @@ impl LowerCtx {
                 (claim_wire, val, label)
             }
             None => match &m.expected.value {
-                // Shorthand 1: intra-instance source group `map realm.<src>.group.<g> -> group.<dst>`
+                // 1. Intra-instance source group `map realm.<src>.group.<g> -> group.<dst>`
                 Expr::Path(p)
                     if p.segments.len() >= 4
                         && p.first() == Some("realm")
@@ -467,7 +458,7 @@ impl LowerCtx {
                     if !is_intra_instance {
                         self.diags.push(Diagnostic::error(
                             "E105",
-                            "group mapping shorthand `map realm.<src>.group.<g> -> <target>` is only valid on intra-instance IdPs (`from realm.<src>`)",
+                            "group mapping `map realm.<src>.group.<g> -> <target>` is only valid on intra-instance IdPs (`idp from realm.<src>`)",
                             m.span,
                         ));
                         return;
@@ -488,7 +479,7 @@ impl LowerCtx {
                         .unwrap_or_default();
                     ("groups".to_string(), leaf.clone(), leaf)
                 }
-                // Shorthand 2: external IdP group `map <ext>.group.<g> -> group.<dst>`
+                // 2. External IdP group `map <ext>.group.<g> -> group.<dst>`
                 Expr::Path(p) if p.segments.len() >= 3 && p.segments[1].value == "group" => {
                     let ext_name = &p.segments[0].value;
                     let Some((val, label)) = self.resolve_extern_idp_group_ref(p) else {
@@ -498,7 +489,7 @@ impl LowerCtx {
                         self.diags.push(Diagnostic::error(
                             "E105",
                             format!(
-                                "group mapping shorthand `map {ext_name}.group.<g> -> <target>` is only valid inside `idp \"...\" from {ext_name}`"
+                                "group mapping `map {ext_name}.group.<g> -> <target>` is only valid inside `idp from {ext_name}`"
                             ),
                             m.span,
                         ));
@@ -506,43 +497,24 @@ impl LowerCtx {
                     }
                     ("groups".to_string(), val, label)
                 }
-                // Shorthand 3: typed extern claim variant `map corp_roles.ops -> role.contributor`
                 Expr::Path(p) if p.segments.len() == 2 => {
                     let claim_alias = &p.segments[0].value;
                     let variant = &p.segments[1].value;
-                    let Some((prefix, ext)) =
-                        self.lookup_extern_claim(realm_name, extern_idp, claim_alias)
-                    else {
-                        self.diags.push(Diagnostic::error(
-                            "E103",
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
                             format!(
-                                "unknown extern claim `{claim_alias}` in `map {claim_alias}.{variant}`"
+                                "expected explicit `map claim {claim_alias} == {claim_alias}.{variant} -> ...`"
                             ),
-                            p.span,
-                        ));
-                        return;
-                    };
-                    let Some(var_entry) = ext.values.get(variant.as_str()) else {
-                        self.diags.push(Diagnostic::error(
-                            "E103",
-                            format!("unknown value `{variant}` on extern claim `{claim_alias}`"),
-                            p.segments[1].span,
-                        ));
-                        return;
-                    };
-                    let claim_wire = ext.wire_name.clone();
-                    let wire_value = var_entry.wire_value.clone();
-                    let label = var_entry.name.clone();
-                    self.program.symbols.record_ref(&prefix, p.segments[0].span);
-                    self.program
-                        .symbols
-                        .record_ref(&format!("{prefix}.{variant}"), p.span);
-                    (claim_wire, wire_value, label)
+                            m.span,
+                        ),
+                    );
+                    return;
                 }
                 _ => {
                     self.diags.push(Diagnostic::error(
                         "E105",
-                        "expected `map realm.<src>.group.<g> -> ...`, `map <ext>.group.<g> -> ...`, `map <extern_claim>.<value> -> ...`, or `map claim <name> == ... -> ...`",
+                        "expected `map realm.<src>.group.<g> -> ...`, `map <ext>.group.<g> -> ...`, or `map claim <name> == ... -> ...`",
                         m.expected.span,
                     ));
                     return;
@@ -561,8 +533,10 @@ impl LowerCtx {
             for opt in &m.options {
                 match opt {
                     MapperOption::Named { key, value } => match key.value.as_str() {
-                        "sync" | "sync_mode" => {
-                            if let Some(s) = self.expect_ident_or_string_val(value) {
+                        "sync" => {
+                            if let Some(s) =
+                                self.expect_enum_val(value, "sync", &["import", "force", "legacy"])
+                            {
                                 mapper_sync = s.to_uppercase();
                             }
                         }
@@ -652,8 +626,10 @@ impl LowerCtx {
         for opt in &m.options {
             match opt {
                 MapperOption::Named { key, value } => match key.value.as_str() {
-                    "sync" | "sync_mode" => {
-                        if let Some(s) = self.expect_ident_or_string_val(value) {
+                    "sync" => {
+                        if let Some(s) =
+                            self.expect_enum_val(value, "sync", &["import", "force", "legacy"])
+                        {
                             mapper_sync = s.to_uppercase();
                         }
                     }
@@ -1109,13 +1085,20 @@ impl LowerCtx {
                     saml.name_id_policy_format = this.expect_string_val(&attr.value)
                 }
                 Some(SamlIdpAttr::SyncMode) => {
-                    if let Some(s) = this.expect_ident_or_string_val(&attr.value) {
+                    if let Some(s) =
+                        this.expect_enum_val(&attr.value, "sync", &["import", "force", "legacy"])
+                    {
                         saml.sync_mode = s.to_uppercase();
                     }
                 }
                 Some(SamlIdpAttr::TrustEmail) => this.set_bool(&mut saml.trust_email, &attr.value),
                 Some(SamlIdpAttr::FirstBrokerLoginFlow) => {
-                    saml.first_broker_login_flow = this.expect_ident_or_string_val(&attr.value)
+                    saml.first_broker_login_flow = match &attr.value.value {
+                        Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("flow") => {
+                            Some(p.segments[1].value.clone())
+                        }
+                        _ => this.expect_string_val(&attr.value),
+                    };
                 }
                 None => this.warn_unknown_attr(
                     &attr.path,

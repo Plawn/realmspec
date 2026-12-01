@@ -202,16 +202,16 @@ mod tests {
     use realmspec_syntax::parse_file;
 
     #[test]
-    fn suggest_closest_matches_canonical_and_aliases() {
+    fn suggest_closest_matches_canonical_names() {
         assert_eq!(
             suggest_closest("strttls", SmtpAttr::SPECS),
             Some("starttls")
         );
         assert_eq!(
-            suggest_closest("from_display_nam", SmtpAttr::SPECS),
+            suggest_closest("from_nam", SmtpAttr::SPECS),
             Some("from_name")
         );
-        assert_eq!(suggest_closest("syn_mode", IdpAttr::SPECS), Some("sync"));
+        assert_eq!(suggest_closest("syn", IdpAttr::SPECS), Some("sync"));
         assert_eq!(
             suggest_closest("totally_unrelated_xyz", SmtpAttr::SPECS),
             None
@@ -221,17 +221,20 @@ mod tests {
     #[test]
     fn unknown_attr_emits_w101_with_typo_suggestion() {
         let mut db = SourceDb::new();
-        let src = r#"realm "demo" {
+        let src = r#"extern idp corp : oidc {
+  issuer = "https://idp.example.com"
+}
+
+realm "demo" {
   smtp {
     host = "smtp.example.com"
     from = "noreply@example.com"
     strttls = true
   }
-  idp "corp" : oidc {
-    issuer = "https://idp.example.com"
+  idp from corp {
     client_id = "demo"
     secret = "s3cr3t"
-    syn_mode = force
+    syn = force
   }
 }
 "#;

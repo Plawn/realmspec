@@ -114,7 +114,7 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
             "realm \"<name>\" [: templates...] { ... }",
             "moved { from, to }",
             "import { to, id }",
-            "hcl [in realm.<name>] { ... }",
+            "hcl { ... }",
         ],
         blocks,
         client_archetypes: CLIENT_ARCHETYPES
@@ -252,7 +252,7 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
 
     out.push_str("\n## Built-in OIDC Scopes\n");
     for (s, doc) in BUILTIN_OIDC_SCOPES {
-        out.push_str(&format!("- `\"{s}\"`: {doc}\n"));
+        out.push_str(&format!("- `{s}`: {doc}\n"));
     }
 
     out.push_str("\n## Diagnostics & Static Lints\n");

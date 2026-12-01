@@ -219,7 +219,9 @@ impl LowerCtx {
                     };
                 }
                 Some(AccessGateAttr::FlowTemplate) => {
-                    if let Some(tpl_name) = self.expect_ident_or_string_val(&attr.value) {
+                    if let Some(tpl_name) =
+                        self.expect_ident_val(&attr.value, "`flow_template` name")
+                    {
                         if self.flow_templates.contains_key(&tpl_name) {
                             self.program
                                 .symbols

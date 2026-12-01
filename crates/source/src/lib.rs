@@ -536,7 +536,7 @@ fn is_suppressed_at_span(file: &SourceFile, span: Span, code_up: &str) -> bool {
         if trimmed.is_empty() {
             break;
         }
-        if trimmed.starts_with('#') || trimmed.starts_with("//") {
+        if trimmed.starts_with("//") {
             if line_allows_code(trimmed, code_up) {
                 return true;
             }
@@ -554,7 +554,7 @@ fn is_suppressed_at_span(file: &SourceFile, span: Span, code_up: &str) -> bool {
                 inside += 1;
                 continue;
             }
-            if trimmed.starts_with('#') || trimmed.starts_with("//") {
+            if trimmed.starts_with("//") {
                 if line_allows_code(trimmed, code_up) {
                     return true;
                 }
@@ -584,13 +584,8 @@ fn extract_comment_body(line: &str) -> Option<&str> {
             escaped = true;
         } else if b == b'"' {
             in_str = !in_str;
-        } else if !in_str {
-            if b == b'#' {
-                return Some(&line[i + 1..]);
-            }
-            if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-                return Some(&line[i + 2..]);
-            }
+        } else if !in_str && b == b'/' && bytes.get(i + 1) == Some(&b'/') {
+            return Some(&line[i + 2..]);
         }
         i += 1;
     }
@@ -609,13 +604,6 @@ fn parse_allow_list(after_prefix: &str) -> Option<Vec<String>> {
 }
 
 fn parse_file_allow_directive(line: &str) -> Option<Vec<String>> {
-    let trimmed = line.trim();
-    if let Some(rest) = trimmed.strip_prefix("#!") {
-        let body = rest.trim_start();
-        if let Some(after) = body.strip_prefix("realmspec:allow") {
-            return parse_allow_list(after);
-        }
-    }
     let body = extract_comment_body(line)?.trim_start();
     if let Some(after) = body.strip_prefix("realmspec:allow-file") {
         return parse_allow_list(after);
@@ -678,29 +666,29 @@ mod tests {
     #[test]
     fn filter_diagnostics_supports_cli_allow_and_inline_directives() {
         let mut db = SourceDb::new();
-        let src = "# realmspec:allow-file(W303)\nrealm \"dev\" {\n  # realmspec:allow(W305)\n  client \"legacy\" : web {\n    direct_access_grants = true\n  }\n}\n";
+        let src = "// realmspec:allow-file(W303)\nrealm \"dev\" {\n  // realmspec:allow(W305)\n  client \"legacy\" : web {\n    direct_access_grants = true\n  }\n}\n";
         let fid = db.add_file("dev.realm", src);
         let mut bag = DiagnosticBag::new();
         bag.push(Diagnostic::warning(
             "W303",
             "ssl none",
-            Span::new(fid, 29, 41),
+            Span::new(fid, 30, 42),
         ));
         bag.push(Diagnostic::warning(
             "W305",
             "legacy grant",
-            Span::new(fid, 69, 92),
+            Span::new(fid, 71, 94),
         ));
         bag.push(Diagnostic::warning(
             "W310",
             "no secret",
-            Span::new(fid, 69, 92),
+            Span::new(fid, 71, 94),
         ));
         // Errors are never suppressed even by `--allow all`
         bag.push(Diagnostic::error(
             "E201",
             "scope conflict",
-            Span::new(fid, 69, 92),
+            Span::new(fid, 71, 94),
         ));
 
         let filtered = filter_diagnostics(&db, bag.clone(), &[]);

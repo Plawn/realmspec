@@ -30,8 +30,6 @@ pub struct MigrationBlock {
 
 #[derive(Debug, Clone)]
 pub struct TopHclDecl {
-    /// Optional `in realm.<name>` target; when `None`, emits to `raw.gen.tf`.
-    pub target_realm: Option<Path>,
     pub body: Spanned<String>,
     pub span: Span,
 }
@@ -138,8 +136,6 @@ pub enum RealmItem {
     Group(GroupDecl),
     Client(ClientDecl),
     ClientScope(ClientScopeDecl),
-    ExternScope(ExternDecl),
-    ExternClaim(ExternDecl),
     Flow(FlowDecl),
     FlowBindings(BlockAttrs),
     RequiredAction(RequiredActionDecl),
@@ -375,12 +371,10 @@ pub struct GateEntry {
 
 #[derive(Debug, Clone)]
 pub enum IdpOrigin {
-    /// `idp "core" from realm.core`
+    /// `idp from realm.<src> [as "<alias>"]`
     Realm(Path),
-    /// `idp "partner" from partner` (referencing `extern idp partner : <kind> { ... }`)
+    /// `idp from <extern_idp> [as "<alias>"]`
     ExternIdp(Spanned<String>),
-    /// `idp "partner" : keycloak_oidc`
-    ProviderKind(Spanned<String>),
 }
 
 #[derive(Debug, Clone)]

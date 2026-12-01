@@ -25,10 +25,6 @@
           "match": "///(?!/)[^\\n]*$"
         },
         {
-          "name": "comment.line.number-sign.realmspec",
-          "match": "#.*$"
-        },
-        {
           "name": "comment.line.double-slash.realmspec",
           "match": "//.*$"
         }
@@ -36,12 +32,10 @@
     },
     "hcl-block": {
       "name": "meta.embedded.block.hcl",
-      "begin": "\\b(hcl_resource|hcl)(?:\\s+(in)\\s+([a-zA-Z_][a-zA-Z0-9_.-]*))?\\s*(\\{)",
+      "begin": "\\b(hcl_resource|hcl)\\s*(\\{)",
       "beginCaptures": {
         "1": { "name": "keyword.control.hcl.realmspec" },
-        "2": { "name": "keyword.control.realmspec" },
-        "3": { "name": "entity.name.namespace.realmspec" },
-        "4": { "name": "punctuation.section.block.begin.realmspec" }
+        "2": { "name": "punctuation.section.block.begin.realmspec" }
       },
       "end": "(\\})",
       "endCaptures": {
@@ -115,7 +109,7 @@
           }
         },
         {
-          "match": "\\b(realm|client|client_scope|group|flow|subflow|idp|provider|organization|ldap|user|required_action|resource|role_policy|permission|locale|attribute)\\b\\s+(\"[^\"]*\")",
+          "match": "\\b(realm|client|client_scope|group|flow|subflow|organization|ldap|user|required_action|resource|role_policy|permission|locale|attribute)\\b\\s+(\"[^\"]*\")",
           "captures": {
             "1": { "name": "storage.type.declaration.realmspec" },
             "2": { "name": "entity.name.type.realmspec" }
@@ -144,7 +138,7 @@
     "types": {
       "patterns": [
         {
-          "match": "\\b(type|claim_value_type)\\b\\s*(=)\\s*\\b(string|secret|url|email|duration|bool|number|any|String|long|int|boolean|JSON)\\b",
+          "match": "\\b(type)\\b\\s*(=)\\s*\\b(string|secret|url|email|duration|bool|number|any|String|long|int|boolean|JSON|totp|hotp)\\b",
           "captures": {
             "1": { "name": "variable.other.property.realmspec" },
             "2": { "name": "keyword.operator.realmspec" },
@@ -185,7 +179,7 @@
     },
     "constants": {
       "name": "constant.language.realmspec",
-      "match": "\\b(true|false|none|null|self|auto|S256|RS256|external|all|import|force|legacy)\\b"
+      "match": "\\b(true|false|none|null|self|auto|S256|RS256|ES256|HmacSHA1|HmacSHA256|HmacSHA512|external|all|import|force|legacy|totp|hotp|READ_ONLY|WRITABLE|UNSYNCED|LDAP_ONLY|IMPORT|ENFORCING|PERMISSIVE|DISABLED|UNANIMOUS|AFFIRMATIVE|POSITIVE|NEGATIVE|ENABLED|ADMIN_VIEW|ADMIN_EDIT|username|persistent|transient|indirect|direct|platform|cross-platform|not-specified|Yes|No|preferred|discouraged|ad|rhds|tivoli|edirectory|other)\\b"
     },
     "durations": {
       "name": "constant.numeric.duration.realmspec",

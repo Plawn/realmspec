@@ -298,7 +298,7 @@ fn collect_lexer_tokens(
                         && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
                         && matches!(
                             tokens.get(i - 2).map(|t| &t.kind),
-                            Some(TokenKind::Ident(k)) if k == "type" || k == "claim_value_type"
+                            Some(TokenKind::Ident(k)) if k == "type"
                         )
                         && lookup_claim_value_type(ident).is_some();
                     let is_base_type = i >= 1

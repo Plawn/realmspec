@@ -263,7 +263,7 @@ fn is_block_keyword(kw: &str) -> bool {
     )
 }
 
-/// Return true if byte `offset` lies inside a `#` or `//` line comment.
+/// Return true if byte `offset` lies inside a `//` line comment.
 pub(crate) fn is_in_comment(text: &str, offset: usize) -> bool {
     let prefix = extract_prefix_before_cursor(text, offset);
     let bytes = prefix.as_bytes();
@@ -281,7 +281,7 @@ pub(crate) fn is_in_comment(text: &str, offset: usize) -> bool {
             escaped = true;
         } else if b == b'"' {
             in_str = !in_str;
-        } else if !in_str && (b == b'#' || (b == b'/' && bytes.get(i + 1) == Some(&b'/'))) {
+        } else if !in_str && b == b'/' && bytes.get(i + 1) == Some(&b'/') {
             return true;
         }
         i += 1;

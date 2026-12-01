@@ -61,9 +61,7 @@ realm "core" {
       enabled  = true
     }
   }
-}
 
-hcl in realm.core {
   moved {
     from = keycloak_realm.old_core
     to   = keycloak_realm.core
@@ -100,16 +98,14 @@ hcl {
 }
 
 #[test]
-fn rejects_hcl_targeting_unknown_realm() {
+fn rejects_removed_top_level_hcl_in_realm() {
     let src = r#"
 hcl in realm.ghost {
   locals { x = 1 }
 }
 "#;
     let parsed = parse_source(FileId(0), src);
-    assert!(parsed.diagnostics.is_empty());
-    let lowered = lower(&[parsed.ast]);
-    assert!(lowered.diagnostics.items().iter().any(|d| d.code == "E103"));
+    assert!(parsed.diagnostics.iter().any(|d| d.code == "E010"));
 }
 
 #[test]
@@ -141,7 +137,7 @@ realm "core" {
     map user_attribute "org_id" -> claim org_id (type = String, access)
     map user_property "email"   -> claim mail   (type = String, id, access)
     map hardcoded "prod"        -> claim env    (access)
-    map client_roles            -> claim app_roles (client = "forge", access)
+    map client_roles            -> claim app_roles (client = client.forge, access)
   }
 
   client "forge" : spa {
@@ -256,8 +252,8 @@ realm "secure" {
   }
 
   otp_policy {
-    type       = "totp"
-    algorithm  = "HmacSHA256"
+    type       = totp
+    algorithm  = HmacSHA256
     digits     = 6
     period     = 30s
     look_ahead = 1
@@ -272,11 +268,11 @@ realm "secure" {
   }
 
   webauthn {
-    rp_entity_name          = "acme.example"
-    rp_id                   = "auth.acme.example"
-    signature_algorithms    = ["ES256", "RS256"]
-    authenticator_attachment = "platform"
-    user_verification       = "required"
+    rp_entity_name           = "acme.example"
+    rp_id                    = "auth.acme.example"
+    signature_algorithms     = [ES256, RS256]
+    authenticator_attachment = platform
+    user_verification        = required
   }
 
   events {
@@ -358,7 +354,15 @@ var gh_secret: secret
 var ldap_pass: secret
 var seed_pass: secret
 
-extern scope gh_user_email = "user:email"
+extern idp github : github {
+  scope gh_user_email = "user:email"
+}
+
+extern idp corp_saml : saml {
+  display_name = "Corp SAML"
+  entity_id    = "https://idp.corp.local/saml"
+  sso_url      = "https://idp.corp.local/sso"
+}
 
 realm "enterprise" {
   display_name = "Enterprise"
@@ -368,7 +372,7 @@ realm "enterprise" {
   group "staff" {}
 
   user_profile {
-    unmanaged_attribute_policy = "ADMIN_EDIT"
+    unmanaged_attribute_policy = ADMIN_EDIT
     attribute "department" {
       display_name = "Department"
       required_for = ["user"]
@@ -396,15 +400,15 @@ realm "enterprise" {
     users_dn        = "ou=users,dc=corp,dc=local"
     bind_dn         = "cn=svc,dc=corp,dc=local"
     bind_credential = var.ldap_pass
-    vendor          = "ad"
+    vendor          = ad
     map_attr "department" -> "department"
     sync_groups {
       groups_dn = "ou=groups,dc=corp,dc=local"
-      mode      = "READ_ONLY"
+      mode      = READ_ONLY
     }
   }
 
-  idp "github" : github {
+  idp from github {
     client_id               = "gh-client"
     secret                  = var.gh_secret
     default_scopes          = [gh_user_email]
@@ -412,11 +416,7 @@ realm "enterprise" {
     map claim org == "acme" -> role.ops (sync = force)
   }
 
-  idp "corp-saml" : saml {
-    display_name = "Corp SAML"
-    entity_id    = "https://idp.corp.local/saml"
-    sso_url      = "https://idp.corp.local/sso"
-  }
+  idp from corp_saml as "corp-saml" {}
 
   client "legacy-erp" : saml {
     name     = "Legacy ERP"
@@ -428,7 +428,7 @@ realm "enterprise" {
     name     = "API"
     redirect = ["https://api.corp.local/cb"]
     authorization {
-      policy_enforcement_mode = "ENFORCING"
+      policy_enforcement_mode = ENFORCING
       scopes                  = ["read", "write"]
       resource "project" {
         uris   = ["/api/projects/*"]

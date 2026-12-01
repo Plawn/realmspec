@@ -1,4 +1,4 @@
-# Realm principal `core` — clients web, SPA/MCP et gardes d'accès par app
+// Realm principal `core` — clients web, SPA/MCP et gardes d'accès par app
 
 realm "core" : standard {
   display_name   = "acme.example"
@@ -18,7 +18,7 @@ realm "core" : standard {
     group "editors" { roles = [role.grafana-editor] }
   }
 
-  # ── Clients web confidentiels ──────────────────────────────────────────────
+  // ── Clients web confidentiels ──────────────────────────────────────────────
 
   client "grafana" : web {
     name                       = "Grafana"
@@ -60,7 +60,7 @@ realm "core" : standard {
     post_logout = []
   }
 
-  # ── Clients publics SPA / MCP (PKCE S256) ──────────────────────────────────
+  // ── Clients publics SPA / MCP (PKCE S256) ──────────────────────────────────
 
   client "forge" : spa, mcp_callbacks {
     name = "Forge"
@@ -138,12 +138,12 @@ realm "core" : standard {
     audience       = "voyage-api"
   }
 
-  # ── Clients brokers (fédération intra-instance) ────────────────────────────
+  // ── Clients brokers (fédération intra-instance) ────────────────────────────
 
   client "orbit-broker" : broker {}
   client "ledger-broker" : broker {}
 
-  # ── Gardes d'accès par app ─────────────────────────────────────────────────
+  // ── Gardes d'accès par app ─────────────────────────────────────────────────
 
   access_gate {
     enforced      = var.access_gate_enforced

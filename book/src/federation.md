@@ -1,8 +1,8 @@
 # Federation, IdPs & Directory
 
-## Intra-Instance Federation (`idp "<alias>" from realm.<src>`)
+## Intra-Instance Federation (`idp from realm.<src>`)
 
-When one realm (`ledger`) trusts identities from another realm (`core`) on the same Keycloak instance, a single `idp ... from realm.core` block coordinates **both realms** automatically:
+When one realm (`ledger`) trusts identities from another realm (`core`) on the same Keycloak instance, a single `idp from realm.core` block coordinates **both realms** automatically:
 
 1. Creates the confidential broker client (`ledger-broker`) inside `core`.
 2. Wires its generated `client_secret` and all 6 OIDC endpoint URLs (`authorization`, `token`, `userinfo`, `logout`, `jwks`, `issuer`) into `ledger`'s IdP.
@@ -31,7 +31,7 @@ realm "ledger" {
     roles = [role.user]
   }
 
-  idp "core" from realm.core {
+  idp from realm.core {
     display_name             = "Acme SSO"
     broker_client            = realm.core.client.ledger-broker
     sync                     = import
@@ -46,10 +46,7 @@ realm "ledger" {
 
 ## External IdP Contracts (`extern idp`), Social IdPs & SAML IdPs
 
-- **External IdP contract (`extern idp <name> : <kind> { ... }`)**: declare an external Keycloak realm, OIDC, social, or SAML provider once — including its `issuer`, custom `scope`s, `claim`s (with typed enum values), and `group`s — and consume it across realms with `idp "<alias>" from <name>`.
-- **Inline External OIDC (`: oidc` or `: keycloak_oidc`)**: setting `issuer` auto-derives all 5 OIDC endpoints. Use `when = var.partner_secret != ""` to emit a Terraform `count` guard.
-- **Social IdPs**: `: github`, `: google`, `: gitlab`, `: microsoft`.
-- **SAML 2.0 IdP**: `: saml` with `entity_id`, `sso_url`, optional `slo_url` and `signing_certificate`.
+- **External IdP contract (`extern idp <name> : <kind> { ... }`)**: declare any external Keycloak realm, OIDC, social (`github`, `google`, `gitlab`, `microsoft`), or SAML 2.0 provider once — including its `issuer` (auto-derives all 5 OIDC endpoints) or SAML `entity_id`/`sso_url`, custom `scope`s, `claim`s (with typed enum values), and `group`s — and consume it across realms with `idp from <name> [as "<alias>"]`.
 - **Claim & group mappers**: map to either a group (`-> group.<path>`) or a role (`-> role.<name>`).
 
 ```realmspec
@@ -69,8 +66,18 @@ extern idp partner : keycloak_oidc {
   group "platform-admins"
 }
 
-/// Standalone provider scope (`user:email`) declared as a typed symbol
-extern scope gh_user_email = "user:email"
+/// Social IdP contract
+extern idp github : github {
+  display_name = "GitHub"
+  scope gh_user_email = "user:email"
+}
+
+/// SAML 2.0 IdP contract
+extern idp corp_saml : saml {
+  display_name = "Corporate SAML"
+  entity_id    = "https://idp.corp.example/saml"
+  sso_url      = "https://idp.corp.example/sso"
+}
 
 realm "collab" {
   roles {
@@ -81,29 +88,24 @@ realm "collab" {
     roles = [role.contributor]
   }
 
-  idp "partner" from partner {
+  idp from partner {
     client_id      = "collab-broker"
     secret         = var.partner_secret
     default_scopes = [openid, profile, email, read_org]
     sync           = import
 
-    map claim corp_roles == corp_roles.ops -> role.contributor  (sync = force)
+    map claim corp_roles == corp_roles.ops -> role.contributor    (sync = force)
     map partner.group.platform-admins      -> group.collab-admins (sync = force)
   }
 
-  idp "github" : github {
-    display_name   = "GitHub"
+  idp from github {
     client_id      = "Iv1.123456"
     secret         = var.github_secret
     default_scopes = [gh_user_email]
     sync           = import
   }
 
-  idp "corp-saml" : saml {
-    display_name = "Corporate SAML"
-    entity_id    = "https://idp.corp.example/saml"
-    sso_url      = "https://idp.corp.example/sso"
-  }
+  idp from corp_saml as "corp-saml" {}
 }
 ```
 
@@ -123,14 +125,14 @@ realm "enterprise" {
     users_dn        = "ou=users,dc=corp,dc=example"
     bind_dn         = "cn=svc,dc=corp,dc=example"
     bind_credential = var.ldap_pass
-    vendor          = "ad"
-    edit_mode       = "READ_ONLY"
+    vendor          = ad
+    edit_mode       = READ_ONLY
 
     map_attr "department" -> "department"
 
     sync_groups {
       groups_dn = "ou=groups,dc=corp,dc=example"
-      mode      = "READ_ONLY"
+      mode      = READ_ONLY
     }
   }
 }

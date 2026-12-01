@@ -29,8 +29,8 @@ realm "hardened" {
   }
 
   otp_policy {
-    type      = "totp"
-    algorithm = "HmacSHA256"
+    type      = totp
+    algorithm = HmacSHA256
     digits    = 6
     period    = 30s
   }
@@ -63,7 +63,7 @@ realm "hardened" {
   }
 
   user_profile {
-    unmanaged_attribute_policy = "ADMIN_EDIT"
+    unmanaged_attribute_policy = ADMIN_EDIT
     attribute "department" {
       display_name = "Department"
       required_for = ["user"]
@@ -87,7 +87,7 @@ realm "hardened" {
 Adopting RealmSpec on an existing OpenTofu/Terraform state never requires recreating resources:
 
 ```realmspec
-# Top-level migrations go into `migrations.gen.tf`
+// Top-level migrations go into `migrations.gen.tf`
 moved {
   from = keycloak_realm.old_core
   to   = keycloak_realm.core
@@ -99,7 +99,7 @@ import {
 }
 
 realm "core" {
-  # Realm-scoped migration emitted directly in `core.gen.tf`
+  // Realm-scoped migration emitted directly in `core.gen.tf`
   moved {
     from = keycloak_role.old_admin
     to   = keycloak_role.core__role__admin
@@ -112,7 +112,7 @@ realm "core" {
 Whenever you need a raw Terraform block (`lifecycle`, `output`, `locals`, or a newly-released provider attribute), RealmSpec captures balanced braces verbatim without heredocs:
 
 ```realmspec
-# Top-level `hcl {}` -> `raw.gen.tf`
+// Top-level `hcl {}` -> `raw.gen.tf`
 hcl {
   locals {
     managed_by = "realmspec"
@@ -120,26 +120,19 @@ hcl {
 }
 
 realm "core" {
-  # Injected inside `resource "keycloak_realm" "core" { ... }`
+  // Injected inside `resource "keycloak_realm" "core" { ... }`
   hcl {
     lifecycle {
       prevent_destroy = true
     }
   }
 
-  # Sibling resource inside `core.gen.tf`
+  // Sibling resource inside `core.gen.tf`
   hcl_resource {
     resource "keycloak_realm_keystore_rsa_generated" "core_rsa" {
       name     = "rsa-generated"
       realm_id = keycloak_realm.core.id
     }
-  }
-}
-
-# Top-level block targeting a specific realm's `.gen.tf`
-hcl in realm.core {
-  output "core_realm_id" {
-    value = keycloak_realm.core.id
   }
 }
 ```

@@ -126,9 +126,7 @@ impl LspServer {
         }
 
         let line_prefix = extract_prefix_before_cursor(&file.text, offset);
-        if line_prefix.trim_start().starts_with("idp ")
-            || line_prefix.trim_start().starts_with("extern idp ")
-        {
+        if line_prefix.trim_start().starts_with("extern idp ") {
             if let Some(doc) = lookup_idp_kind(&word) {
                 return Some(Hover::markdown(format!(
                     "**Identity Provider kind** `{word}`\n\n{doc}"
@@ -161,7 +159,7 @@ impl LspServer {
         if !is_inside_string(&file.text, offset)
             && matches!(
                 enclosing_list_assign_attr(&file.text, offset).as_deref(),
-                Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
+                Some("default_scopes" | "optional_scopes")
             )
         {
             if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {

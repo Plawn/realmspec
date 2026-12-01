@@ -46,9 +46,12 @@ impl LowerCtx {
                     Some(SamlClientAttr::SignAssertions) => {
                         self.set_bool(&mut sc.sign_assertions, &attr.value)
                     }
-                    Some(SamlClientAttr::NameIdFormat) => {
-                        self.set_ident_or_str(&mut sc.name_id_format, &attr.value)
-                    }
+                    Some(SamlClientAttr::NameIdFormat) => self.set_enum(
+                        &mut sc.name_id_format,
+                        &attr.value,
+                        "name_id_format",
+                        &["username", "email", "persistent", "transient"],
+                    ),
                     None => self.warn_unknown_attr(
                         &attr.path,
                         &format!("saml client `{id}`"),
@@ -101,12 +104,18 @@ impl LowerCtx {
         let mut scopes = Vec::new();
         for attr in &decl.attrs {
             match AuthzAttr::from_path(&attr.path) {
-                Some(AuthzAttr::PolicyEnforcementMode) => {
-                    self.set_ident_or_str(&mut policy_enforcement_mode, &attr.value)
-                }
-                Some(AuthzAttr::DecisionStrategy) => {
-                    self.set_ident_or_str(&mut decision_strategy, &attr.value)
-                }
+                Some(AuthzAttr::PolicyEnforcementMode) => self.set_enum(
+                    &mut policy_enforcement_mode,
+                    &attr.value,
+                    "policy_enforcement_mode",
+                    &["ENFORCING", "PERMISSIVE", "DISABLED"],
+                ),
+                Some(AuthzAttr::DecisionStrategy) => self.set_enum(
+                    &mut decision_strategy,
+                    &attr.value,
+                    "decision_strategy",
+                    &["UNANIMOUS", "AFFIRMATIVE"],
+                ),
                 Some(AuthzAttr::Scopes) => self.set_str_list(&mut scopes, &attr.value),
                 None => self.warn_unknown_attr(&attr.path, "authorization", AuthzAttr::SPECS),
             }
@@ -138,10 +147,15 @@ impl LowerCtx {
             let mut logic = "POSITIVE".to_string();
             for attr in &p.attrs {
                 match AuthzPolicyAttr::from_path(&attr.path) {
-                    Some(AuthzPolicyAttr::DecisionStrategy) => {
-                        self.set_ident_or_str(&mut ds, &attr.value)
+                    Some(AuthzPolicyAttr::DecisionStrategy) => self.set_enum(
+                        &mut ds,
+                        &attr.value,
+                        "decision_strategy",
+                        &["UNANIMOUS", "AFFIRMATIVE"],
+                    ),
+                    Some(AuthzPolicyAttr::Logic) => {
+                        self.set_enum(&mut logic, &attr.value, "logic", &["POSITIVE", "NEGATIVE"])
                     }
-                    Some(AuthzPolicyAttr::Logic) => self.set_ident_or_str(&mut logic, &attr.value),
                     Some(AuthzPolicyAttr::Roles) => {
                         if let Expr::List(items) = &attr.value.value {
                             for it in items {
@@ -182,9 +196,12 @@ impl LowerCtx {
             let mut policies = Vec::new();
             for attr in &p.attrs {
                 match AuthzPermAttr::from_path(&attr.path) {
-                    Some(AuthzPermAttr::DecisionStrategy) => {
-                        self.set_ident_or_str(&mut ds, &attr.value)
-                    }
+                    Some(AuthzPermAttr::DecisionStrategy) => self.set_enum(
+                        &mut ds,
+                        &attr.value,
+                        "decision_strategy",
+                        &["UNANIMOUS", "AFFIRMATIVE"],
+                    ),
                     Some(AuthzPermAttr::Resources) => self.set_str_list(&mut pres, &attr.value),
                     Some(AuthzPermAttr::Scopes) => self.set_str_list(&mut pscopes, &attr.value),
                     Some(AuthzPermAttr::Policies) => self.set_str_list(&mut policies, &attr.value),
@@ -269,12 +286,31 @@ impl LowerCtx {
                             aggregate_attributes = b;
                         }
                     }
-                    "type" | "claim_value_type" => {
-                        if let Some(s) = self.expect_ident_or_string_val(value) {
+                    "type" => {
+                        if let Some(s) = self.expect_enum_val(
+                            value,
+                            "type",
+                            &["String", "long", "int", "boolean", "JSON"],
+                        ) {
                             claim_value_type = s;
                         }
                     }
-                    "client" => client_filter = self.expect_ident_or_string_val(value),
+                    "client" => match &value.value {
+                        Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("client") => {
+                            let cid = p.segments[1].value.clone();
+                            self.program
+                                .symbols
+                                .record_ref(&format!("realm.{realm_name}.client.{cid}"), p.span);
+                            client_filter = Some(cid);
+                        }
+                        _ => {
+                            self.diags.push(Diagnostic::error(
+                                "E108",
+                                "`client` option in `map client_roles` must be a typed client reference (`client.<id>`)",
+                                value.span,
+                            ));
+                        }
+                    },
                     "name" => custom_name = self.expect_string_val(value),
                     other => {
                         self.diags.push(Diagnostic::warning(

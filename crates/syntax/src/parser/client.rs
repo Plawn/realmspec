@@ -74,7 +74,7 @@ impl Parser {
 
     pub(super) fn parse_client_scope_decl(&mut self) -> Option<ClientScopeDecl> {
         let start = self.expect_kw("client_scope")?;
-        let name = self.expect_ident_or_string()?;
+        let name = self.expect_string()?;
         let (items, end) = self.parse_client_body()?;
         Some(ClientScopeDecl {
             name,
@@ -390,25 +390,35 @@ impl Parser {
 
     pub(super) fn parse_idp_decl(&mut self) -> Option<IdpDecl> {
         let start = self.expect_kw("idp")?;
-        let alias = self.expect_string()?;
-        let origin = if self.eat_kw("from").is_some() {
-            let path = self.parse_path()?;
-            if path.segments.len() == 1 {
-                IdpOrigin::ExternIdp(path.segments.into_iter().next().unwrap())
-            } else {
-                IdpOrigin::Realm(path)
-            }
-        } else if self.eat(&TokenKind::Colon).is_some() {
-            let kind = self.expect_ident()?;
-            IdpOrigin::ProviderKind(kind)
-        } else {
+        if matches!(self.cur().kind, TokenKind::String(_)) {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
                 "E019",
-                "expected `from realm.<name>`, `from <extern_idp>`, or `: <provider_kind>` after `idp` alias",
+                "unexpected string alias after `idp` — use `idp from realm.<name> [as \"<alias>\"]` or `idp from <extern_idp> [as \"<alias>\"]`",
                 cur.span,
             ));
             return None;
+        }
+        if self.eat_kw("from").is_none() {
+            let cur = self.cur().clone();
+            self.diags.push(Diagnostic::error(
+                "E019",
+                "expected `from realm.<name>` or `from <extern_idp>` after `idp`",
+                cur.span,
+            ));
+            return None;
+        }
+        let path = self.parse_path()?;
+        let default_alias_name = path.segments.last()?.value.clone();
+        let origin = if path.segments.len() == 1 {
+            IdpOrigin::ExternIdp(path.segments.into_iter().next().unwrap())
+        } else {
+            IdpOrigin::Realm(path)
+        };
+        let alias = if self.eat_kw("as").is_some() {
+            self.expect_string()?
+        } else {
+            Spanned::new(default_alias_name, start)
         };
 
         self.expect(&TokenKind::LBrace)?;

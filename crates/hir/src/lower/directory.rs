@@ -71,8 +71,18 @@ impl LowerCtx {
                     );
                     bind_credential = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
                 }
-                Some(LdapAttr::Vendor) => self.set_ident_or_str(&mut vendor, &attr.value),
-                Some(LdapAttr::EditMode) => self.set_ident_or_str(&mut edit_mode, &attr.value),
+                Some(LdapAttr::Vendor) => self.set_enum(
+                    &mut vendor,
+                    &attr.value,
+                    "vendor",
+                    &["ad", "rhds", "tivoli", "edirectory", "other"],
+                ),
+                Some(LdapAttr::EditMode) => self.set_enum(
+                    &mut edit_mode,
+                    &attr.value,
+                    "edit_mode",
+                    &["READ_ONLY", "WRITABLE", "UNSYNCED"],
+                ),
                 Some(LdapAttr::UsernameAttr) => self.set_str(&mut username_attr, &attr.value),
                 Some(LdapAttr::RdnAttr) => self.set_str(&mut rdn_attr, &attr.value),
                 Some(LdapAttr::UuidAttr) => self.set_str(&mut uuid_attr, &attr.value),
@@ -100,7 +110,12 @@ impl LowerCtx {
             for attr in &sg.attrs {
                 match LdapGroupSyncAttr::from_path(&attr.path) {
                     Some(LdapGroupSyncAttr::GroupsDn) => self.set_str(&mut groups_dn, &attr.value),
-                    Some(LdapGroupSyncAttr::Mode) => self.set_ident_or_str(&mut mode, &attr.value),
+                    Some(LdapGroupSyncAttr::Mode) => self.set_enum(
+                        &mut mode,
+                        &attr.value,
+                        "mode",
+                        &["READ_ONLY", "LDAP_ONLY", "IMPORT"],
+                    ),
                     Some(LdapGroupSyncAttr::GroupNameAttr) => {
                         self.set_str(&mut group_name_attr, &attr.value)
                     }

@@ -288,12 +288,7 @@ impl LspServer {
                     .as_deref()
                     .and_then(|e| snap.program.extern_idps.get(e))
                     .and_then(|e| e.claims.get(alias));
-                let realm_ext = target_realms
-                    .iter()
-                    .find_map(|r| r.extern_claims.get(alias));
-                let ext = idp_ext
-                    .or(realm_ext)
-                    .or_else(|| snap.program.extern_claims.get(alias));
+                let ext = idp_ext.or_else(|| snap.program.extern_claims.get(alias));
                 if let Some(ext) = ext
                     && !ext.values.is_empty()
                 {
@@ -330,9 +325,7 @@ impl LspServer {
                 }
                 return items;
             }
-            if prefix.trim_start().starts_with("idp ")
-                || prefix.trim_start().starts_with("extern idp ")
-            {
+            if prefix.trim_start().starts_with("extern idp ") {
                 for (kind, doc) in IDP_PROVIDER_KINDS {
                     items.push(CompletionItem {
                         label: (*kind).to_string(),
@@ -377,7 +370,7 @@ impl LspServer {
             return items;
         }
 
-        // `idp "<alias>" from <cursor>` -> offer `realm.` and declared `extern idp` contracts
+        // `idp from <cursor>` -> offer `realm.` and declared `extern idp` contracts
         if prefix.trim_start().starts_with("idp ")
             && (prefix.ends_with("from ") || prefix.trim_end().ends_with("from"))
         {
@@ -431,26 +424,13 @@ impl LspServer {
                     documentation: ext.doc.clone(),
                 });
             }
-            for r in &target_realms {
-                for ext in r.extern_claims.values() {
-                    items.push(CompletionItem {
-                        label: ext.name.clone(),
-                        kind: CompletionItemKind::Constant,
-                        detail: Some(format!(
-                            "extern claim in `{}` (\"{}\")",
-                            r.name, ext.wire_name
-                        )),
-                        documentation: ext.doc.clone(),
-                    });
-                }
-            }
             return items;
         }
 
         // Inside `default_scopes = [ ... ]` / `optional_scopes = [ ... ]` -> offer bare scope symbols
         if matches!(
             enclosing_list_assign_attr(&file.text, offset).as_deref(),
-            Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
+            Some("default_scopes" | "optional_scopes")
         ) {
             if let Some(ext_name) = enclosing_extern_idp.as_deref()
                 && let Some(ext_idp) = snap.program.extern_idps.get(ext_name)
@@ -490,17 +470,6 @@ impl LspServer {
                         kind: CompletionItemKind::Constant,
                         detail: Some(format!("custom client_scope in `{}`", r.name)),
                         documentation: None,
-                    });
-                }
-                for ext in r.extern_scopes.values() {
-                    items.push(CompletionItem {
-                        label: ext.name.clone(),
-                        kind: CompletionItemKind::Constant,
-                        detail: Some(format!(
-                            "extern scope in `{}` (\"{}\")",
-                            r.name, ext.wire_name
-                        )),
-                        documentation: ext.doc.clone(),
                     });
                 }
             }
@@ -643,10 +612,6 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
             ("group", "Declare a group tree with role bindings"),
             ("client", "Declare an OIDC or SAML client"),
             ("client_scope", "Declare a reusable OIDC client scope"),
-            (
-                "extern",
-                "Declare an external OIDC scope or JWT claim (`extern scope ...` / `extern claim ...`)",
-            ),
             ("flow", "Declare an authentication flow"),
             ("flow_bindings", "Bind default realm authentication flows"),
             ("required_action", "Configure a realm required action"),
@@ -700,7 +665,7 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
             ),
             (
                 "hcl",
-                "Verbatim HCL block (`hcl { ... }` or `hcl in realm.<x> { ... }`)",
+                "Verbatim top-level HCL block emitted into `raw.gen.tf`",
             ),
         ],
         _ => &[],

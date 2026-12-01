@@ -31,15 +31,15 @@ define_attrs! {
     pub enum RealmAttr {
         DisplayName("display_name") => "Realm display name shown on login screens",
         Enabled("enabled") => "Enable/disable this realm (bool)",
-        Registration("registration" | "registration_allowed") => "Allow user self-registration (bool)",
-        ResetPassword("reset_password" | "reset_password_allowed") => "Allow forgot-password flow (bool)",
-        LoginWithEmail("login_with_email" | "login_with_email_allowed") => "Allow login using email address (bool)",
-        DuplicateEmails("duplicate_emails" | "duplicate_emails_allowed") => "Allow duplicate user emails (bool)",
+        Registration("registration") => "Allow user self-registration (bool)",
+        ResetPassword("reset_password") => "Allow forgot-password flow (bool)",
+        LoginWithEmail("login_with_email") => "Allow login using email address (bool)",
+        DuplicateEmails("duplicate_emails") => "Allow duplicate user emails (bool)",
         RememberMe("remember_me") => "Show Remember Me checkbox on login (bool)",
         VerifyEmail("verify_email") => "Require email verification (bool)",
-        EditUsername("edit_username" | "edit_username_allowed") => "Allow users to change their username (bool)",
-        Ssl("ssl" | "ssl_required") => "SSL requirement (`external`, `all`, or `none`)",
-        Signature("signature" | "default_signature_algorithm") => "Default token signature algorithm (e.g. `RS256`)",
+        EditUsername("edit_username") => "Allow users to change their username (bool)",
+        Ssl("ssl") => "SSL requirement (`external`, `all`, or `none`)",
+        Signature("signature") => "Default token signature algorithm (e.g. `RS256`)",
         Theme("theme") => "Set login, account, and email themes together (or `none`)",
         DefaultRoles("default_roles") => "Default roles automatically granted to every new user",
         DefaultGroups("default_groups") => "Default groups automatically joined by every new user",
@@ -65,13 +65,13 @@ define_attrs! {
 
 define_attrs! {
     pub enum FlowBindingAttr {
-        Browser("browser" | "browser_flow") => "Default realm browser authentication flow",
-        Registration("registration" | "registration_flow") => "Default realm registration flow",
-        DirectGrant("direct_grant" | "direct_grant_flow") => "Default realm direct grant flow",
-        ResetCredentials("reset_credentials" | "reset_credentials_flow") => "Default realm reset credentials flow",
-        ClientAuth("client_auth" | "client_authentication_flow") => "Default client authentication flow",
-        DockerAuth("docker_auth" | "docker_authentication_flow") => "Default Docker registry authentication flow",
-        FirstBrokerLogin("first_broker_login" | "first_broker_login_flow") => "Default first broker login flow",
+        Browser("browser") => "Default realm browser authentication flow",
+        Registration("registration") => "Default realm registration flow",
+        DirectGrant("direct_grant") => "Default realm direct grant flow",
+        ResetCredentials("reset_credentials") => "Default realm reset credentials flow",
+        ClientAuth("client_auth") => "Default client authentication flow",
+        DockerAuth("docker_auth") => "Default Docker registry authentication flow",
+        FirstBrokerLogin("first_broker_login") => "Default first broker login flow",
     }
 }
 
@@ -79,7 +79,7 @@ define_attrs! {
     pub enum RequiredActionAttr {
         Name("name") => "Display name of the required action",
         Enabled("enabled") => "Enable/disable this required action (bool)",
-        DefaultAction("default" | "default_action") => "Assign automatically to new users (bool)",
+        DefaultAction("default") => "Assign automatically to new users (bool)",
         Priority("priority") => "Execution order priority (int)",
         Config("config") => "Optional map of action-specific string config",
     }
@@ -90,7 +90,7 @@ define_attrs! {
         Host("host") => "SMTP server hostname",
         Port("port") => "SMTP port (e.g. `587`)",
         From("from") => "Sender email address",
-        FromName("from_name" | "from_display_name") => "Sender display name",
+        FromName("from_name") => "Sender display name",
         ReplyTo("reply_to") => "Reply-to email address",
         Ssl("ssl") => "Enable implicit SSL/TLS (bool)",
         StartTls("starttls") => "Enable STARTTLS (bool)",
@@ -101,27 +101,27 @@ define_attrs! {
 
 define_attrs! {
     pub enum PasswordPolicyAttr {
-        MinLength("min_length" | "length") => "Minimum password length (int)",
-        UpperCase("upper_case" | "uppercase") => "Minimum uppercase letters (int)",
-        LowerCase("lower_case" | "lowercase") => "Minimum lowercase letters (int)",
+        MinLength("min_length") => "Minimum password length (int)",
+        UpperCase("upper_case") => "Minimum uppercase letters (int)",
+        LowerCase("lower_case") => "Minimum lowercase letters (int)",
         Digits("digits") => "Minimum digit characters (int)",
         SpecialChars("special_chars") => "Minimum special characters (int)",
         NotUsername("not_username") => "Disallow username inside password (bool)",
         NotEmail("not_email") => "Disallow email inside password (bool)",
-        History("history" | "password_history") => "Remember last N passwords (int)",
+        History("history") => "Remember last N passwords (int)",
         ExpireDays("expire_days") => "Force password change after N days (int)",
         HashIterations("hash_iterations") => "Password hash iterations (int)",
-        HashAlgorithm("hash_algorithm") => "Password hash algorithm",
+        HashAlgorithm("hash_algorithm") => "Password hash algorithm (e.g. `pbkdf2-sha256`)",
     }
 }
 
 define_attrs! {
     pub enum OtpPolicyAttr {
-        Type("type") => "OTP type (`\"totp\"` or `\"hotp\"`)",
-        Algorithm("algorithm") => "HMAC algorithm (`\"HmacSHA1\"`, `\"HmacSHA256\"`, `\"HmacSHA512\"`)",
+        Type("type") => "OTP type (`totp` or `hotp`)",
+        Algorithm("algorithm") => "HMAC algorithm (`HmacSHA1`, `HmacSHA256`, or `HmacSHA512`)",
         Digits("digits") => "Number of OTP digits (`6` or `8`)",
         Period("period") => "TOTP time step duration (e.g. `30s`)",
-        LookAhead("look_ahead" | "look_ahead_window") => "Look-ahead window (int)",
+        LookAhead("look_ahead") => "Look-ahead window (int)",
         InitialCounter("initial_counter") => "HOTP initial counter (int)",
     }
 }
@@ -129,12 +129,12 @@ define_attrs! {
 define_attrs! {
     pub enum BruteForceAttr {
         PermanentLockout("permanent_lockout") => "Lock account permanently until admin unlocks (bool)",
-        MaxFailures("max_failures" | "max_login_failures") => "Max login failures before lockout (int)",
-        WaitIncrement("wait_increment" | "wait_increment_seconds") => "Initial lockout wait duration (e.g. `1m`)",
-        MaxWait("max_wait" | "max_failure_wait_seconds") => "Maximum lockout wait duration (e.g. `15m`)",
-        MinQuickLoginWait("min_quick_login_wait" | "minimum_quick_login_wait_seconds") => "Minimum quick-login wait duration (e.g. `1m`)",
-        QuickLoginCheckMs("quick_login_check_ms" | "quick_login_check_milli_seconds") => "Quick-login detection threshold in ms",
-        FailureResetTime("failure_reset_time" | "failure_reset_time_seconds") => "Reset failure count after duration (e.g. `12h`)",
+        MaxFailures("max_failures") => "Max login failures before lockout (int)",
+        WaitIncrement("wait_increment") => "Initial lockout wait duration (e.g. `1m`)",
+        MaxWait("max_wait") => "Maximum lockout wait duration (e.g. `15m`)",
+        MinQuickLoginWait("min_quick_login_wait") => "Minimum quick-login wait duration (e.g. `1m`)",
+        QuickLoginCheckMs("quick_login_check_ms") => "Quick-login detection threshold in ms",
+        FailureResetTime("failure_reset_time") => "Reset failure count after duration (e.g. `12h`)",
     }
 }
 
@@ -142,28 +142,28 @@ define_attrs! {
     pub enum WebAuthnAttr {
         RpEntityName("rp_entity_name") => "Relying Party display name",
         RpId("rp_id") => "Relying Party domain ID (e.g. `\"auth.acme.example\"`)",
-        SignatureAlgorithms("signature_algorithms") => "Allowed COSE algorithms (`[\"ES256\", \"RS256\"]`)",
-        AttestationConveyance("attestation_conveyance" | "attestation_conveyance_preference") => "`\"none\"`, `\"indirect\"`, or `\"direct\"`",
-        AuthenticatorAttachment("authenticator_attachment") => "`\"platform\"`, `\"cross-platform\"`, or `\"not specified\"`",
-        RequireResidentKey("require_resident_key") => "`\"Yes\"`, `\"No\"`, or `\"not specified\"`",
-        UserVerification("user_verification" | "user_verification_requirement") => "`\"required\"`, `\"preferred\"`, or `\"discouraged\"`",
+        SignatureAlgorithms("signature_algorithms") => "Allowed COSE algorithms (`[ES256, RS256]`)",
+        AttestationConveyance("attestation_conveyance") => "`none`, `indirect`, or `direct`",
+        AuthenticatorAttachment("authenticator_attachment") => "`platform`, `cross-platform`, or `not-specified`",
+        RequireResidentKey("require_resident_key") => "`Yes`, `No`, or `not-specified`",
+        UserVerification("user_verification") => "`required`, `preferred`, or `discouraged`",
     }
 }
 
 define_attrs! {
     pub enum EventsAttr {
-        Enabled("enabled" | "events_enabled") => "Persist user login events (bool)",
-        Expiration("expiration" | "events_expiration") => "Event retention duration (e.g. `30d`)",
-        AdminEvents("admin_events" | "admin_events_enabled") => "Persist admin events (bool)",
-        AdminDetails("admin_details" | "admin_events_details_enabled") => "Include JSON representation in admin events (bool)",
-        Listeners("listeners" | "events_listeners") => "Event listener IDs (`[\"jboss-logging\"]`)",
-        EnabledEventTypes("enabled_event_types" | "types") => "Event types to store (`[\"LOGIN\", \"LOGOUT\"]`)",
+        Enabled("enabled") => "Persist user login events (bool)",
+        Expiration("expiration") => "Event retention duration (e.g. `30d`)",
+        AdminEvents("admin_events") => "Persist admin events (bool)",
+        AdminDetails("admin_details") => "Include JSON representation in admin events (bool)",
+        Listeners("listeners") => "Event listener IDs (`[\"jboss-logging\"]`)",
+        EnabledEventTypes("enabled_event_types") => "Event types to store (`[\"LOGIN\", \"LOGOUT\"]`)",
     }
 }
 
 define_attrs! {
     pub enum UserProfileAttr {
-        UnmanagedAttributePolicy("unmanaged_attribute_policy") => "`\"ENABLED\"`, `\"ADMIN_VIEW\"`, or `\"ADMIN_EDIT\"`",
+        UnmanagedAttributePolicy("unmanaged_attribute_policy") => "`ENABLED`, `ADMIN_VIEW`, or `ADMIN_EDIT`",
     }
 }
 
@@ -199,21 +199,21 @@ define_attrs! {
         UsersDn("users_dn") => "Base DN where users reside",
         BindDn("bind_dn") => "Service bind DN for LDAP queries",
         BindCredential("bind_credential") => "Service bind password expression",
-        Vendor("vendor") => "Directory vendor (`\"ad\"`, `\"rhds\"`, `\"tivoli\"`, `\"edirectory\"`, `\"other\"`)",
-        EditMode("edit_mode") => "`\"READ_ONLY\"`, `\"WRITABLE\"`, or `\"UNSYNCED\"`",
+        Vendor("vendor") => "Directory vendor (`ad`, `rhds`, `tivoli`, `edirectory`, or `other`)",
+        EditMode("edit_mode") => "`READ_ONLY`, `WRITABLE`, or `UNSYNCED`",
         UsernameAttr("username_attr") => "LDAP attribute mapped to username (e.g. `\"sAMAccountName\"`)",
         RdnAttr("rdn_attr") => "LDAP RDN attribute (e.g. `\"cn\"` or `\"uid\"`)",
         UuidAttr("uuid_attr") => "LDAP unique ID attribute (e.g. `\"objectGUID\"`)",
-        UserClasses("user_classes" | "user_object_classes") => "LDAP object classes for users",
+        UserClasses("user_classes") => "LDAP object classes for users",
     }
 }
 
 define_attrs! {
     pub enum LdapGroupSyncAttr {
         GroupsDn("groups_dn") => "Base DN where LDAP groups reside",
-        Mode("mode") => "Sync mode (`\"READ_ONLY\"`, `\"LDAP_ONLY\"`, `\"IMPORT\"`)",
+        Mode("mode") => "Sync mode (`READ_ONLY`, `LDAP_ONLY`, or `IMPORT`)",
         GroupNameAttr("group_name_attr") => "LDAP attribute for group name (`\"cn\"`)",
-        GroupClasses("group_classes" | "group_object_classes") => "LDAP object classes for groups",
+        GroupClasses("group_classes") => "LDAP object classes for groups",
         MembershipAttr("membership_attr") => "LDAP membership attribute (`\"member\"`)",
     }
 }
@@ -226,7 +226,7 @@ define_attrs! {
         Enabled("enabled") => "Enable/disable user (bool)",
         EmailVerified("email_verified") => "Mark email as verified (bool)",
         InitialPassword("initial_password") => "Initial password expression (`var.*`)",
-        Temporary("temporary" | "temporary_password") => "Force password change on first login (bool)",
+        Temporary("temporary") => "Force password change on first login (bool)",
         Roles("roles") => "Roles granted to this user (`[role.x, ...]`) ",
         Groups("groups") => "Groups joined by this user (`[group.x, ...]`) ",
         Attributes("attributes") => "Custom user attributes map",
@@ -250,11 +250,11 @@ define_attrs! {
         RootUrl("root_url") => "Client root URL",
         BaseUrl("base_url") => "Client base URL",
         AdminUrl("admin_url") => "Client admin URL",
-        Redirect("redirect" | "redirect_uris") => "Valid redirect URIs (`=`, `+=`, or `-=`)",
-        Origins("origins" | "web_origins") => "Allowed CORS web origins (auto-derived if omitted)",
-        PostLogout("post_logout" | "post_logout_redirect_uris") => "Valid post-logout redirect URIs (`[\"+\"]`)",
-        DefaultScopes("default_scopes" | "scopes.default") => "Default OIDC scope symbols attached to this client (`[profile, email, ...]`, supports `+=` / `-=`)",
-        OptionalScopes("optional_scopes" | "scopes.optional") => "Optional OIDC scope symbols attached to this client (`[offline_access, ...]`, supports `+=` / `-=`)",
+        Redirect("redirect") => "Valid redirect URIs (`=`, `+=`, or `-=`)",
+        Origins("origins") => "Allowed CORS web origins (auto-derived if omitted)",
+        PostLogout("post_logout") => "Valid post-logout redirect URIs (`[\"+\"]`)",
+        DefaultScopes("default_scopes") => "Default OIDC scope symbols attached to this client (`[profile, email, ...]`, supports `+=` / `-=`)",
+        OptionalScopes("optional_scopes") => "Optional OIDC scope symbols attached to this client (`[offline_access, ...]`, supports `+=` / `-=`)",
         Audience("audience") => "Emit audience mapper (`self`, `client.<id>`, or custom string)",
         ServiceAccountRoles("service_account_roles") => "Roles granted to the service account (`[role.x, ...]`) ",
         ScopeMappings("scope_mappings") => "Explicit role scope mappings (`keycloak_generic_role_mapper`)",
@@ -277,19 +277,19 @@ define_attrs! {
         Name("name") => "Display name of the SAML client",
         Enabled("enabled") => "Enable/disable this SAML client (bool)",
         RootUrl("root_url") => "Service Provider root URL",
-        Redirect("redirect" | "valid_redirect_uris") => "Valid SAML redirect URIs",
-        AcsUrl("acs_url" | "assertion_consumer_post_url") => "Assertion Consumer Service POST URL",
+        Redirect("redirect") => "Valid SAML redirect URIs",
+        AcsUrl("acs_url") => "Assertion Consumer Service POST URL",
         MasterSamlProcessingUrl("master_saml_processing_url") => "Master SAML processing URL",
         SignDocuments("sign_documents") => "Sign SAML documents (bool)",
         SignAssertions("sign_assertions") => "Sign SAML assertions (bool)",
-        NameIdFormat("name_id_format") => "NameID format (`\"username\"`, `\"email\"`, `\"persistent\"`, `\"transient\"`)",
+        NameIdFormat("name_id_format") => "NameID format (`username`, `email`, `persistent`, or `transient`)",
     }
 }
 
 define_attrs! {
     pub enum AuthzAttr {
-        PolicyEnforcementMode("policy_enforcement_mode") => "`\"ENFORCING\"`, `\"PERMISSIVE\"`, or `\"DISABLED\"`",
-        DecisionStrategy("decision_strategy") => "`\"UNANIMOUS\"` or `\"AFFIRMATIVE\"`",
+        PolicyEnforcementMode("policy_enforcement_mode") => "`ENFORCING`, `PERMISSIVE`, or `DISABLED`",
+        DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
         Scopes("scopes") => "Authorization scopes (`[\"read\", \"write\"]`)",
     }
 }
@@ -303,15 +303,15 @@ define_attrs! {
 
 define_attrs! {
     pub enum AuthzPolicyAttr {
-        DecisionStrategy("decision_strategy") => "`\"UNANIMOUS\"` or `\"AFFIRMATIVE\"`",
-        Logic("logic") => "`\"POSITIVE\"` or `\"NEGATIVE\"`",
+        DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
+        Logic("logic") => "`POSITIVE` or `NEGATIVE`",
         Roles("roles") => "Roles required by this policy (`[role.x, ...]`) ",
     }
 }
 
 define_attrs! {
     pub enum AuthzPermAttr {
-        DecisionStrategy("decision_strategy") => "`\"UNANIMOUS\"` or `\"AFFIRMATIVE\"`",
+        DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
         Resources("resources") => "Protected resource names",
         Scopes("scopes") => "Protected scope names",
         Policies("policies") => "Policy names governing this permission",
@@ -327,14 +327,14 @@ define_attrs! {
         BrokerName("broker_name") => "Display name of the broker client in the source realm",
         Issuer("issuer") => "External OIDC issuer URL (auto-derives all 5 endpoints)",
         ClientId("client_id") => "External IdP client ID",
-        Secret("secret" | "client_secret") => "External IdP client secret expression",
+        Secret("secret") => "External IdP client secret expression",
         DefaultScopes("default_scopes") => "OIDC scope symbols requested from IdP (`[openid, profile, email, ...]`) ",
         ValidateSignature("validate_signature") => "Validate IdP JWKS signatures (bool)",
         BackchannelSupported("backchannel_supported") => "Support backchannel logout (bool)",
         TrustEmail("trust_email") => "Trust email verified by IdP (bool)",
         StoreToken("store_token") => "Persist upstream IdP tokens in Keycloak (bool)",
-        SyncMode("sync" | "sync_mode") => "Profile sync mode (`import`, `force`, `legacy`)",
-        FirstBrokerLoginFlow("first_broker_login_flow" | "first_broker_login_flow_alias") => "Custom first broker login flow alias",
+        SyncMode("sync") => "Profile sync mode (`import`, `force`, or `legacy`)",
+        FirstBrokerLoginFlow("first_broker_login_flow") => "Custom first broker login flow (`flow.<alias>` or built-in alias)",
         Pkce("pkce") => "PKCE challenge method (`S256` or `none`)",
         AllowAdminRoleMapping("allow_admin_role_mapping") => "`auto`, `true`, or `false`",
         AllowFromSourceGroups("allow_from_source_groups") => "Source realm groups allowed through the broker",
@@ -348,13 +348,13 @@ define_attrs! {
         Enabled("enabled") => "Enable/disable this SAML IdP (bool)",
         When("when") => "Conditional Terraform `count` expression",
         EntityId("entity_id") => "SAML Entity ID",
-        SsoUrl("sso_url" | "single_sign_on_service_url") => "SAML Single Sign-On Service URL",
-        SloUrl("slo_url" | "single_logout_service_url") => "SAML Single Logout Service URL",
+        SsoUrl("sso_url") => "SAML Single Sign-On Service URL",
+        SloUrl("slo_url") => "SAML Single Logout Service URL",
         SigningCertificate("signing_certificate") => "SAML IdP X.509 signing certificate",
         NameIdPolicyFormat("name_id_policy_format") => "SAML NameID policy format URI",
-        SyncMode("sync" | "sync_mode") => "Profile sync mode (`import`, `force`, `legacy`)",
+        SyncMode("sync") => "Profile sync mode (`import`, `force`, or `legacy`)",
         TrustEmail("trust_email") => "Trust email verified by IdP (bool)",
-        FirstBrokerLoginFlow("first_broker_login_flow" | "first_broker_login_flow_alias") => "Custom first broker login flow alias",
+        FirstBrokerLoginFlow("first_broker_login_flow") => "Custom first broker login flow (`flow.<alias>` or built-in alias)",
     }
 }
 
@@ -369,7 +369,7 @@ define_attrs! {
 
 define_attrs! {
     pub enum GateOptionAttr {
-        Always("always" | "enforced") => "Attach gate unconditionally even when global `enforced` is false (bool)",
+        Always("always") => "Attach gate unconditionally even when global `enforced` is false (bool)",
         Grouped("grouped") => "Create `apps/<app>` group and include in `apps/all` (default `true`)",
     }
 }

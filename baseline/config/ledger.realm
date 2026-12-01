@@ -1,4 +1,4 @@
-# Realm `ledger` — administré par des comptes core via fédération + mappers FORCE
+// Realm `ledger` — administré par des comptes core via fédération + mappers FORCE
 
 realm "ledger" : standard {
   display_name = "Ledger"
@@ -17,7 +17,7 @@ realm "ledger" : standard {
     roles = [role.user]
   }
 
-  idp "core" from realm.core {
+  idp from realm.core {
     display_name             = "acme.example"
     broker_client            = realm.core.client.ledger-broker
     sync                     = import
