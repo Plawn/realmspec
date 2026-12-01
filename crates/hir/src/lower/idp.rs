@@ -40,6 +40,7 @@ impl LowerCtx {
         let mut enabled = true;
         let mut when: Option<HclExpr> = None;
         let mut broker_client_id = format!("{realm_name}-broker");
+        let mut broker_client_span = decl.alias.span;
         let mut broker_client_name = Some(format!("Realm {realm_name} (broker)"));
         let mut issuer: Option<String> = None;
         let mut ext_client_id: Option<HclExpr> = None;
@@ -79,6 +80,7 @@ impl LowerCtx {
                     Some(IdpAttr::BrokerClient) => {
                         if let Some(s) = self.expect_string_val(&attr.value) {
                             broker_client_id = s;
+                            broker_client_span = attr.value.span;
                         }
                     }
                     Some(IdpAttr::BrokerName) => {
@@ -456,6 +458,20 @@ impl LowerCtx {
                                 span: decl.span,
                             });
                     }
+                }
+
+                // Register the auto-created broker client symbol so `Ctrl+Click` on
+                // `client.<broker>` (e.g. in `access_gate`) jumps straight to `broker_client`
+                let broker_qn = format!("realm.{source_realm}.client.{broker_client_id}");
+                if self.program.symbols.lookup(&broker_qn).is_none() {
+                    self.program.symbols.define_with_doc(
+                        SymbolKind::Client,
+                        broker_qn,
+                        broker_client_span,
+                        Some(format!(
+                            "Auto-created broker client in `{source_realm}` for cross-realm IdP `{realm_name}/{alias}`"
+                        )),
+                    );
                 }
 
                 // Wire `allow_from_source_groups` in source realm (grant `<broker>.access`)

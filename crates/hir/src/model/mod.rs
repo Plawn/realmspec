@@ -74,6 +74,7 @@ pub struct Symbol {
 pub struct SymbolTable {
     pub symbols: Vec<Symbol>,
     by_name: BTreeMap<String, usize>,
+    pending_refs: BTreeMap<String, Vec<Span>>,
 }
 
 impl SymbolTable {
@@ -89,6 +90,7 @@ impl SymbolTable {
         doc: Option<String>,
     ) {
         let qn = qualified_name.into();
+        let references = self.pending_refs.remove(&qn).unwrap_or_default();
         let idx = self.symbols.len();
         self.by_name.insert(qn.clone(), idx);
         self.symbols.push(Symbol {
@@ -96,7 +98,7 @@ impl SymbolTable {
             qualified_name: qn,
             def_span,
             doc,
-            references: Vec::new(),
+            references,
         });
     }
 
@@ -109,6 +111,11 @@ impl SymbolTable {
     pub fn record_ref(&mut self, qualified_name: &str, span: Span) {
         if let Some(&idx) = self.by_name.get(qualified_name) {
             self.symbols[idx].references.push(span);
+        } else {
+            self.pending_refs
+                .entry(qualified_name.to_string())
+                .or_default()
+                .push(span);
         }
     }
 

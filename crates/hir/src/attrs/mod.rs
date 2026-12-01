@@ -104,6 +104,7 @@ pub const DOCUMENTED_BLOCKS: &[&str] = &[
     "permission",
     "idp",
     "access_gate",
+    "gate",
 ];
 
 /// Look up the static attribute specs for a block keyword (used by LSP completion & hover).
@@ -139,6 +140,7 @@ pub fn specs_for_block(block: &str) -> Option<&'static [AttrSpec]> {
         "permission" => Some(AuthzPermAttr::SPECS),
         "idp" => Some(IdpAttr::SPECS),
         "access_gate" => Some(AccessGateAttr::SPECS),
+        "gate" => Some(GateOptionAttr::SPECS),
         _ => None,
     }
 }

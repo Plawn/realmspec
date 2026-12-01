@@ -578,5 +578,79 @@ mod tests {
                 .any(|a| a["title"] == "Replace with `starttls`" && a["isPreferred"] == true),
             "expected W101 typo quick fix: {actions:?}"
         );
+
+        // 15. Ctrl+Click on broker client in `access_gate`, hover on `gate.always`, and Ctrl+Click on `client_scope`
+        let gate_uri = "file:///tmp/realmspec_lsp_gate_scope.realm";
+        let gate_src = r#"realm "core" {
+  client "web" : spa {
+    redirect       = ["https://web.example/*"]
+    default_scopes = ["roles", "tenant"]
+  }
+  client_scope "tenant" {
+    description = "Tenant scope"
+  }
+  access_gate {
+    gate client.ledger-broker as "ledger" {
+      always  = true
+      grouped = false
+    }
+  }
+}
+realm "ledger" {
+  idp "core" from realm.core {
+    broker_client = "ledger-broker"
+  }
+}
+"#;
+        server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": gate_uri,
+                    "languageId": "realmspec",
+                    "version": 1,
+                    "text": gate_src
+                }
+            }
+        }));
+        // Go to definition on `"tenant"` (line 3, col 33) -> jumps to `client_scope "tenant"` (line 5)
+        let scope_def = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "textDocument/definition",
+            "params": {
+                "textDocument": { "uri": gate_uri },
+                "position": { "line": 3, "character": 33 }
+            }
+        }));
+        assert_eq!(scope_def[0]["result"]["range"]["start"]["line"], 5);
+
+        // Go to definition on `client.ledger-broker` (line 9, col 18) -> jumps to `broker_client = "ledger-broker"` (line 17)
+        let broker_def = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 18,
+            "method": "textDocument/definition",
+            "params": {
+                "textDocument": { "uri": gate_uri },
+                "position": { "line": 9, "character": 18 }
+            }
+        }));
+        assert_eq!(broker_def[0]["result"]["range"]["start"]["line"], 17);
+
+        // Hover on `always` inside `gate ... { always = true }` (line 10, col 8) -> shows `gate.always` doc
+        let always_hover = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 19,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": gate_uri },
+                "position": { "line": 10, "character": 8 }
+            }
+        }));
+        let always_md = always_hover[0]["result"]["contents"]["value"]
+            .as_str()
+            .unwrap();
+        assert!(always_md.contains("gate.always"), "{always_md}");
     }
 }

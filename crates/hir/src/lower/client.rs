@@ -428,6 +428,16 @@ impl LowerCtx {
             }
             Some(ClientAttr::DefaultScopes) => {
                 if let Some(list) = self.expect_string_list(&attr.value) {
+                    if let Expr::List(items) = &attr.value.value {
+                        for it in items {
+                            if let Expr::String(s) = &it.value {
+                                self.program.symbols.record_ref(
+                                    &format!("realm.{realm_name}.client_scope.{s}"),
+                                    it.span,
+                                );
+                            }
+                        }
+                    }
                     let scopes: Vec<ScopeName> = list.into_iter().map(ScopeName::from).collect();
                     match attr.op {
                         AssignOp::Set => client.default_scopes = Some(scopes),
@@ -444,6 +454,16 @@ impl LowerCtx {
             }
             Some(ClientAttr::OptionalScopes) => {
                 if let Some(list) = self.expect_string_list(&attr.value) {
+                    if let Expr::List(items) = &attr.value.value {
+                        for it in items {
+                            if let Expr::String(s) = &it.value {
+                                self.program.symbols.record_ref(
+                                    &format!("realm.{realm_name}.client_scope.{s}"),
+                                    it.span,
+                                );
+                            }
+                        }
+                    }
                     let scopes: Vec<ScopeName> = list.into_iter().map(ScopeName::from).collect();
                     match attr.op {
                         AssignOp::Set => client.optional_scopes = Some(scopes),
@@ -470,6 +490,9 @@ impl LowerCtx {
                 }
                 Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("client") => {
                     let target = p.segments[1].value.clone();
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{realm_name}.client.{target}"), p.span);
                     client.audience_mappers.push(AudienceMapper {
                         name: format!("{target}-audience"),
                         included_client_audience: Some(ClientId::from(target)),
