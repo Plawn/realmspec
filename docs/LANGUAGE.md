@@ -360,11 +360,32 @@ realm "gated" {
 
 ---
 
-## 7. Identity Providers (Intra-Instance, External OIDC, Social, SAML)
+## 7. Identity Providers (Intra-Instance, `extern idp`, Social, SAML) & `extern`
 
 ```realmspec
 var github_secret: secret
 var ext_secret: secret
+
+/// Standalone external OAuth scope containing `:`
+extern scope gh_user_email = "user:email"
+
+/// Standalone external JWT claim with typed enum values
+extern claim github_org = "org" {
+  acme
+}
+
+/// Reusable external IdP contract — declares provider kind, issuer, scopes, claims, and groups once
+extern idp corp : oidc {
+  display_name = "Corp OIDC"
+  issuer       = "https://idp.corp.example.com"
+
+  scope corp_api = "api:read"
+  claim corp_roles = "https://corp.example.com/claims/roles" {
+    admin
+    ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+  }
+  group "platform-admins"
+}
 
 realm "hub" {
   group "tenant-admins" {}
@@ -393,25 +414,27 @@ realm "spoke" {
     map realm.hub.group.tenant-admins -> group.admins (sync = force)
   }
 
-  # 2. External OIDC IdP (`issuer` auto-derives authorization/token/userinfo/logout/jwks URLs)
-  idp "corp" : oidc {
-    display_name = "Corp OIDC"
-    issuer       = "https://idp.corp.example.com"
-    client_id    = "spoke-client"
-    secret       = var.ext_secret
-    sync         = force
+  # 2. External OIDC IdP consuming `extern idp corp` (inherits kind, display_name, issuer, scopes, claims, groups)
+  idp "corp" from corp {
+    client_id      = "spoke-client"
+    secret         = var.ext_secret
+    default_scopes = [openid, profile, email, corp_api]
+    sync           = force
 
-    map claim role == "admin" -> role.spoke-admin (sync = force)
+    map claim corp_roles == corp_roles.admin -> role.spoke-admin (sync = force)
+    map corp_roles.ops                       -> group.admins     (sync = force)
+    map corp.group.platform-admins           -> group.admins     (sync = force)
   }
 
   # 3. Social IdP (: github | : google | : gitlab | : microsoft)
   idp "github" : github {
-    display_name = "GitHub"
-    client_id    = "Iv1.abcdef"
-    secret       = var.github_secret
-    sync         = import
+    display_name   = "GitHub"
+    client_id      = "Iv1.abcdef"
+    secret         = var.github_secret
+    default_scopes = [gh_user_email]
+    sync           = import
 
-    map claim org == "acme" -> role.contributor (sync = force)
+    map claim github_org == github_org.acme -> role.contributor (sync = force)
   }
 
   # 4. SAML 2.0 IdP

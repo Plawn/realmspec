@@ -487,6 +487,90 @@ realm "ledger" {
         .as_str()
         .unwrap();
     assert!(always_md.contains("gate.always"), "{always_md}");
+
+    // 16. `extern claim` typed enum values: Ctrl+Click, Hover, and `<claim>.` completion
+    let ext_uri = "file:///tmp/realmspec_lsp_extern_claim.realm";
+    let ext_src = r#"var s: secret
+extern claim corp_roles = "https://corp.example/roles" {
+  admin
+  ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+}
+realm "r" {
+  roles { contributor "Contributor" }
+  idp "corp" : oidc {
+    issuer    = "https://idp.corp.example"
+    client_id = "c"
+    secret    = var.s
+    map claim corp_roles == corp_roles.ops -> role.contributor (sync = force)
+  }
+}
+"#;
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {
+            "textDocument": {
+                "uri": ext_uri,
+                "languageId": "realmspec",
+                "version": 1,
+                "text": ext_src
+            }
+        }
+    }));
+    let ext_def = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 20,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": ext_uri },
+            "position": { "line": 11, "character": 40 }
+        }
+    }));
+    assert_eq!(ext_def[0]["result"]["range"]["start"]["line"], 3);
+
+    let ext_hover = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 21,
+        "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": ext_uri },
+            "position": { "line": 11, "character": 40 }
+        }
+    }));
+    let ext_md = ext_hover[0]["result"]["contents"]["value"]
+        .as_str()
+        .unwrap();
+    assert!(
+        ext_md.contains("3f2504e0-4f89-11d3-9a0c-0305e82c3301"),
+        "{ext_md}"
+    );
+
+    let ext_comp_src = ext_src.replace("corp_roles.ops", "corp_roles.");
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didChange",
+        "params": {
+            "textDocument": { "uri": ext_uri, "version": 2 },
+            "contentChanges": [{ "text": ext_comp_src }]
+        }
+    }));
+    let ext_comp = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 22,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": ext_uri },
+            "position": { "line": 11, "character": 39 }
+        }
+    }));
+    let ext_labels: Vec<&str> = ext_comp[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(ext_labels.contains(&"ops"), "{ext_labels:?}");
+    assert!(ext_labels.contains(&"admin"), "{ext_labels:?}");
 }
 
 #[test]
@@ -672,4 +756,208 @@ realm "beta" {
         }
     }));
     assert_eq!(after_shut[0]["error"]["code"], -32600);
+}
+
+#[test]
+fn extern_idp_completion_definition_and_hover() {
+    let dir = std::env::temp_dir().join(format!("realmspec_lsp_extern_idp_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let file = dir.join("main.realm");
+    let src = r#"var sec: secret
+
+extern idp partner : keycloak_oidc {
+  issuer = "https://identity.partner.example/realms/internal"
+  scope read_org = "read:org"
+  claim roles = "https://partner.example/roles" {
+    admin
+    ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+  }
+  group "platform-admins"
+}
+
+realm "orbit" {
+  roles {
+    op "Operator"
+  }
+  group "admins" {}
+
+  idp "partner" from partner {
+    client_id      = "orbit-broker"
+    secret         = var.sec
+    default_scopes = [openid, read_org]
+    map claim roles == roles.ops      -> role.op      (sync = force)
+    map partner.group.platform-admins -> group.admins (sync = force)
+  }
+}
+"#;
+    std::fs::write(&file, src).unwrap();
+
+    let mut server = LspServer::new();
+    let root_uri = format!("file://{}", dir.display());
+    let uri = format!("file://{}", file.display());
+
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": { "rootUri": root_uri }
+    }));
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "initialized",
+        "params": {}
+    }));
+
+    // 1. Go-to-definition on `partner` in `idp "partner" from partner` (line 18, col 22)
+    let def_idp = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 18, "character": 22 }
+        }
+    }));
+    assert_eq!(def_idp[0]["result"]["range"]["start"]["line"], 2);
+
+    // 2. Go-to-definition on `read_org` in `default_scopes = [openid, read_org]` (line 21, col 32)
+    let def_scope = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 21, "character": 32 }
+        }
+    }));
+    assert_eq!(def_scope[0]["result"]["range"]["start"]["line"], 4);
+
+    // 3. Go-to-definition on `roles.ops` (line 22, col 29)
+    let def_val = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 22, "character": 29 }
+        }
+    }));
+    assert_eq!(def_val[0]["result"]["range"]["start"]["line"], 7);
+
+    // 4. Go-to-definition on `partner.group.platform-admins` (line 23, col 26)
+    let def_grp = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 23, "character": 26 }
+        }
+    }));
+    assert_eq!(def_grp[0]["result"]["range"]["start"]["line"], 9);
+
+    // 5. Hover on `partner` in `from partner` mentions `ExternIdp`
+    let hover = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 18, "character": 22 }
+        }
+    }));
+    let hover_md = hover[0]["result"]["contents"]["value"].as_str().unwrap();
+    assert!(hover_md.contains("ExternIdp"), "{hover_md}");
+
+    // 6. Completions: `from `, `default_scopes = [`, `claim `, `roles.`, `partner.group.`
+    let comp_from = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 7,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 18, "character": 21 }
+        }
+    }));
+    let from_labels: Vec<&str> = comp_from[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(from_labels.contains(&"partner"), "{from_labels:?}");
+    assert!(from_labels.contains(&"realm."), "{from_labels:?}");
+
+    let comp_scopes = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 8,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 21, "character": 22 }
+        }
+    }));
+    let scope_labels: Vec<&str> = comp_scopes[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(scope_labels.contains(&"read_org"), "{scope_labels:?}");
+
+    let comp_claims = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 9,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 22, "character": 14 }
+        }
+    }));
+    let claim_labels: Vec<&str> = comp_claims[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(claim_labels.contains(&"roles"), "{claim_labels:?}");
+
+    let comp_variants = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 10,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 22, "character": 29 }
+        }
+    }));
+    let var_labels: Vec<&str> = comp_variants[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(var_labels.contains(&"ops"), "{var_labels:?}");
+    assert!(var_labels.contains(&"admin"), "{var_labels:?}");
+
+    let comp_groups = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 11,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 23, "character": 22 }
+        }
+    }));
+    let grp_labels: Vec<&str> = comp_groups[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(grp_labels.contains(&"platform-admins"), "{grp_labels:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

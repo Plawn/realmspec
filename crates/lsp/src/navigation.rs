@@ -126,7 +126,9 @@ impl LspServer {
         }
 
         let line_prefix = extract_prefix_before_cursor(&file.text, offset);
-        if line_prefix.trim_start().starts_with("idp ") {
+        if line_prefix.trim_start().starts_with("idp ")
+            || line_prefix.trim_start().starts_with("extern idp ")
+        {
             if let Some(doc) = lookup_idp_kind(&word) {
                 return Some(Hover::markdown(format!(
                     "**Identity Provider kind** `{word}`\n\n{doc}"
@@ -224,6 +226,8 @@ fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
         SymbolKind::Var => LspSymbolKind::Variable,
         SymbolKind::ExternScope => LspSymbolKind::Struct,
         SymbolKind::ExternClaim => LspSymbolKind::Field,
+        SymbolKind::ExternClaimValue => LspSymbolKind::EnumMember,
+        SymbolKind::ExternIdp => LspSymbolKind::Interface,
         SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
             LspSymbolKind::Interface
         }

@@ -44,28 +44,59 @@ realm "ledger" {
 }
 ```
 
-## External OIDC, Social IdPs & SAML IdPs
+## External IdP Contracts (`extern idp`), Social IdPs & SAML IdPs
 
-- **External OIDC (`: oidc` or `: keycloak_oidc`)**: setting `issuer` auto-derives all 5 OIDC endpoints. Use `when = var.partner_secret != ""` to emit a Terraform `count` guard.
+- **External IdP contract (`extern idp <name> : <kind> { ... }`)**: declare an external Keycloak realm, OIDC, social, or SAML provider once — including its `issuer`, custom `scope`s, `claim`s (with typed enum values), and `group`s — and consume it across realms with `idp "<alias>" from <name>`.
+- **Inline External OIDC (`: oidc` or `: keycloak_oidc`)**: setting `issuer` auto-derives all 5 OIDC endpoints. Use `when = var.partner_secret != ""` to emit a Terraform `count` guard.
 - **Social IdPs**: `: github`, `: google`, `: gitlab`, `: microsoft`.
 - **SAML 2.0 IdP**: `: saml` with `entity_id`, `sso_url`, optional `slo_url` and `signing_certificate`.
-- **Claim mappers**: map to either a group (`-> group.<path>`) or a role (`-> role.<name>`).
+- **Claim & group mappers**: map to either a group (`-> group.<path>`) or a role (`-> role.<name>`).
 
 ```realmspec
+var partner_secret: secret
 var github_secret: secret
+
+/// Reusable external Keycloak realm contract
+extern idp partner : keycloak_oidc {
+  display_name = "Partner SSO"
+  issuer       = "https://identity.partner.example/realms/internal"
+
+  scope read_org = "read:org"
+  claim corp_roles = "https://corp.example/claims/roles" {
+    admin
+    ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+  }
+  group "platform-admins"
+}
+
+/// Standalone provider scope (`user:email`) declared as a typed symbol
+extern scope gh_user_email = "user:email"
 
 realm "collab" {
   roles {
-    contributor "GitHub contributor"
+    contributor "Contributor"
+  }
+
+  group "collab-admins" {
+    roles = [role.contributor]
+  }
+
+  idp "partner" from partner {
+    client_id      = "collab-broker"
+    secret         = var.partner_secret
+    default_scopes = [openid, profile, email, read_org]
+    sync           = import
+
+    map claim corp_roles == corp_roles.ops -> role.contributor  (sync = force)
+    map partner.group.platform-admins      -> group.collab-admins (sync = force)
   }
 
   idp "github" : github {
-    display_name = "GitHub"
-    client_id    = "Iv1.123456"
-    secret       = var.github_secret
-    sync         = import
-
-    map claim org == "acme" -> role.contributor (sync = force)
+    display_name   = "GitHub"
+    client_id      = "Iv1.123456"
+    secret         = var.github_secret
+    default_scopes = [gh_user_email]
+    sync           = import
   }
 
   idp "corp-saml" : saml {

@@ -350,13 +350,7 @@ impl Parser {
             let span = p.span;
             Some(Spanned::new(TopItem::Provider(p), span))
         } else if self.at_kw("extern") {
-            let (is_scope, decl) = self.parse_extern_decl(doc)?;
-            let span = decl.span;
-            if is_scope {
-                Some(Spanned::new(TopItem::ExternScope(decl), span))
-            } else {
-                Some(Spanned::new(TopItem::ExternClaim(decl), span))
-            }
+            self.parse_top_extern(doc)
         } else if self.at_kw("template") {
             self.parse_template_decl()
         } else if self.at_kw("realm") {
@@ -398,6 +392,36 @@ impl Parser {
         }
     }
 
+    fn parse_top_extern(&mut self, doc: Option<String>) -> Option<Spanned<TopItem>> {
+        let start = self.expect_kw("extern")?;
+        let kind = self.expect_ident()?;
+        match kind.value.as_str() {
+            "scope" => {
+                let decl = self.parse_extern_symbol_tail(start, true, doc)?;
+                let span = decl.span;
+                Some(Spanned::new(TopItem::ExternScope(decl), span))
+            }
+            "claim" => {
+                let decl = self.parse_extern_symbol_tail(start, false, doc)?;
+                let span = decl.span;
+                Some(Spanned::new(TopItem::ExternClaim(decl), span))
+            }
+            "idp" => {
+                let decl = self.parse_extern_idp_tail(start, doc)?;
+                let span = decl.span;
+                Some(Spanned::new(TopItem::ExternIdp(decl), span))
+            }
+            other => {
+                self.diags.push(Diagnostic::error(
+                    "E010",
+                    format!("expected `scope`, `claim`, or `idp` after `extern`, found `{other}`"),
+                    kind.span,
+                ));
+                None
+            }
+        }
+    }
+
     pub(super) fn parse_extern_decl(&mut self, doc: Option<String>) -> Option<(bool, ExternDecl)> {
         let start = self.expect_kw("extern")?;
         let kind = self.expect_ident()?;
@@ -413,6 +437,16 @@ impl Parser {
                 return None;
             }
         };
+        let decl = self.parse_extern_symbol_tail(start, is_scope, doc)?;
+        Some((is_scope, decl))
+    }
+
+    fn parse_extern_symbol_tail(
+        &mut self,
+        start: Span,
+        is_scope: bool,
+        doc: Option<String>,
+    ) -> Option<ExternDecl> {
         let name = self.expect_ident()?;
         let mut end = name.span;
         let wire_name = if self.eat(&TokenKind::Eq).is_some() {
@@ -422,15 +456,134 @@ impl Parser {
         } else {
             None
         };
-        Some((
-            is_scope,
-            ExternDecl {
-                name,
-                wire_name,
-                doc,
-                span: start.merge(end),
-            },
-        ))
+        let mut values = Vec::new();
+        if !is_scope && self.at(&TokenKind::LBrace) {
+            self.bump(); // `{`
+            while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+                let vdoc = self.take_doc_comments();
+                if self.at(&TokenKind::RBrace) || self.is_eof() {
+                    break;
+                }
+                let before = self.pos;
+                if let Some(vname) = self.expect_ident() {
+                    let mut vend = vname.span;
+                    let wire_value = if self.eat(&TokenKind::Eq).is_some() {
+                        if let Some(vs) = self.expect_string() {
+                            vend = vs.span;
+                            Some(vs)
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    let vspan = vname.span.merge(vend);
+                    values.push(ExternClaimValue {
+                        name: vname,
+                        wire_value,
+                        doc: vdoc,
+                        span: vspan,
+                    });
+                    self.eat(&TokenKind::Comma);
+                } else if self.pos == before {
+                    self.recover_in_block();
+                }
+            }
+            end = self.expect(&TokenKind::RBrace).unwrap_or(self.cur().span);
+        }
+        Some(ExternDecl {
+            name,
+            wire_name,
+            values,
+            doc,
+            span: start.merge(end),
+        })
+    }
+
+    fn parse_extern_idp_tail(&mut self, start: Span, doc: Option<String>) -> Option<ExternIdpDecl> {
+        let name = self.expect_ident()?;
+        self.expect(&TokenKind::Colon)?;
+        let kind = self.expect_ident()?;
+        self.expect(&TokenKind::LBrace)?;
+        let mut items = Vec::new();
+        while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let item_doc = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
+            let before = self.pos;
+            if self.at_kw("scope")
+                && !matches!(
+                    self.peek(1).kind,
+                    TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
+                )
+            {
+                let s = self.bump().span;
+                if let Some(decl) = self.parse_extern_symbol_tail(s, true, item_doc) {
+                    items.push(ExternIdpItem::Scope(decl));
+                }
+            } else if self.at_kw("claim")
+                && !matches!(
+                    self.peek(1).kind,
+                    TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
+                )
+            {
+                let s = self.bump().span;
+                if let Some(decl) = self.parse_extern_symbol_tail(s, false, item_doc) {
+                    items.push(ExternIdpItem::Claim(decl));
+                }
+            } else if self.at_kw("group") {
+                if let Some(g) = self.parse_extern_group_decl(item_doc) {
+                    items.push(ExternIdpItem::Group(g));
+                }
+            } else if let Some(attr) = self.parse_attr() {
+                items.push(ExternIdpItem::Attr(attr));
+            }
+            if self.pos == before {
+                self.recover_in_block();
+            }
+        }
+        let end = self.expect(&TokenKind::RBrace).unwrap_or(self.cur().span);
+        Some(ExternIdpDecl {
+            name,
+            kind,
+            items,
+            doc,
+            span: start.merge(end),
+        })
+    }
+
+    fn parse_extern_group_decl(&mut self, doc: Option<String>) -> Option<ExternGroupDecl> {
+        let start = self.expect_kw("group")?;
+        let name = self.expect_ident_or_string()?;
+        let mut end = name.span;
+        let mut children = Vec::new();
+        if self.eat(&TokenKind::LBrace).is_some() {
+            while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+                let cdoc = self.take_doc_comments();
+                if self.at(&TokenKind::RBrace) || self.is_eof() {
+                    break;
+                }
+                let before = self.pos;
+                if self.at_kw("group") {
+                    if let Some(c) = self.parse_extern_group_decl(cdoc) {
+                        children.push(c);
+                    }
+                } else {
+                    self.recover_in_block();
+                }
+                if self.pos == before {
+                    self.recover_in_block();
+                }
+            }
+            end = self.expect(&TokenKind::RBrace).unwrap_or(self.cur().span);
+        }
+        Some(ExternGroupDecl {
+            name,
+            children,
+            doc,
+            span: start.merge(end),
+        })
     }
 
     pub(super) fn parse_migration_block(&mut self, kw: &str) -> Option<MigrationBlock> {

@@ -12,6 +12,7 @@ pub enum TopItem {
     Provider(ProviderDecl),
     ExternScope(ExternDecl),
     ExternClaim(ExternDecl),
+    ExternIdp(ExternIdpDecl),
     RealmTemplate(RealmTemplateDecl),
     ClientTemplate(ClientTemplateDecl),
     FlowTemplate(FlowTemplateDecl),
@@ -44,11 +45,47 @@ pub struct VarDecl {
     pub span: Span,
 }
 
-/// External symbol declaration (`extern scope foo [= "wire:name"]` or `extern claim foo [= "https://..."]`).
+/// Single typed value entry inside `extern claim foo { admin, ops = "uuid" }`.
+#[derive(Debug, Clone)]
+pub struct ExternClaimValue {
+    pub name: Spanned<String>,
+    pub wire_value: Option<Spanned<String>>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+/// External symbol declaration (`extern scope foo [= "wire:name"]` or `extern claim foo [= "https://..."] [{ ... }]`).
 #[derive(Debug, Clone)]
 pub struct ExternDecl {
     pub name: Spanned<String>,
     pub wire_name: Option<Spanned<String>>,
+    pub values: Vec<ExternClaimValue>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+/// External Identity Provider contract (`extern idp partner : keycloak_oidc { issuer = ..., scope ..., claim ..., group ... }`).
+#[derive(Debug, Clone)]
+pub struct ExternIdpDecl {
+    pub name: Spanned<String>,
+    pub kind: Spanned<String>,
+    pub items: Vec<ExternIdpItem>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExternIdpItem {
+    Attr(Attr),
+    Scope(ExternDecl),
+    Claim(ExternDecl),
+    Group(ExternGroupDecl),
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternGroupDecl {
+    pub name: Spanned<String>,
+    pub children: Vec<ExternGroupDecl>,
     pub doc: Option<String>,
     pub span: Span,
 }
@@ -340,6 +377,8 @@ pub struct GateEntry {
 pub enum IdpOrigin {
     /// `idp "core" from realm.core`
     Realm(Path),
+    /// `idp "partner" from partner` (referencing `extern idp partner : <kind> { ... }`)
+    ExternIdp(Spanned<String>),
     /// `idp "partner" : keycloak_oidc`
     ProviderKind(Spanned<String>),
 }

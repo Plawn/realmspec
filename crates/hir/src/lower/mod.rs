@@ -15,7 +15,7 @@ use realmspec_syntax::ast::*;
 use crate::attrs::{
     AttrSpec, FlowBindingAttr, ImportAttr, MovedAttr, ProviderAttr, path_display, suggest_closest,
 };
-use crate::catalogue::{format_keycloak_duration, is_builtin_scope};
+use crate::catalogue::{format_keycloak_duration, is_builtin_scope, lookup_idp_kind};
 use crate::ids::*;
 use crate::model::*;
 pub struct LowerResult {
@@ -44,6 +44,7 @@ pub(super) struct LowerCtx {
     pub(super) realm_templates: HashMap<String, RealmTemplateDecl>,
     pub(super) client_templates: HashMap<String, ClientTemplateDecl>,
     pub(super) flow_templates: HashMap<String, FlowTemplateDecl>,
+    pub(super) extern_idp_decls: HashMap<String, ExternIdpDecl>,
     /// Deferred group role assignments resolved after all roles/clients/groups exist.
     pub(super) pending_group_roles: Vec<(RealmName, GroupPath, Spanned<Expr>)>,
     /// Deferred composite role children: `(realm, Option<client_id>, role_name, child_expr)`.
@@ -77,6 +78,7 @@ impl LowerCtx {
                     TopItem::Var(v) => self.lower_var(v),
                     TopItem::ExternScope(e) => self.lower_extern_scope(None, e),
                     TopItem::ExternClaim(e) => self.lower_extern_claim(None, e),
+                    TopItem::ExternIdp(e) => self.lower_extern_idp(e),
                     _ => {}
                 }
             }
@@ -88,6 +90,7 @@ impl LowerCtx {
                     TopItem::Var(_)
                     | TopItem::ExternScope(_)
                     | TopItem::ExternClaim(_)
+                    | TopItem::ExternIdp(_)
                     | TopItem::Realm(_)
                     | TopItem::Hcl(_)
                     | TopItem::Moved(_)
@@ -147,6 +150,236 @@ impl LowerCtx {
         }
     }
 
+    fn lower_extern_idp(&mut self, decl: &ExternIdpDecl) {
+        let name = decl.name.value.clone();
+        if self.program.extern_idps.contains_key(&name) {
+            self.diags.push(Diagnostic::error(
+                "E102",
+                format!("duplicate `extern idp {name}`"),
+                decl.name.span,
+            ));
+            return;
+        }
+        if lookup_idp_kind(&decl.kind.value).is_none() {
+            self.diags.push(Diagnostic::error(
+                "E107",
+                format!(
+                    "unknown IdP provider kind `{}` on `extern idp {name}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`",
+                    decl.kind.value
+                ),
+                decl.kind.span,
+            ));
+        }
+
+        let mut scopes = BTreeMap::new();
+        let mut claims = BTreeMap::new();
+        let mut groups = BTreeMap::new();
+
+        for item in &decl.items {
+            match item {
+                ExternIdpItem::Attr(_) => {}
+                ExternIdpItem::Scope(s) => {
+                    let sname = s.name.value.clone();
+                    if scopes.contains_key(sname.as_str()) {
+                        self.diags.push(Diagnostic::error(
+                            "E102",
+                            format!("duplicate `scope {sname}` in `extern idp {name}`"),
+                            s.name.span,
+                        ));
+                        continue;
+                    }
+                    let wire_name = s
+                        .wire_name
+                        .as_ref()
+                        .map(|w| w.value.clone())
+                        .unwrap_or_else(|| sname.clone());
+                    let sdoc = match (&s.doc, &s.wire_name) {
+                        (Some(d), Some(w)) => {
+                            Some(format!("`{name}` scope `{sname}` (`\"{}\"`): {d}", w.value))
+                        }
+                        (Some(d), None) => Some(format!("`{name}` scope `{sname}`: {d}")),
+                        (None, Some(w)) => Some(format!(
+                            "External scope `{sname}` (`\"{}\"` on `{name}`)",
+                            w.value
+                        )),
+                        (None, None) => Some(format!("External scope `{sname}` on `{name}`")),
+                    };
+                    self.program.symbols.define_with_doc(
+                        SymbolKind::ExternScope,
+                        format!("extern.idp.{name}.scope.{sname}"),
+                        s.name.span,
+                        sdoc.clone(),
+                    );
+                    scopes.insert(
+                        ScopeName::from(sname.clone()),
+                        ExternSymbol {
+                            name: sname,
+                            wire_name,
+                            values: BTreeMap::new(),
+                            doc: sdoc,
+                            span: s.span,
+                        },
+                    );
+                }
+                ExternIdpItem::Claim(c) => {
+                    let cname = c.name.value.clone();
+                    if claims.contains_key(cname.as_str()) {
+                        self.diags.push(Diagnostic::error(
+                            "E102",
+                            format!("duplicate `claim {cname}` in `extern idp {name}`"),
+                            c.name.span,
+                        ));
+                        continue;
+                    }
+                    let wire_name = c
+                        .wire_name
+                        .as_ref()
+                        .map(|w| w.value.clone())
+                        .unwrap_or_else(|| cname.clone());
+                    let cdoc = match (&c.doc, &c.wire_name) {
+                        (Some(d), Some(w)) => {
+                            Some(format!("`{name}` claim `{cname}` (`\"{}\"`): {d}", w.value))
+                        }
+                        (Some(d), None) => Some(format!("`{name}` claim `{cname}`: {d}")),
+                        (None, Some(w)) => Some(format!(
+                            "External claim `{cname}` (`\"{}\"` on `{name}`)",
+                            w.value
+                        )),
+                        (None, None) => Some(format!("External claim `{cname}` on `{name}`")),
+                    };
+                    let sym_prefix = format!("extern.idp.{name}.claim.{cname}");
+                    let mut values = BTreeMap::new();
+                    for v in &c.values {
+                        let vname = v.name.value.clone();
+                        if values.contains_key(&vname) {
+                            self.diags.push(Diagnostic::error(
+                                "E102",
+                                format!(
+                                    "duplicate value `{vname}` in `claim {cname}` of `extern idp {name}`"
+                                ),
+                                v.name.span,
+                            ));
+                            continue;
+                        }
+                        let wire_value = v
+                            .wire_value
+                            .as_ref()
+                            .map(|w| w.value.clone())
+                            .unwrap_or_else(|| vname.clone());
+                        let vdoc = match (&v.doc, &v.wire_value) {
+                            (Some(d), Some(w)) => {
+                                Some(format!("`{cname}.{vname}` = `\"{}\"` — {d}", w.value))
+                            }
+                            (Some(d), None) => {
+                                Some(format!("`{cname}.{vname}` = `\"{vname}\"` — {d}"))
+                            }
+                            (None, Some(w)) => {
+                                Some(format!("`{cname}.{vname}` = `\"{}\"`", w.value))
+                            }
+                            (None, None) => Some(format!("`{cname}.{vname}` = `\"{vname}\"`")),
+                        };
+                        self.program.symbols.define_with_doc(
+                            SymbolKind::ExternClaimValue,
+                            format!("{sym_prefix}.{vname}"),
+                            v.name.span,
+                            vdoc.clone(),
+                        );
+                        values.insert(
+                            vname.clone(),
+                            ExternClaimVariant {
+                                name: vname,
+                                wire_value,
+                                doc: vdoc,
+                                span: v.span,
+                            },
+                        );
+                    }
+                    self.program.symbols.define_with_doc(
+                        SymbolKind::ExternClaim,
+                        sym_prefix,
+                        c.name.span,
+                        cdoc.clone(),
+                    );
+                    claims.insert(
+                        cname.clone(),
+                        ExternSymbol {
+                            name: cname,
+                            wire_name,
+                            values,
+                            doc: cdoc,
+                            span: c.span,
+                        },
+                    );
+                }
+                ExternIdpItem::Group(g) => {
+                    self.collect_extern_idp_group(&name, None, g, &mut groups);
+                }
+            }
+        }
+
+        let idp_doc = match &decl.doc {
+            Some(d) => Some(format!("`extern idp {name} : {}` — {d}", decl.kind.value)),
+            None => Some(format!(
+                "External Identity Provider `{name}` (`:{}`)",
+                decl.kind.value
+            )),
+        };
+        self.program.symbols.define_with_doc(
+            SymbolKind::ExternIdp,
+            format!("extern.idp.{name}"),
+            decl.name.span,
+            idp_doc.clone(),
+        );
+        self.program.extern_idps.insert(
+            name.clone(),
+            ExternIdp {
+                name: name.clone(),
+                kind: decl.kind.value.clone(),
+                scopes,
+                claims,
+                groups,
+                doc: idp_doc,
+                span: decl.span,
+            },
+        );
+        self.extern_idp_decls.insert(name, decl.clone());
+    }
+
+    fn collect_extern_idp_group(
+        &mut self,
+        idp_name: &str,
+        parent: Option<&GroupPath>,
+        decl: &ExternGroupDecl,
+        out: &mut BTreeMap<GroupPath, realmspec_source::Span>,
+    ) {
+        let gpath = match parent {
+            Some(p) => p.child(&decl.name.value),
+            None => GroupPath::from(decl.name.value.clone()),
+        };
+        if out.contains_key(&gpath) {
+            self.diags.push(Diagnostic::error(
+                "E102",
+                format!("duplicate group `{gpath}` in `extern idp {idp_name}`"),
+                decl.name.span,
+            ));
+            return;
+        }
+        let gdoc = match &decl.doc {
+            Some(d) => Some(format!("External group `{idp_name}.group.{gpath}` — {d}")),
+            None => Some(format!("External group `{idp_name}.group.{gpath}`")),
+        };
+        self.program.symbols.define_with_doc(
+            SymbolKind::Group,
+            format!("extern.idp.{idp_name}.group.{gpath}"),
+            decl.name.span,
+            gdoc,
+        );
+        out.insert(gpath.clone(), decl.name.span);
+        for child in &decl.children {
+            self.collect_extern_idp_group(idp_name, Some(&gpath), child, out);
+        }
+    }
+
     pub(super) fn lower_extern_scope(&mut self, realm_name: Option<&str>, decl: &ExternDecl) {
         let name = decl.name.value.clone();
         let wire_name = decl
@@ -163,6 +396,7 @@ impl LowerCtx {
         let sym = ExternSymbol {
             name: name.clone(),
             wire_name,
+            values: BTreeMap::new(),
             doc: doc.clone(),
             span: decl.span,
         };
@@ -220,9 +454,53 @@ impl LowerCtx {
             (None, Some(w)) => Some(format!("External JWT claim `{name}` (`\"{}\"`)", w.value)),
             (None, None) => Some(format!("External JWT claim `{name}`")),
         };
+        let mut values = BTreeMap::new();
+        let sym_prefix = match realm_name {
+            Some(rn) => format!("realm.{rn}.extern.claim.{name}"),
+            None => format!("extern.claim.{name}"),
+        };
+        for v in &decl.values {
+            let vname = v.name.value.clone();
+            if values.contains_key(&vname) {
+                self.diags.push(Diagnostic::error(
+                    "E102",
+                    format!("duplicate value `{vname}` in `extern claim {name}`"),
+                    v.name.span,
+                ));
+                continue;
+            }
+            let wire_value = v
+                .wire_value
+                .as_ref()
+                .map(|w| w.value.clone())
+                .unwrap_or_else(|| vname.clone());
+            let vdoc = match (&v.doc, &v.wire_value) {
+                (Some(d), Some(w)) => Some(format!("`{name}.{vname}` = `\"{}\"` — {d}", w.value)),
+                (Some(d), None) => Some(format!("`{name}.{vname}` = `\"{vname}\"` — {d}")),
+                (None, Some(w)) => Some(format!("`{name}.{vname}` = `\"{}\"`", w.value)),
+                (None, None) => Some(format!("`{name}.{vname}` = `\"{vname}\"`")),
+            };
+            self.program.symbols.define_with_doc(
+                SymbolKind::ExternClaimValue,
+                format!("{sym_prefix}.{vname}"),
+                v.name.span,
+                vdoc.clone(),
+            );
+            values.insert(
+                vname.clone(),
+                ExternClaimVariant {
+                    name: vname,
+                    wire_value,
+                    doc: vdoc,
+                    span: v.span,
+                },
+            );
+        }
+
         let sym = ExternSymbol {
             name: name.clone(),
             wire_name,
+            values,
             doc: doc.clone(),
             span: decl.span,
         };
@@ -1199,16 +1477,31 @@ impl LowerCtx {
         }
     }
 
-    /// Resolve a bare scope symbol (built-in OIDC scope, realm `client_scope`, realm `extern scope`,
-    /// or global `extern scope`) into its wire scope name, recording symbol references for LSP & W402.
-    pub(super) fn resolve_scope_symbol(
+    /// Resolve a bare scope symbol (optional `extern idp` scope, realm `extern scope`,
+    /// global `extern scope`, built-in OIDC scope, or realm `client_scope`) into its wire scope name.
+    pub(super) fn resolve_scope_symbol_in(
         &mut self,
         realm_name: &str,
+        extern_idp: Option<&str>,
         expr: &Spanned<Expr>,
     ) -> Option<ScopeName> {
         match &expr.value {
             Expr::Path(p) if p.segments.len() == 1 => {
                 let sym = &p.segments[0].value;
+                // 0. Enclosing `extern idp` scope
+                if let Some(idp_name) = extern_idp
+                    && let Some(ext) = self
+                        .program
+                        .extern_idps
+                        .get(idp_name)
+                        .and_then(|e| e.scopes.get(sym.as_str()))
+                {
+                    let wire = ext.wire_name.clone();
+                    self.program
+                        .symbols
+                        .record_ref(&format!("extern.idp.{idp_name}.scope.{sym}"), expr.span);
+                    return Some(ScopeName::from(wire));
+                }
                 // 1. Realm-scoped `extern scope`
                 if let Some(ext) = self
                     .program
@@ -1269,11 +1562,20 @@ impl LowerCtx {
         realm_name: &str,
         expr: &Spanned<Expr>,
     ) -> Option<Vec<ScopeName>> {
+        self.resolve_scope_list_in(realm_name, None, expr)
+    }
+
+    pub(super) fn resolve_scope_list_in(
+        &mut self,
+        realm_name: &str,
+        extern_idp: Option<&str>,
+        expr: &Spanned<Expr>,
+    ) -> Option<Vec<ScopeName>> {
         match &expr.value {
             Expr::List(items) => {
                 let mut out = Vec::with_capacity(items.len());
                 for it in items {
-                    if let Some(s) = self.resolve_scope_symbol(realm_name, it) {
+                    if let Some(s) = self.resolve_scope_symbol_in(realm_name, extern_idp, it) {
                         out.push(s);
                     }
                 }
@@ -1290,31 +1592,58 @@ impl LowerCtx {
         }
     }
 
-    /// Resolve a claim symbol against realm/global `extern claim` declarations (or keep bare identifier).
+    /// Look up an `extern claim` by alias: enclosing `extern idp` first, then current realm, then global.
+    pub(super) fn lookup_extern_claim(
+        &self,
+        realm_name: &str,
+        extern_idp: Option<&str>,
+        claim_alias: &str,
+    ) -> Option<(String, &ExternSymbol)> {
+        if let Some(idp_name) = extern_idp
+            && let Some(ext) = self
+                .program
+                .extern_idps
+                .get(idp_name)
+                .and_then(|e| e.claims.get(claim_alias))
+        {
+            return Some((format!("extern.idp.{idp_name}.claim.{claim_alias}"), ext));
+        }
+        if let Some(ext) = self
+            .program
+            .realms
+            .get(realm_name)
+            .and_then(|r| r.extern_claims.get(claim_alias))
+        {
+            return Some((
+                format!("realm.{realm_name}.extern.claim.{claim_alias}"),
+                ext,
+            ));
+        }
+        if let Some(ext) = self.program.extern_claims.get(claim_alias) {
+            return Some((format!("extern.claim.{claim_alias}"), ext));
+        }
+        None
+    }
+
+    /// Resolve a claim symbol against `extern idp` / realm / global `extern claim` declarations.
     pub(super) fn resolve_claim_symbol(
         &mut self,
         realm_name: &str,
         claim: &Spanned<String>,
     ) -> String {
+        self.resolve_claim_symbol_in(realm_name, None, claim)
+    }
+
+    pub(super) fn resolve_claim_symbol_in(
+        &mut self,
+        realm_name: &str,
+        extern_idp: Option<&str>,
+        claim: &Spanned<String>,
+    ) -> String {
         let sym = &claim.value;
-        if let Some(ext) = self
-            .program
-            .realms
-            .get(realm_name)
-            .and_then(|r| r.extern_claims.get(sym.as_str()))
-        {
+        if let Some((qn, ext)) = self.lookup_extern_claim(realm_name, extern_idp, sym) {
             let wire = ext.wire_name.clone();
-            self.program.symbols.record_ref(
-                &format!("realm.{realm_name}.extern.claim.{sym}"),
-                claim.span,
-            );
-            return wire;
-        }
-        if let Some(ext) = self.program.extern_claims.get(sym.as_str()) {
-            let wire = ext.wire_name.clone();
-            self.program
-                .symbols
-                .record_ref(&format!("extern.claim.{sym}"), claim.span);
+            self.program.symbols.record_ref(&qn, claim.span);
             return wire;
         }
         sym.clone()
@@ -1591,5 +1920,226 @@ realm "spoke" {
         assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
         assert!(codes.contains(&"E103"), "expected E103 in {codes:?}");
         assert!(codes.contains(&"E108"), "expected E108 in {codes:?}");
+    }
+
+    #[test]
+    fn extern_claim_enum_values_typecheck_and_resolve_wire_values() {
+        let good = r#"
+var ext_secret: secret
+
+extern claim corp_roles = "https://corp.example/roles" {
+  admin
+  ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+}
+
+realm "r" {
+  roles {
+    contributor "Contributor"
+    operator    "Operator"
+  }
+
+  idp "corp" : oidc {
+    issuer    = "https://idp.corp.example"
+    client_id = "r-client"
+    secret    = var.ext_secret
+
+    map claim corp_roles == corp_roles.ops -> role.contributor (sync = force)
+    map corp_roles.admin                   -> role.operator    (sync = force)
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), good);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        assert!(
+            !res.diagnostics.has_errors(),
+            "{:?}",
+            res.diagnostics.items()
+        );
+        assert_eq!(
+            res.diagnostics.warning_count(),
+            0,
+            "{:?}",
+            res.diagnostics.items()
+        );
+        let mappers = &res.program.realms["r"].idps["corp"].role_mappers;
+        assert_eq!(mappers.len(), 2);
+        assert_eq!(mappers[0].claim, "https://corp.example/roles");
+        assert_eq!(
+            mappers[0].expected_value,
+            "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+        );
+        assert_eq!(mappers[1].claim, "https://corp.example/roles");
+        assert_eq!(mappers[1].expected_value, "admin");
+
+        let bad = r#"
+var ext_secret: secret
+extern claim a = "a" { x }
+extern claim b = "b" { y }
+
+realm "r" {
+  roles { r1 "R1" }
+  idp "corp" : oidc {
+    issuer    = "https://idp.corp.example"
+    client_id = "r-client"
+    secret    = var.ext_secret
+
+    map claim a == b.y      -> role.r1 (sync = force)
+    map claim a == a.ghost  -> role.r1 (sync = force)
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), bad);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
+        assert!(
+            codes.contains(&"E105"),
+            "expected E105 mismatch in {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E103"),
+            "expected E103 unknown variant in {codes:?}"
+        );
+    }
+
+    #[test]
+    fn extern_idp_contract_inherits_attrs_and_resolves_scoped_symbols() {
+        let src = r#"
+var partner_secret: secret
+
+extern idp partner : keycloak_oidc {
+  display_name = "Partner SSO"
+  issuer       = "https://identity.partner.example/realms/internal"
+
+  scope read_org = "read:org"
+  claim roles = "https://partner.example/roles" {
+    admin
+    ops = "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+  }
+  group "infra" {
+    group "ops"
+  }
+}
+
+extern idp corp_saml : saml {
+  display_name = "Corp SAML"
+  entity_id    = "https://idp.corp.example/saml"
+  sso_url      = "https://idp.corp.example/sso"
+}
+
+realm "orbit" {
+  roles {
+    admin    "Orbit admin"
+    operator "Orbit operator"
+  }
+
+  group "admins" {
+    roles = [role.admin]
+  }
+
+  idp "partner" from partner {
+    client_id      = "orbit-broker"
+    secret         = var.partner_secret
+    default_scopes = [openid, profile, email, read_org]
+    sync           = import
+
+    map claim roles == roles.ops -> role.operator (sync = force)
+    map roles.admin              -> role.admin    (sync = force)
+    map partner.group.infra.ops  -> group.admins  (sync = force)
+  }
+
+  idp "corp" from corp_saml {
+    sync = force
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        assert!(
+            !res.diagnostics.has_errors(),
+            "{:?}",
+            res.diagnostics.items()
+        );
+        assert_eq!(
+            res.diagnostics.warning_count(),
+            0,
+            "{:?}",
+            res.diagnostics.items()
+        );
+
+        let orbit = &res.program.realms["orbit"];
+        let idp = &orbit.idps["partner"];
+        assert_eq!(idp.display_name.as_deref(), Some("Partner SSO"));
+        assert_eq!(idp.provider_id, "keycloak-oidc");
+        assert_eq!(idp.default_scopes, "openid profile email read:org");
+        match &idp.origin {
+            HirIdpOrigin::ExternalIssuer { issuer, .. } => {
+                assert_eq!(issuer, "https://identity.partner.example/realms/internal");
+            }
+            other => panic!("expected ExternalIssuer, got {other:?}"),
+        }
+        assert_eq!(idp.role_mappers.len(), 2);
+        assert_eq!(idp.role_mappers[0].claim, "https://partner.example/roles");
+        assert_eq!(
+            idp.role_mappers[0].expected_value,
+            "3f2504e0-4f89-11d3-9a0c-0305e82c3301"
+        );
+        assert_eq!(idp.role_mappers[1].expected_value, "admin");
+        assert_eq!(idp.mappers.len(), 1);
+        assert_eq!(idp.mappers[0].claim, "groups");
+        assert_eq!(idp.mappers[0].expected_value, "ops");
+
+        let saml = &orbit.saml_idps["corp"];
+        assert_eq!(saml.display_name.as_deref(), Some("Corp SAML"));
+        assert_eq!(saml.entity_id, "https://idp.corp.example/saml");
+        assert_eq!(saml.sso_url, "https://idp.corp.example/sso");
+        assert_eq!(saml.sync_mode, "FORCE");
+    }
+
+    #[test]
+    fn extern_idp_errors_and_unused_warning() {
+        let src = r#"
+var sec: secret
+
+extern idp unused_ext : oidc {
+  issuer = "https://unused.example"
+}
+
+extern idp partner : oidc {
+  issuer = "https://partner.example"
+  group "known"
+}
+
+realm "r" {
+  group "dst" {}
+
+  idp "missing" from ghost {
+    client_id = "c"
+    secret    = var.sec
+  }
+
+  idp "p" from partner {
+    client_id = "c"
+    secret    = var.sec
+    map partner.group.unknown -> group.dst (sync = force)
+  }
+
+  idp "other" : oidc {
+    issuer    = "https://other.example"
+    client_id = "c"
+    secret    = var.sec
+    map partner.group.known -> group.dst (sync = force)
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), src);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"W402"), "expected W402 unused in {codes:?}");
+        assert!(codes.contains(&"E103"), "expected E103 in {codes:?}");
+        assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
     }
 }

@@ -5,8 +5,8 @@ use realmspec_hir::catalogue::{
 use realmspec_hir::{Realm, SymbolKind, specs_for_block};
 
 use crate::context::{
-    enclosing_context, enclosing_list_assign_attr, extract_prefix_before_cursor, is_in_comment,
-    is_inside_string,
+    enclosing_context, enclosing_idp_extern_source, enclosing_list_assign_attr,
+    extract_prefix_before_cursor, is_in_comment, is_inside_string,
 };
 use crate::protocol::{CompletionItem, CompletionItemKind, TextDocumentPositionParams};
 use crate::server::LspServer;
@@ -34,6 +34,7 @@ impl LspServer {
 
         let prefix = extract_prefix_before_cursor(&file.text, offset);
         let (block, enclosing_realm) = enclosing_context(&file.text, offset);
+        let enclosing_extern_idp = enclosing_idp_extern_source(&file.text, offset);
         let mut items: Vec<CompletionItem> = Vec::new();
 
         if prefix.ends_with("auth.") || prefix.ends_with("cond.") {
@@ -216,6 +217,26 @@ impl LspServer {
             return items;
         }
 
+        // `<extern_idp>.group.<cursor>` -> groups declared on `extern idp <ext>`
+        if let Some(before_group) = prefix.strip_suffix(".group.") {
+            let ident_start = before_group
+                .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let ext_name = &before_group[ident_start..];
+            if let Some(ext) = snap.program.extern_idps.get(ext_name) {
+                for gp in ext.groups.keys() {
+                    items.push(CompletionItem {
+                        label: gp.replace('/', "."),
+                        kind: CompletionItemKind::Struct,
+                        detail: Some(format!("group `/{gp}` in `extern idp {ext_name}`")),
+                        documentation: None,
+                    });
+                }
+                return items;
+            }
+        }
+
         if prefix.ends_with("group.") {
             for r in target_realms {
                 for g in r.groups.values() {
@@ -244,6 +265,51 @@ impl LspServer {
             return items;
         }
 
+        // `<extern_idp>.<cursor>` or `<extern_claim>.<cursor>`
+        if let Some(stem) = prefix.strip_suffix('.') {
+            let ident_start = stem
+                .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .map(|i| i + 1)
+                .unwrap_or(0);
+            let alias = &stem[ident_start..];
+            if !alias.is_empty() {
+                if let Some(ext_idp) = snap.program.extern_idps.get(alias)
+                    && !ext_idp.groups.is_empty()
+                {
+                    items.push(CompletionItem {
+                        label: "group".to_string(),
+                        kind: CompletionItemKind::Keyword,
+                        detail: Some(format!("groups in `extern idp {alias}`")),
+                        documentation: None,
+                    });
+                    return items;
+                }
+                let idp_ext = enclosing_extern_idp
+                    .as_deref()
+                    .and_then(|e| snap.program.extern_idps.get(e))
+                    .and_then(|e| e.claims.get(alias));
+                let realm_ext = target_realms
+                    .iter()
+                    .find_map(|r| r.extern_claims.get(alias));
+                let ext = idp_ext
+                    .or(realm_ext)
+                    .or_else(|| snap.program.extern_claims.get(alias));
+                if let Some(ext) = ext
+                    && !ext.values.is_empty()
+                {
+                    for v in ext.values.values() {
+                        items.push(CompletionItem {
+                            label: v.name.clone(),
+                            kind: CompletionItemKind::EnumMember,
+                            detail: Some(format!("\"{}\"", v.wire_value)),
+                            documentation: v.doc.clone(),
+                        });
+                    }
+                    return items;
+                }
+            }
+        }
+
         if prefix.trim_end().ends_with(':') {
             // `var <name>: <cursor>` -> strongly-typed variable types
             if prefix.trim_start().starts_with("var ") {
@@ -264,7 +330,9 @@ impl LspServer {
                 }
                 return items;
             }
-            if prefix.trim_start().starts_with("idp ") {
+            if prefix.trim_start().starts_with("idp ")
+                || prefix.trim_start().starts_with("extern idp ")
+            {
                 for (kind, doc) in IDP_PROVIDER_KINDS {
                     items.push(CompletionItem {
                         label: (*kind).to_string(),
@@ -309,8 +377,44 @@ impl LspServer {
             return items;
         }
 
+        // `idp "<alias>" from <cursor>` -> offer `realm.` and declared `extern idp` contracts
+        if prefix.trim_start().starts_with("idp ")
+            && (prefix.ends_with("from ") || prefix.trim_end().ends_with("from"))
+        {
+            items.push(CompletionItem {
+                label: "realm.".to_string(),
+                kind: CompletionItemKind::Keyword,
+                detail: Some("intra-instance Keycloak realm".to_string()),
+                documentation: None,
+            });
+            for ext in snap.program.extern_idps.values() {
+                items.push(CompletionItem {
+                    label: ext.name.clone(),
+                    kind: CompletionItemKind::Interface,
+                    detail: Some(format!("extern idp : {}", ext.kind)),
+                    documentation: ext.doc.clone(),
+                });
+            }
+            return items;
+        }
+
         // After `claim ` -> offer standard OIDC claims and declared `extern claim` symbols
         if prefix.trim_end().ends_with("claim") || prefix.ends_with("claim ") {
+            if let Some(ext_name) = enclosing_extern_idp.as_deref()
+                && let Some(ext_idp) = snap.program.extern_idps.get(ext_name)
+            {
+                for ext in ext_idp.claims.values() {
+                    items.push(CompletionItem {
+                        label: ext.name.clone(),
+                        kind: CompletionItemKind::Constant,
+                        detail: Some(format!(
+                            "claim on `extern idp {ext_name}` (\"{}\")",
+                            ext.wire_name
+                        )),
+                        documentation: ext.doc.clone(),
+                    });
+                }
+            }
             for (claim, doc) in STANDARD_OIDC_CLAIMS {
                 items.push(CompletionItem {
                     label: (*claim).to_string(),
@@ -348,6 +452,21 @@ impl LspServer {
             enclosing_list_assign_attr(&file.text, offset).as_deref(),
             Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
         ) {
+            if let Some(ext_name) = enclosing_extern_idp.as_deref()
+                && let Some(ext_idp) = snap.program.extern_idps.get(ext_name)
+            {
+                for ext in ext_idp.scopes.values() {
+                    items.push(CompletionItem {
+                        label: ext.name.clone(),
+                        kind: CompletionItemKind::Constant,
+                        detail: Some(format!(
+                            "scope on `extern idp {ext_name}` (\"{}\")",
+                            ext.wire_name
+                        )),
+                        documentation: ext.doc.clone(),
+                    });
+                }
+            }
             for (scope, doc) in BUILTIN_OIDC_SCOPES {
                 items.push(CompletionItem {
                     label: (*scope).to_string(),
@@ -389,8 +508,22 @@ impl LspServer {
         }
 
         // Block-context-aware completions:
+        // If inside `idp "..." from <ext>` where `<ext>` is SAML, treat as `saml_idp`
+        let effective_block = match (block.as_deref(), enclosing_extern_idp.as_deref()) {
+            (Some("idp"), Some(ext_name))
+                if snap
+                    .program
+                    .extern_idps
+                    .get(ext_name)
+                    .is_some_and(|e| e.kind == "saml") =>
+            {
+                Some("saml_idp")
+            }
+            (other, _) => other,
+        };
+
         // 1. Typed attributes from single-source-of-truth `realmspec_hir::attrs`
-        if let Some(specs) = block.as_deref().and_then(specs_for_block) {
+        if let Some(specs) = effective_block.and_then(specs_for_block) {
             for spec in specs {
                 items.push(CompletionItem {
                     label: spec.canonical.to_string(),
@@ -406,7 +539,7 @@ impl LspServer {
         }
 
         // 2. Child block / statement keywords valid in this enclosing context
-        for &(kw, doc) in child_keywords_for_block(block.as_deref()) {
+        for &(kw, doc) in child_keywords_for_block(effective_block) {
             items.push(CompletionItem {
                 label: kw.to_string(),
                 kind: CompletionItemKind::Keyword,
@@ -441,10 +574,28 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
         Some("idp") => &[
             (
                 "map",
-                "Map IdP claim or source realm group (`map realm.core.group.x -> group.y` or `map claim roles == ... -> role.x`)",
+                "Map IdP claim or source group (`map realm.core.group.x -> group.y`, `map partner.group.x -> group.y`, or `map claim roles == ... -> role.x`)",
             ),
             ("hcl", "Verbatim balanced-brace HCL escape hatch"),
         ],
+        Some("extern_idp") => &[
+            (
+                "scope",
+                "Declare an OIDC scope exposed by this external IdP (`scope read_org = \"read:org\"`)",
+            ),
+            (
+                "claim",
+                "Declare a JWT claim exposed by this external IdP (`claim roles = \"...\" { admin }`)",
+            ),
+            (
+                "group",
+                "Declare a group exposed by this external IdP (`group \"platform-admins\"`)",
+            ),
+        ],
+        Some("extern_saml_idp") => &[(
+            "group",
+            "Declare a group exposed by this external SAML IdP (`group \"platform-admins\"`)",
+        )],
         Some("user_profile") => &[("attribute", "Declare a Keycloak User Profile attribute")],
         Some("localization") => &[(
             "locale",
@@ -532,7 +683,7 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
             ),
             (
                 "extern",
-                "Declare an external OIDC scope or JWT claim (`extern scope` / `extern claim`)",
+                "Declare an external IdP contract, OIDC scope, or JWT claim (`extern idp` / `extern scope` / `extern claim`)",
             ),
             (
                 "template",

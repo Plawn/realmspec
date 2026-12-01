@@ -32,14 +32,12 @@ realm "orbit" : standard {
     trust_email   = true
   }
 
-  idp "partner" : keycloak_oidc {
-    when         = var.partner_client_secret != ""
-    display_name = "Partner"
-    issuer       = "https://identity.partner.example/realms/internal"
-    client_id    = var.partner_client_id
-    secret       = var.partner_client_secret
-    pkce         = S256
-    sync         = import
-    trust_email  = true
+  idp "partner" from partner {
+    when        = var.partner_client_secret != ""
+    client_id   = var.partner_client_id
+    secret      = var.partner_client_secret
+    pkce        = S256
+    sync        = import
+    trust_email = true
   }
 }

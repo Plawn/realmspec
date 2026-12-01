@@ -10,18 +10,40 @@ use std::collections::{BTreeMap, BTreeSet};
 use realmspec_source::{FileId, Span, Spanned};
 use realmspec_syntax::ast::{BinaryOp, Expr};
 
-use crate::ids::{ClientId, RealmName, ScopeName, VarName};
+use crate::ids::{ClientId, GroupPath, RealmName, ScopeName, VarName};
 
 pub use client::*;
 pub use flow::*;
 pub use idp::*;
 pub use realm::*;
 
+/// Single typed value declared inside an `extern claim` enum block.
+#[derive(Debug, Clone)]
+pub struct ExternClaimVariant {
+    pub name: String,
+    pub wire_value: String,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
 /// External scope or claim symbol declared via `extern scope` / `extern claim`.
 #[derive(Debug, Clone)]
 pub struct ExternSymbol {
     pub name: String,
     pub wire_name: String,
+    pub values: BTreeMap<String, ExternClaimVariant>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+/// External Identity Provider contract (`extern idp <name> : <kind> { ... }`).
+#[derive(Debug, Clone)]
+pub struct ExternIdp {
+    pub name: String,
+    pub kind: String,
+    pub scopes: BTreeMap<ScopeName, ExternSymbol>,
+    pub claims: BTreeMap<String, ExternSymbol>,
+    pub groups: BTreeMap<GroupPath, Span>,
     pub doc: Option<String>,
     pub span: Span,
 }
@@ -35,6 +57,8 @@ pub struct Program {
     pub extern_scopes: BTreeMap<ScopeName, ExternSymbol>,
     /// Global `extern claim <alias> [= "<wire>"]` declarations.
     pub extern_claims: BTreeMap<String, ExternSymbol>,
+    /// Global `extern idp <name> : <kind> { ... }` contracts.
+    pub extern_idps: BTreeMap<String, ExternIdp>,
     pub realms: BTreeMap<RealmName, Realm>,
     /// Verbatim top-level `hcl { ... }` blocks emitted into `raw.gen.tf`.
     pub hcl_blocks: Vec<String>,
@@ -62,6 +86,8 @@ pub enum SymbolKind {
     Var,
     ExternScope,
     ExternClaim,
+    ExternClaimValue,
+    ExternIdp,
     RealmTemplate,
     ClientTemplate,
     FlowTemplate,

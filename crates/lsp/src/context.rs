@@ -12,6 +12,8 @@ struct BlockFrame {
     kind: String,
     /// Realm name when `kind == "realm"`.
     realm_name: Option<String>,
+    /// Referenced `extern idp <name>` when `kind == "idp"` and header has `from <name>`.
+    extern_idp_name: Option<String>,
 }
 
 /// Determine the block kind (and optional enclosing realm) for every token index in O(N).
@@ -65,6 +67,27 @@ pub(crate) fn enclosing_block_kind(text: &str, offset: usize) -> Option<String> 
     enclosing_context(text, offset).0
 }
 
+/// If the cursor is inside `idp "..." from <ext> { ... }`, return `<ext>`.
+pub(crate) fn enclosing_idp_extern_source(text: &str, offset: usize) -> Option<String> {
+    let (tokens, _) = lex(FileId(0), text);
+    let mut stack: Vec<BlockFrame> = Vec::new();
+    for (i, tok) in tokens.iter().enumerate() {
+        if tok.span.start >= offset {
+            break;
+        }
+        match &tok.kind {
+            TokenKind::LBrace => {
+                stack.push(classify_block_header(&tokens, i));
+            }
+            TokenKind::RBrace => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    stack.iter().rev().find_map(|f| f.extern_idp_name.clone())
+}
+
 /// Classify the header immediately preceding an opening `{` at `tokens[brace_idx]`.
 fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
     // Walk back to the start of the header (after previous `;`, `{`, `}`, `=`, `+=`, `-=`, or EOF)
@@ -112,7 +135,8 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
                 && matches!(
                     &slice[idx - 1].kind,
                     TokenKind::Ident(p)
-                        if p == "template" && matches!(s.as_str(), "realm" | "client" | "flow")
+                        if (p == "template" && matches!(s.as_str(), "realm" | "client" | "flow"))
+                            || (p == "extern" && s.as_str() == "idp")
                 );
             if !next_is_dot && !prev_is_dot && !prev_is_compound_head {
                 kw_pos = Some(idx);
@@ -124,6 +148,7 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
         return BlockFrame {
             kind: String::new(),
             realm_name: None,
+            extern_idp_name: None,
         };
     };
 
@@ -142,7 +167,23 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
         None
     };
 
-    // Distinguish `client "x" : saml` and `idp "x" : saml` from OIDC variants
+    let extern_idp_name = if first == "idp" {
+        header.windows(2).enumerate().find_map(|(idx, w)| {
+            if matches!(&w[0].kind, TokenKind::Ident(k) if k == "from")
+                && let TokenKind::Ident(name) = &w[1].kind
+                && !matches!(header.get(idx + 2).map(|t| &t.kind), Some(TokenKind::Dot))
+                && name != "realm"
+            {
+                Some(name.clone())
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
+    // Distinguish `client "x" : saml`, `idp "x" : saml`, and `extern idp x : saml`
     let has_saml_base = header
         .iter()
         .skip(1)
@@ -151,6 +192,16 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
     let kind = match first {
         "client" if has_saml_base => "saml_client".to_string(),
         "idp" if has_saml_base => "saml_idp".to_string(),
+        "extern" => match header.get(1).map(|t| &t.kind) {
+            Some(TokenKind::Ident(sub)) if sub == "idp" => {
+                if has_saml_base {
+                    "extern_saml_idp".to_string()
+                } else {
+                    "extern_idp".to_string()
+                }
+            }
+            _ => "extern_claim".to_string(),
+        },
         "template" => match header.get(1).map(|t| &t.kind) {
             Some(TokenKind::Ident(sub)) if sub == "client" => "template_client".to_string(),
             Some(TokenKind::Ident(sub)) if sub == "flow" => "flow".to_string(),
@@ -159,7 +210,11 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
         other => other.to_string(),
     };
 
-    BlockFrame { kind, realm_name }
+    BlockFrame {
+        kind,
+        realm_name,
+        extern_idp_name,
+    }
 }
 
 fn is_block_keyword(kw: &str) -> bool {
@@ -168,6 +223,7 @@ fn is_block_keyword(kw: &str) -> bool {
         "provider"
             | "moved"
             | "import"
+            | "extern"
             | "template"
             | "realm"
             | "tokens"

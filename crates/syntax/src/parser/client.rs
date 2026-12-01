@@ -393,7 +393,11 @@ impl Parser {
         let alias = self.expect_string()?;
         let origin = if self.eat_kw("from").is_some() {
             let path = self.parse_path()?;
-            IdpOrigin::Realm(path)
+            if path.segments.len() == 1 {
+                IdpOrigin::ExternIdp(path.segments.into_iter().next().unwrap())
+            } else {
+                IdpOrigin::Realm(path)
+            }
         } else if self.eat(&TokenKind::Colon).is_some() {
             let kind = self.expect_ident()?;
             IdpOrigin::ProviderKind(kind)
@@ -401,7 +405,7 @@ impl Parser {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
                 "E019",
-                "expected `from realm.<name>` or `: <provider_kind>` after `idp` alias",
+                "expected `from realm.<name>`, `from <extern_idp>`, or `: <provider_kind>` after `idp` alias",
                 cur.span,
             ));
             return None;

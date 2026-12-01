@@ -4,7 +4,7 @@
 
 When you point `realmspec` at a directory, it recursively loads every `*.realm` file in sorted order into a **single workspace**. You don't need explicit `import` statements:
 
-- Put shared `provider`, `var`, `extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
+- Put shared `provider`, `var`, `extern idp`/`extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
 - Put each realm in its own file (`core.realm`, `orbit.realm`, `ledger.realm`).
 - Cross-realm references like `idp "core" from realm.core` resolve automatically across files.
 
@@ -23,6 +23,7 @@ Instead of stringly-typed Terraform resource addresses, RealmSpec uses semantic 
 | `builtin.<client>.<role>` | Built-in Keycloak role (auto-emits `data` blocks) |
 | `realm.<name>` | Another realm in the workspace |
 | `realm.<name>.group.<path>` | Group in another realm (for cross-realm IdP rules) |
+| `<ext>.group.<path>` | Group declared inside `extern idp <ext>` (for external IdP rules) |
 | `auth.<name>` / `cond.<name>` | Built-in Keycloak flow authenticator or condition |
 
 ## Human-Friendly Durations
@@ -61,4 +62,4 @@ realm "dev" {
 - **Special literal**: `none` (clears `theme = none`, disables `pkce = none`, or skips `all_group = none`)
 - **Expressions**: `var.client_secrets.grafana`, `var.partner_secret != ""`, `!a && b`
 - **Strong variable types**: `secret`, `url`, `email`, `duration`, `string`, `bool`, `number`, `any`, `map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })` — statically checked and compiled to OpenTofu `sensitive` + `validation` blocks.
-- **External symbols**: declare external OIDC scopes or JWT claims with `extern scope read_org = "read:org"` / `extern claim acme_roles = "https://acme.example/roles"` so every scope and claim stays statically typed across the symbol graph.
+- **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp "partner" from partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.

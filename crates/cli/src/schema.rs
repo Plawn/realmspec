@@ -105,8 +105,9 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
         top_level_blocks: &[
             "provider keycloak { ... }",
             "var <name>: <type> [= <default>]",
+            "extern idp <name> : <kind> { ... }",
             "extern scope <alias> [= \"<wire-name>\"]",
-            "extern claim <alias> [= \"<wire-name>\"]",
+            "extern claim <alias> [= \"<wire-name>\"] [{ values... }]",
             "template realm <name> [: bases...] { ... }",
             "template client <name> [: bases...] { ... }",
             "template flow <name>(params...) { ... }",

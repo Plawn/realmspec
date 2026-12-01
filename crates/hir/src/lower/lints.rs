@@ -29,13 +29,18 @@ impl LowerCtx {
 
     fn check_unused_externs(&mut self) {
         for sym in &self.program.symbols.symbols {
-            if matches!(sym.kind, SymbolKind::ExternScope | SymbolKind::ExternClaim)
-                && sym.references.is_empty()
-                && !sym.def_span.is_dummy()
-            {
+            let is_top_or_realm_extern = match sym.kind {
+                SymbolKind::ExternIdp => true,
+                SymbolKind::ExternScope | SymbolKind::ExternClaim => {
+                    !sym.qualified_name.starts_with("extern.idp.")
+                }
+                _ => false,
+            };
+            if is_top_or_realm_extern && sym.references.is_empty() && !sym.def_span.is_dummy() {
                 let label = match sym.kind {
                     SymbolKind::ExternScope => "extern scope",
                     SymbolKind::ExternClaim => "extern claim",
+                    SymbolKind::ExternIdp => "extern idp",
                     _ => unreachable!(),
                 };
                 let short = sym

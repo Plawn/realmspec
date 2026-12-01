@@ -152,6 +152,8 @@ fn symbol_kind_token(kind: SymbolKind) -> (u32, u32) {
         SymbolKind::Var => (TOK_VARIABLE, MOD_READONLY),
         SymbolKind::ExternScope => (TOK_CLASS, MOD_READONLY),
         SymbolKind::ExternClaim => (TOK_PROPERTY, MOD_READONLY),
+        SymbolKind::ExternClaimValue => (TOK_ENUM_MEMBER, MOD_READONLY),
+        SymbolKind::ExternIdp => (TOK_TYPE, MOD_READONLY),
         SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
             (TOK_TYPE, 0)
         }
@@ -312,7 +314,10 @@ fn collect_lexer_tokens(
                             Some(TokenKind::Ident(k)) if k == "claim"
                         );
                     let is_builtin_scope_sym = bracket_depth > 0
-                        && matches!(block, Some("client" | "template_client" | "idp"))
+                        && matches!(
+                            block,
+                            Some("client" | "template_client" | "idp" | "extern_idp")
+                        )
                         && is_builtin_scope(ident)
                         && !matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Dot))
                         && !matches!(

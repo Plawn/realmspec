@@ -76,6 +76,9 @@ realm "apps" {
     api-admin "API admin"
   }
 
+  # Unmanaged pre-existing Keycloak scope (not created by OpenTofu, still type-checked)
+  extern scope legacy_billing
+
   client_scope "tenant" {
     description            = "Shared tenant claims"
     include_in_token_scope = true
@@ -115,7 +118,7 @@ realm "apps" {
   client "web-portal" : spa {
     name            = "Web Portal"
     redirect        = ["https://portal.acme.example/*"]
-    default_scopes  = [profile, email, roles, tenant]
+    default_scopes  = [profile, email, roles, tenant, legacy_billing]
     optional_scopes = [offline_access]
     audience        = client.api
 
