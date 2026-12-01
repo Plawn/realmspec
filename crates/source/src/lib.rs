@@ -3,12 +3,19 @@
 //!
 //! Keeping all file access behind [`SourceDb`] guarantees that the compiler
 //! core has zero direct filesystem coupling: the CLI loads `.realm` files from
-//! disk, while a future LSP server (`tower-lsp`) feeds open editor buffers
-//! directly into the same database.
+//! disk, while the embedded LSP server (`realmspec-lsp`) feeds open editor
+//! buffers directly into the same database.
 
+pub mod codes;
+pub mod fs;
+
+pub use codes::{DIAGNOSTIC_CODES, DiagnosticSpec, lookup_diagnostic};
+pub use fs::collect_realm_files;
+
+use std::collections::HashMap;
 use std::fmt;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// Opaque handle to a source file in a [`SourceDb`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -37,10 +44,6 @@ impl Span {
 
     pub const fn is_dummy(self) -> bool {
         self.file.0 == u32::MAX
-    }
-
-    pub const fn range(self) -> Range<usize> {
-        self.start..self.end
     }
 
     pub const fn contains(self, file: FileId, offset: usize) -> bool {
@@ -83,13 +86,6 @@ pub struct Spanned<T> {
 impl<T> Spanned<T> {
     pub const fn new(value: T, span: Span) -> Self {
         Self { value, span }
-    }
-
-    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Spanned<U> {
-        Spanned {
-            value: f(self.value),
-            span: self.span,
-        }
     }
 }
 
@@ -204,12 +200,6 @@ impl SourceDb {
     pub fn files(&self) -> &[SourceFile] {
         &self.files
     }
-
-    pub fn path(&self, id: FileId) -> &Path {
-        self.get(id)
-            .map(|f| f.path.as_path())
-            .unwrap_or_else(|| Path::new("<unknown>"))
-    }
 }
 
 /// Diagnostic severity level (maps 1:1 to LSP DiagnosticSeverity).
@@ -238,7 +228,29 @@ pub struct Label {
     pub is_primary: bool,
 }
 
-/// Structured compiler diagnostic shared by CLI and future LSP.
+/// Structured quick-fix hint attached to a [`Diagnostic`] for LSP code actions.
+///
+/// Carrying fix data directly on the diagnostic avoids parsing rendered
+/// English diagnostic messages back inside the LSP server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DiagnosticFix {
+    /// Replace the diagnostic's primary span with `replacement` (e.g. `W101` typo).
+    ReplacePrimary { title: String, replacement: String },
+    /// Insert `text` at the start of the line immediately after the diagnostic's start line.
+    InsertAfterLine {
+        title: String,
+        text: String,
+        preferred: bool,
+    },
+    /// Insert `text` at the start of the diagnostic's start line.
+    InsertBeforeLine {
+        title: String,
+        text: String,
+        preferred: bool,
+    },
+}
+
+/// Structured compiler diagnostic shared by CLI and LSP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
     pub severity: Severity,
@@ -247,6 +259,7 @@ pub struct Diagnostic {
     pub primary_span: Span,
     pub labels: Vec<Label>,
     pub help: Option<String>,
+    pub fix: Option<DiagnosticFix>,
 }
 
 impl Diagnostic {
@@ -258,6 +271,7 @@ impl Diagnostic {
             primary_span: span,
             labels: Vec::new(),
             help: None,
+            fix: None,
         }
     }
 
@@ -269,6 +283,7 @@ impl Diagnostic {
             primary_span: span,
             labels: Vec::new(),
             help: None,
+            fix: None,
         }
     }
 
@@ -280,6 +295,7 @@ impl Diagnostic {
             primary_span: span,
             labels: Vec::new(),
             help: None,
+            fix: None,
         }
     }
 
@@ -303,6 +319,11 @@ impl Diagnostic {
 
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
+        self
+    }
+
+    pub fn with_fix(mut self, fix: DiagnosticFix) -> Self {
+        self.fix = Some(fix);
         self
     }
 }
@@ -383,14 +404,27 @@ pub fn render_diagnostic(db: &SourceDb, diag: &Diagnostic, color: bool) -> Strin
         if let Some(file) = db.get(span.file) {
             let start_lc = file.lines.line_col(span.start);
             let line_num = start_lc.line + 1;
-            let col_num = start_lc.col + 1;
             let gutter = line_num.to_string();
             let pad = " ".repeat(gutter.len());
             let line_text = file.line_slice(start_lc.line);
 
             let line_range = file.lines.line_range(start_lc.line, file.text.len());
+            let rel_start = start_lc.col.min(line_text.len());
+            let col_chars = line_text
+                .get(..rel_start)
+                .map(|s| s.chars().count())
+                .unwrap_or(rel_start);
+            let col_num = col_chars + 1;
+
             let highlight_end = span.end.min(line_range.end).max(span.start);
-            let width = highlight_end.saturating_sub(span.start).max(1);
+            let rel_end = highlight_end
+                .saturating_sub(line_range.start)
+                .min(line_text.len());
+            let width = line_text
+                .get(rel_start..rel_end)
+                .map(|s| s.chars().count())
+                .unwrap_or(1)
+                .max(1);
             let marker_char = if is_primary { '^' } else { '-' };
             let marker = marker_char.to_string().repeat(width);
             let marker_color = if is_primary { sev_color } else { cyan };
@@ -405,7 +439,7 @@ pub fn render_diagnostic(db: &SourceDb, diag: &Diagnostic, color: bool) -> Strin
             out.push_str(&format!("{cyan}{gutter} |{reset} {line_text}\n"));
             out.push_str(&format!(
                 "{pad} {cyan}|{reset} {}{marker_color}{marker}{reset}",
-                " ".repeat(start_lc.col)
+                " ".repeat(col_chars)
             ));
             if let Some(msg) = label_msg {
                 out.push_str(&format!(" {marker_color}{msg}{reset}"));
@@ -439,6 +473,20 @@ pub fn filter_diagnostics(
         .filter(|s| !s.is_empty())
         .collect();
 
+    // Precompute file-level `allow-file` directives once per file
+    let mut file_allows: HashMap<FileId, Vec<String>> = HashMap::new();
+    for file in db.files() {
+        let mut codes = Vec::new();
+        for line_idx in 0..file.lines.line_starts.len() {
+            if let Some(found) = parse_file_allow_directive(file.line_slice(line_idx)) {
+                codes.extend(found);
+            }
+        }
+        if !codes.is_empty() {
+            file_allows.insert(file.id, codes);
+        }
+    }
+
     let mut out = DiagnosticBag::new();
     for diag in diags.items {
         if diag.severity == Severity::Error {
@@ -450,8 +498,14 @@ pub fn filter_diagnostics(
             continue;
         }
         if !diag.primary_span.is_dummy() {
+            if file_allows
+                .get(&diag.primary_span.file)
+                .is_some_and(|codes| codes.iter().any(|c| c == "ALL" || c == &code_up))
+            {
+                continue;
+            }
             if let Some(file) = db.get(diag.primary_span.file) {
-                if is_suppressed_in_file(file, diag.primary_span, &code_up) {
+                if is_suppressed_at_span(file, diag.primary_span, &code_up) {
                     continue;
                 }
             }
@@ -461,31 +515,20 @@ pub fn filter_diagnostics(
     out
 }
 
-fn is_suppressed_in_file(file: &SourceFile, span: Span, code_up: &str) -> bool {
+fn is_suppressed_at_span(file: &SourceFile, span: Span, code_up: &str) -> bool {
     let total_lines = file.lines.line_starts.len();
-
-    // 1. File-level directives (`# realmspec:allow-file(...)` or `#! realmspec:allow(...)`)
-    for line_idx in 0..total_lines {
-        let line = file.line_slice(line_idx);
-        if let Some(codes) = parse_file_allow_directive(line) {
-            if codes.iter().any(|c| c == "ALL" || c == code_up) {
-                return true;
-            }
-        }
-    }
-
     let start_line = file.lines.line_col(span.start).line;
     let end_line = file
         .lines
         .line_col(span.end.saturating_sub(1).max(span.start))
         .line;
 
-    // 2. Trailing directive on the diagnostic's own start line
+    // 1. Trailing directive on the diagnostic's own start line
     if line_allows_code(file.line_slice(start_line), code_up) {
         return true;
     }
 
-    // 3. Contiguous comment lines immediately preceding `start_line`
+    // 2. Contiguous comment lines immediately preceding `start_line`
     let mut cur = start_line;
     while cur > 0 {
         cur -= 1;
@@ -502,7 +545,7 @@ fn is_suppressed_in_file(file: &SourceFile, span: Span, code_up: &str) -> bool {
         }
     }
 
-    // 4. For multi-line block spans, also check leading comment lines right inside the opening `{`
+    // 3. For multi-line block spans, also check leading comment lines right inside the opening `{`
     if end_line > start_line {
         let mut inside = start_line + 1;
         while inside <= end_line && inside < total_lines {

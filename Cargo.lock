@@ -301,7 +301,9 @@ dependencies = [
  "realmspec-lsp",
  "realmspec-source",
  "realmspec-syntax",
+ "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

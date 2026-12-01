@@ -5,10 +5,11 @@ use realmspec_hir::catalogue::{
 use realmspec_hir::{SymbolKind, lookup_attr_doc};
 use realmspec_source::{FileId, Span};
 use realmspec_syntax::token::{TokenKind, lex};
-use serde_json::{Value, json};
 
+use crate::context::block_context_per_token;
+use crate::protocol::{SemanticTokens, SemanticTokensParams};
 use crate::server::LspServer;
-use crate::util::{enclosing_block_kind, extract_doc_path};
+use crate::util::uri_to_path;
 
 pub(crate) const SEMANTIC_TOKEN_TYPES: &[&str] = &[
     "namespace",  // 0: realm, group
@@ -56,18 +57,21 @@ struct RawSemToken {
 }
 
 impl LspServer {
-    pub(crate) fn handle_semantic_tokens_full(&self, params: &Value) -> Value {
+    pub(crate) fn handle_semantic_tokens_full(
+        &self,
+        params: &SemanticTokensParams,
+    ) -> SemanticTokens {
         let Some(snap) = self.snapshot.as_ref() else {
-            return json!({ "data": [] });
+            return SemanticTokens { data: Vec::new() };
         };
-        let Some(path) = extract_doc_path(params) else {
-            return json!({ "data": [] });
+        let Some(path) = uri_to_path(&params.text_document.uri) else {
+            return SemanticTokens { data: Vec::new() };
         };
         let Some(&fid) = snap.path_to_file.get(&path) else {
-            return json!({ "data": [] });
+            return SemanticTokens { data: Vec::new() };
         };
         let Some(file) = snap.db.get(fid) else {
-            return json!({ "data": [] });
+            return SemanticTokens { data: Vec::new() };
         };
 
         let mut raw: Vec<RawSemToken> = Vec::new();
@@ -101,7 +105,7 @@ impl LspServer {
             }
         }
 
-        // 2. Lexer-level semantic tokens (durations, built-in authenticators, typed attributes)
+        // 2. Lexer-level semantic tokens (single O(N) pass)
         collect_lexer_tokens(fid, &file.lines, &file.text, &mut raw);
 
         // Sort by position, symbols first on ties, drop overlapping tokens
@@ -138,7 +142,7 @@ impl LspServer {
             last_end = Some((tok.line, tok.start + tok.length));
         }
 
-        json!({ "data": data })
+        SemanticTokens { data }
     }
 }
 
@@ -170,7 +174,6 @@ fn push_span_token(
     }
     let (sl, sc) = lines.utf16_line_col(span.start, text);
     let (el, ec) = lines.utf16_line_col(span.end, text);
-    // Standard LSP semantic tokens are single-line
     if sl != el || ec <= sc {
         return;
     }
@@ -191,9 +194,10 @@ fn collect_lexer_tokens(
     out: &mut Vec<RawSemToken>,
 ) {
     let (tokens, _) = lex(fid, text);
-    let mut i = 0;
-    while i < tokens.len() {
-        let tok = &tokens[i];
+    let blocks = block_context_per_token(&tokens);
+
+    for (i, tok) in tokens.iter().enumerate() {
+        let block = blocks.get(i).and_then(|b| b.as_deref());
         match &tok.kind {
             TokenKind::Duration { .. } => {
                 push_span_token(out, lines, text, tok.span, TOK_NUMBER, 0, 1);
@@ -206,13 +210,12 @@ fn collect_lexer_tokens(
                         tokens.get(i - 2).map(|t| &t.kind),
                         Some(TokenKind::Ident(k)) if k == "type"
                     )
-                    && enclosing_block_kind(text, tok.span.start).as_deref() == Some("var")
+                    && block == Some("var")
                 {
                     push_span_token(out, lines, text, tok.span, TOK_TYPE, MOD_DEFAULT_LIBRARY, 1);
                 }
             }
             TokenKind::Ident(ident) => {
-                // `builtin.*` reference prefix
                 if ident == "builtin"
                     && matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::Dot))
                 {
@@ -225,9 +228,7 @@ fn collect_lexer_tokens(
                         MOD_DEFAULT_LIBRARY,
                         1,
                     );
-                }
-                // `auth.<name>` / `cond.<name>` built-in authenticators
-                else if (ident == "auth" || ident == "cond")
+                } else if (ident == "auth" || ident == "cond")
                     && matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::Dot))
                 {
                     if let Some(next_tok) = tokens.get(i + 2) {
@@ -246,24 +247,18 @@ fn collect_lexer_tokens(
                             }
                         }
                     }
-                }
-                // Typed attribute key before `=` or `+=`
-                else if matches!(
+                } else if matches!(
                     tokens.get(i + 1).map(|t| &t.kind),
                     Some(TokenKind::Eq | TokenKind::PlusEq)
                 ) {
-                    if let Some(block) = enclosing_block_kind(text, tok.span.start) {
-                        if lookup_attr_doc(&block, ident).is_some() {
+                    if let Some(block_name) = block {
+                        if lookup_attr_doc(block_name, ident).is_some() {
                             push_span_token(out, lines, text, tok.span, TOK_PROPERTY, 0, 1);
                         }
                     }
-                }
-                // Type values (`type = string`, `type = map(string)`, `type = list(map(string))`),
-                // client archetypes (`: spa`), and IdP kinds (`: oidc`)
-                else {
-                    let in_var_block =
-                        enclosing_block_kind(text, tok.span.start).as_deref() == Some("var");
-                    let is_var_type_ident = in_var_block && lookup_var_type(ident).is_some();
+                } else {
+                    let is_var_type_ident =
+                        block == Some("var") && lookup_var_type(ident).is_some();
                     let is_claim_type_val = i >= 2
                         && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
                         && matches!(
@@ -293,6 +288,5 @@ fn collect_lexer_tokens(
             }
             _ => {}
         }
-        i += 1;
     }
 }

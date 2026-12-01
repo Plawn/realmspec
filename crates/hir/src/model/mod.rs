@@ -69,6 +69,18 @@ pub struct Symbol {
     pub references: Vec<Span>,
 }
 
+impl Symbol {
+    /// Extract `(realm, client_id)` when this symbol is a `Client`.
+    pub fn client_key(&self) -> Option<(&str, &str)> {
+        if self.kind != SymbolKind::Client {
+            return None;
+        }
+        self.qualified_name
+            .strip_prefix("realm.")?
+            .split_once(".client.")
+    }
+}
+
 /// LSP-ready symbol table recording definitions and references with exact spans.
 #[derive(Debug, Clone, Default)]
 pub struct SymbolTable {
@@ -180,6 +192,7 @@ pub struct ProviderConfig {
     pub client_id: ClientId,
     pub username: HclExpr,
     pub password: HclExpr,
+    pub password_span: Span,
 }
 
 #[derive(Debug, Clone)]

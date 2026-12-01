@@ -38,7 +38,7 @@ resource "keycloak_role" "orbit__role__admin" {
   description = "Platform admin orbit (tous les workspaces, routes de flotte)"
 }
 
-# ── Clients OIDC ─────────────────────────────────────────────
+# ── OIDC clients ─────────────────────────────────────────────
 
 resource "keycloak_openid_client" "orbit__client__orbit" {
   realm_id = keycloak_realm.orbit.id

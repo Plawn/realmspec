@@ -19,18 +19,9 @@ impl LowerCtx {
         let pending_roles = std::mem::take(&mut self.pending_group_roles);
         for (realm_name, group_path, role_expr) in pending_roles {
             if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
-                if let RoleRef::BuiltinClientRole {
-                    ref realm,
-                    ref client_id,
-                    ref name,
-                } = role_ref
-                {
-                    if let Some(r) = self.program.realms.get_mut(realm) {
-                        r.builtin_roles.insert((client_id.clone(), name.clone()));
-                    }
-                }
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
-                    if let Some(g) = r.groups.get_mut(group_path.as_str()) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
+                    if let Some(g) = r.groups.get_mut(&group_path) {
                         g.roles.push(role_ref);
                     }
                 }
@@ -42,13 +33,13 @@ impl LowerCtx {
         for (realm_name, opt_cid, role_name, child_expr) in pending_composites {
             if let Some(role_ref) = self.resolve_role_ref(&realm_name, &child_expr) {
                 self.register_builtin_if_needed(&role_ref);
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
                     let target_role = match opt_cid {
                         Some(cid) => r
                             .clients
-                            .get_mut(cid.as_str())
-                            .and_then(|c| c.roles.get_mut(role_name.as_str())),
-                        None => r.roles.get_mut(role_name.as_str()),
+                            .get_mut(&cid)
+                            .and_then(|c| c.roles.get_mut(&role_name)),
+                        None => r.roles.get_mut(&role_name),
                     };
                     if let Some(role) = target_role {
                         role.composite_roles.push(role_ref);
@@ -61,7 +52,7 @@ impl LowerCtx {
         for (realm_name, role_expr) in pending_def_roles {
             if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
                 self.register_builtin_if_needed(&role_ref);
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
                     r.default_roles.push(role_ref);
                 }
             }
@@ -74,7 +65,7 @@ impl LowerCtx {
                 let exists = self
                     .program
                     .realms
-                    .get(realm_name.as_str())
+                    .get(&realm_name)
                     .is_some_and(|r| r.groups.contains_key(gpath.as_str()));
                 if !exists {
                     self.diags.push(Diagnostic::error(
@@ -88,7 +79,7 @@ impl LowerCtx {
                     self.program
                         .symbols
                         .record_ref(&format!("realm.{realm_name}.group.{gpath}"), p.span);
-                    if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    if let Some(r) = self.program.realms.get_mut(&realm_name) {
                         r.default_groups.push(GroupPath::from(gpath));
                     }
                 }
@@ -105,8 +96,8 @@ impl LowerCtx {
         for (realm_name, client_id, role_expr) in pending_sa {
             if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
                 self.register_builtin_if_needed(&role_ref);
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
-                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
+                    if let Some(c) = r.clients.get_mut(&client_id) {
                         c.service_account_roles.push(role_ref);
                     }
                 }
@@ -117,8 +108,8 @@ impl LowerCtx {
         for (realm_name, client_id, role_expr) in pending_sm {
             if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
                 self.register_builtin_if_needed(&role_ref);
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
-                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
+                    if let Some(c) = r.clients.get_mut(&client_id) {
                         c.scope_mappings.push(role_ref);
                     }
                 }
@@ -135,7 +126,7 @@ impl LowerCtx {
             let exists = self
                 .program
                 .realms
-                .get(realm_name.as_str())
+                .get(&realm_name)
                 .is_some_and(|r| r.flows.contains_key(flow_alias.as_str()));
             if !exists {
                 self.diags.push(Diagnostic::error(
@@ -148,8 +139,8 @@ impl LowerCtx {
                     &format!("realm.{realm_name}.flow.{flow_alias}"),
                     flow_path.span,
                 );
-                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
-                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                if let Some(r) = self.program.realms.get_mut(&realm_name) {
+                    if let Some(c) = r.clients.get_mut(&client_id) {
                         c.browser_flow_override = Some(FlowOverride {
                             flow_alias: FlowAlias::from(flow_alias),
                             condition: None,
@@ -172,7 +163,7 @@ impl LowerCtx {
                     let exists = self
                         .program
                         .realms
-                        .get(realm_name.as_str())
+                        .get(&realm_name)
                         .is_some_and(|r| r.flows.contains_key(alias.as_str()));
                     if !exists {
                         self.diags.push(Diagnostic::error(
@@ -198,31 +189,16 @@ impl LowerCtx {
                     continue;
                 }
             };
-            if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+            if let Some(r) = self.program.realms.get_mut(&realm_name) {
                 let fb = r.flow_bindings.get_or_insert_with(FlowBindings::default);
-                match FlowBindingAttr::parse(&slot) {
-                    Some(FlowBindingAttr::Browser) => fb.browser_flow = Some(target),
-                    Some(FlowBindingAttr::Registration) => fb.registration_flow = Some(target),
-                    Some(FlowBindingAttr::DirectGrant) => fb.direct_grant_flow = Some(target),
-                    Some(FlowBindingAttr::ResetCredentials) => {
-                        fb.reset_credentials_flow = Some(target)
-                    }
-                    Some(FlowBindingAttr::ClientAuth) => {
-                        fb.client_authentication_flow = Some(target)
-                    }
-                    Some(FlowBindingAttr::DockerAuth) => {
-                        fb.docker_authentication_flow = Some(target)
-                    }
-                    Some(FlowBindingAttr::FirstBrokerLogin) => {
-                        fb.first_broker_login_flow = Some(target)
-                    }
-                    None => {
-                        self.diags.push(Diagnostic::warning(
-                            "W101",
-                            format!("unknown flow binding `{slot}`"),
-                            expr.span,
-                        ));
-                    }
+                match slot {
+                    FlowBindingAttr::Browser => fb.browser_flow = Some(target),
+                    FlowBindingAttr::Registration => fb.registration_flow = Some(target),
+                    FlowBindingAttr::DirectGrant => fb.direct_grant_flow = Some(target),
+                    FlowBindingAttr::ResetCredentials => fb.reset_credentials_flow = Some(target),
+                    FlowBindingAttr::ClientAuth => fb.client_authentication_flow = Some(target),
+                    FlowBindingAttr::DockerAuth => fb.docker_authentication_flow = Some(target),
+                    FlowBindingAttr::FirstBrokerLogin => fb.first_broker_login_flow = Some(target),
                 }
             }
         }
@@ -233,7 +209,7 @@ impl LowerCtx {
                 if let Some(u) = self
                     .program
                     .realms
-                    .get_mut(realm_name.as_str())
+                    .get_mut(&realm_name)
                     .and_then(|r| r.users.get_mut(&username))
                 {
                     u.roles.push(role_ref);
@@ -248,7 +224,7 @@ impl LowerCtx {
                 let exists = self
                     .program
                     .realms
-                    .get(realm_name.as_str())
+                    .get(&realm_name)
                     .is_some_and(|r| r.groups.contains_key(gpath.as_str()));
                 if !exists {
                     self.diags.push(Diagnostic::error(
@@ -265,12 +241,18 @@ impl LowerCtx {
                     if let Some(u) = self
                         .program
                         .realms
-                        .get_mut(realm_name.as_str())
+                        .get_mut(&realm_name)
                         .and_then(|r| r.users.get_mut(&username))
                     {
                         u.groups.push(GroupPath::from(gpath));
                     }
                 }
+            } else {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "user `groups` entries must be group references (e.g. `group.admins`)",
+                    grp_expr.span,
+                ));
             }
         }
 
@@ -281,8 +263,8 @@ impl LowerCtx {
                 if let Some(pol) = self
                     .program
                     .realms
-                    .get_mut(realm_name.as_str())
-                    .and_then(|r| r.clients.get_mut(client_id.as_str()))
+                    .get_mut(&realm_name)
+                    .and_then(|r| r.clients.get_mut(&client_id))
                     .and_then(|c| c.authorization.as_mut())
                     .and_then(|a| a.role_policies.get_mut(pol_idx))
                 {
@@ -396,9 +378,9 @@ impl LowerCtx {
                     }
                     for comp in &r.composite {
                         self.pending_composite_roles.push((
-                            realm_name.to_string(),
+                            RealmName::from(realm_name),
                             None,
-                            role_name.clone(),
+                            RoleName::from(role_name.clone()),
                             comp.clone(),
                         ));
                     }
@@ -410,11 +392,18 @@ impl LowerCtx {
             RealmItem::Flow(flow) => self.lower_flow(realm_name, flow),
             RealmItem::FlowBindings(block) => {
                 for attr in &block.attrs {
-                    self.pending_realm_flow_bindings.push((
-                        realm_name.to_string(),
-                        attr.path.as_dotted(),
-                        attr.value.clone(),
-                    ));
+                    match FlowBindingAttr::from_path(&attr.path) {
+                        Some(slot) => self.pending_realm_flow_bindings.push((
+                            RealmName::from(realm_name),
+                            slot,
+                            attr.value.clone(),
+                        )),
+                        None => self.warn_unknown_attr(
+                            &attr.path,
+                            "flow_bindings",
+                            FlowBindingAttr::SPECS,
+                        ),
+                    }
                 }
             }
             RealmItem::RequiredAction(ra) => self.lower_required_action(realm_name, ra),
@@ -568,7 +557,7 @@ impl LowerCtx {
                 if let Expr::List(items) = &attr.value.value {
                     for it in items {
                         self.pending_default_roles
-                            .push((realm_name.to_string(), it.clone()));
+                            .push((RealmName::from(realm_name), it.clone()));
                     }
                 } else {
                     self.diags.push(Diagnostic::error(
@@ -582,7 +571,7 @@ impl LowerCtx {
                 if let Expr::List(items) = &attr.value.value {
                     for it in items {
                         self.pending_default_groups
-                            .push((realm_name.to_string(), it.clone()));
+                            .push((RealmName::from(realm_name), it.clone()));
                     }
                 } else {
                     self.diags.push(Diagnostic::error(
@@ -600,10 +589,10 @@ impl LowerCtx {
         }
     }
 
-    fn lower_group(&mut self, realm_name: &str, parent_path: Option<&str>, decl: &GroupDecl) {
+    fn lower_group(&mut self, realm_name: &str, parent_path: Option<&GroupPath>, decl: &GroupDecl) {
         let path = match parent_path {
-            Some(p) => format!("{p}/{}", decl.name.value),
-            None => decl.name.value.clone(),
+            Some(p) => p.child(&decl.name.value),
+            None => GroupPath::from(decl.name.value.clone()),
         };
         self.program.symbols.define(
             SymbolKind::Group,
@@ -612,11 +601,11 @@ impl LowerCtx {
         );
         if let Some(realm) = self.program.realms.get_mut(realm_name) {
             realm.groups.insert(
-                GroupPath::from(path.clone()),
+                path.clone(),
                 Group {
-                    path: GroupPath::from(path.clone()),
+                    path: path.clone(),
                     name: decl.name.value.clone(),
-                    parent_path: parent_path.map(GroupPath::from),
+                    parent_path: parent_path.cloned(),
                     roles: Vec::new(),
                     hcl_blocks: decl.hcl_blocks.iter().map(|s| s.value.clone()).collect(),
                     span: decl.span,
@@ -625,7 +614,7 @@ impl LowerCtx {
         }
         for role_expr in &decl.roles {
             self.pending_group_roles.push((
-                realm_name.to_string(),
+                RealmName::from(realm_name),
                 path.clone(),
                 role_expr.clone(),
             ));

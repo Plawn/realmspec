@@ -381,3 +381,9 @@ define_attrs! {
         Grouped("grouped") => "Create `apps/<app>` group and include in `apps/all` (default `true`)",
     }
 }
+
+define_attrs! {
+    pub enum GroupAttr {
+        Roles("roles") => "Realm or client roles granted to members of this group (`[role.<name>, client.<id>.<role>, builtin.<client>.<role>]`)",
+    }
+}

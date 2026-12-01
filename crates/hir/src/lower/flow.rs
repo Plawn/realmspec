@@ -300,17 +300,19 @@ impl LowerCtx {
             }
 
             let flow_alias = format!("gated-{app_key}");
-            let required_role = format!("{client_id}.access");
+            let access_role = RoleName::from("access");
+            let client_id_nt = ClientId::from(client_id.clone());
+            let required_role = client_id_nt.role_expr(&access_role);
 
             // 1. Add client role `access`
             if let Some(realm) = self.program.realms.get_mut(realm_name) {
-                if let Some(client) = realm.clients.get_mut(client_id.as_str()) {
+                if let Some(client) = realm.clients.get_mut(&client_id_nt) {
                     client
                         .roles
-                        .entry(RoleName::from("access"))
+                        .entry(access_role.clone())
                         .or_insert_with(|| Role {
-                            name: RoleName::from("access"),
-                            description: Some(format!("Autorisé à se connecter à {label}")),
+                            name: access_role.clone(),
+                            description: Some(format!("Allowed to sign in to {label}")),
                             composite_roles: Vec::new(),
                             span: entry.span,
                         });
@@ -322,19 +324,20 @@ impl LowerCtx {
             }
 
             // 2. Add group `apps/<app>` if grouped
+            let prefix_group = GroupPath::from(group_prefix.clone());
             if grouped {
                 let role_ref = RoleRef::ClientRole {
                     realm: RealmName::from(realm_name),
-                    client_id: ClientId::from(client_id.clone()),
-                    name: RoleName::from("access"),
+                    client_id: client_id_nt.clone(),
+                    name: access_role.clone(),
                 };
                 all_grouped_roles.push(role_ref.clone());
-                let gpath = GroupPath::from(format!("{group_prefix}/{app_key}"));
+                let gpath = prefix_group.child(&app_key);
                 if let Some(realm) = self.program.realms.get_mut(realm_name) {
                     let grp = realm.groups.entry(gpath.clone()).or_insert_with(|| Group {
                         path: gpath,
                         name: app_key.clone(),
-                        parent_path: Some(GroupPath::from(group_prefix.clone())),
+                        parent_path: Some(prefix_group.clone()),
                         roles: Vec::new(),
                         hcl_blocks: Vec::new(),
                         span: entry.span,
@@ -365,7 +368,7 @@ impl LowerCtx {
                     Vec::new()
                 }
             } else {
-                default_gated_flow_steps(&flow_alias, &client_id, &label)
+                default_gated_flow_steps(&flow_alias, &client_id_nt, &label)
             };
 
             if let Some(realm) = self.program.realms.get_mut(realm_name) {
@@ -374,7 +377,7 @@ impl LowerCtx {
                     Flow {
                         alias: FlowAlias::from(flow_alias),
                         description: Some(format!(
-                            "Login navigateur réservé au rôle {client_id}.access (géré par realmspec)"
+                            "Browser login restricted to role {required_role} (managed by realmspec)"
                         )),
                         steps,
                         span: entry.span,
@@ -386,14 +389,15 @@ impl LowerCtx {
         // 4. Add `apps/all` group holding all grouped access roles
         if let Some(all_name) = all_group {
             if !all_grouped_roles.is_empty() {
-                let gpath = GroupPath::from(format!("{group_prefix}/{all_name}"));
+                let parent_group = GroupPath::from(group_prefix);
+                let gpath = parent_group.child(&all_name);
                 if let Some(realm) = self.program.realms.get_mut(realm_name) {
                     realm.groups.insert(
                         gpath.clone(),
                         Group {
                             path: gpath,
                             name: all_name,
-                            parent_path: Some(GroupPath::from(group_prefix)),
+                            parent_path: Some(parent_group),
                             roles: all_grouped_roles,
                             hcl_blocks: Vec::new(),
                             span: decl.span,
@@ -405,15 +409,25 @@ impl LowerCtx {
     }
 }
 
-fn default_gated_flow_steps(flow_alias: &str, client_id: &str, label: &str) -> Vec<HirFlowStep> {
+fn default_gated_flow_steps(
+    flow_alias: &str,
+    client_id: &ClientId,
+    label: &str,
+) -> Vec<HirFlowStep> {
+    let access_role = RoleName::from("access");
     let mut role_cfg = BTreeMap::new();
-    role_cfg.insert("condUserRole".to_string(), format!("{client_id}.access"));
+    role_cfg.insert(
+        "condUserRole".to_string(),
+        client_id.role_expr(&access_role),
+    );
     role_cfg.insert("negate".to_string(), "true".to_string());
 
     let mut deny_cfg = BTreeMap::new();
     deny_cfg.insert(
         "denyErrorMessage".to_string(),
-        format!("Ton compte n'a pas accès à {label}. Demande l'accès à l'administrateur."),
+        format!(
+            "Your account does not have access to {label}. Please request access from your administrator."
+        ),
     );
 
     vec![
@@ -479,10 +493,7 @@ fn default_gated_flow_steps(flow_alias: &str, client_id: &str, label: &str) -> V
                     authenticator_id: "conditional-user-role".to_string(),
                     config_alias: Some(format!("{flow_alias}-lacks-access")),
                     config: role_cfg,
-                    depends_on_client_roles: vec![(
-                        ClientId::from(client_id),
-                        RoleName::from("access"),
-                    )],
+                    depends_on_client_roles: vec![(client_id.clone(), access_role)],
                 },
                 HirFlowStep::Execution {
                     requirement: Requirement::Required,

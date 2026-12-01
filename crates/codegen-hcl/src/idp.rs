@@ -37,8 +37,9 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
         HirIdpOrigin::SameInstanceRealm {
             source_realm,
             broker_client_id,
+            base_url,
         } => {
-            let issuer = format!("${{var.keycloak_url}}/realms/{source_realm}");
+            let issuer = format!("{base_url}/realms/{source_realm}");
             let broker_addr = client_addr(source_realm, broker_client_id);
             w.attr_str("issuer", &issuer);
             w.attr_str(
@@ -155,7 +156,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
         w.line("extra_config = {");
         w.indent();
         for (k, v) in &extra {
-            w.attr_key_str(k, v);
+            w.attr_str(k, v);
         }
         w.dedent();
         w.line("}");
@@ -202,11 +203,11 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
                 escape_hcl(&m.expected_value)
             ),
         );
-        w.attr_key_str(
+        w.attr_str(
             "are.claim.values.regex",
             if m.regex { "true" } else { "false" },
         );
-        w.attr_str("group", &m.target_group_path);
+        w.attr_str("group", &m.target_group_path.with_leading_slash());
         w.dedent();
         w.line("}");
         w.dedent();
@@ -233,7 +234,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
         w.indent();
         w.attr_str("syncMode", &rm.sync_mode);
         w.attr_str("claim", &rm.claim);
-        w.attr_key_str("claim.value", &rm.expected_value);
+        w.attr_str("claim.value", &rm.expected_value);
         w.attr_str("role", &rm.target_role);
         w.dedent();
         w.line("}");

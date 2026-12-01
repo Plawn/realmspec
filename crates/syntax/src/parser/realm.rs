@@ -383,13 +383,12 @@ impl Parser {
                 if let Some(attr) = self.parse_attr() {
                     match attr.value.value {
                         Expr::List(items) => roles.extend(items),
-                        other => {
+                        _ => {
                             self.diags.push(Diagnostic::error(
                                 "E015",
                                 "`roles` in a group must be a list",
                                 attr.value.span,
                             ));
-                            let _ = other;
                         }
                     }
                 } else {

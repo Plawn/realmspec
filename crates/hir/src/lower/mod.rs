@@ -9,11 +9,12 @@ mod realm;
 
 use std::collections::{BTreeMap, HashMap};
 
-use realmspec_source::{Diagnostic, DiagnosticBag, Spanned};
+use realmspec_source::{Diagnostic, DiagnosticBag, DiagnosticFix, Spanned};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{
-    AttrSpec, ImportAttr, MovedAttr, ProviderAttr, VarAttr, path_display, suggest_closest,
+    AttrSpec, FlowBindingAttr, ImportAttr, MovedAttr, ProviderAttr, VarAttr, path_display,
+    suggest_closest,
 };
 use crate::catalogue::format_keycloak_duration;
 use crate::ids::*;
@@ -45,26 +46,26 @@ pub(super) struct LowerCtx {
     pub(super) client_mixins: HashMap<String, ClientMixinDecl>,
     pub(super) flow_templates: HashMap<String, FlowTemplateDecl>,
     /// Deferred group role assignments resolved after all roles/clients/groups exist.
-    pub(super) pending_group_roles: Vec<(String, String, Spanned<Expr>)>,
+    pub(super) pending_group_roles: Vec<(RealmName, GroupPath, Spanned<Expr>)>,
     /// Deferred composite role children: `(realm, Option<client_id>, role_name, child_expr)`.
-    pub(super) pending_composite_roles: Vec<(String, Option<String>, String, Spanned<Expr>)>,
+    pub(super) pending_composite_roles: Vec<(RealmName, Option<ClientId>, RoleName, Spanned<Expr>)>,
     /// Deferred realm `default_roles`.
-    pub(super) pending_default_roles: Vec<(String, Spanned<Expr>)>,
+    pub(super) pending_default_roles: Vec<(RealmName, Spanned<Expr>)>,
     /// Deferred realm `default_groups`.
-    pub(super) pending_default_groups: Vec<(String, Spanned<Expr>)>,
+    pub(super) pending_default_groups: Vec<(RealmName, Spanned<Expr>)>,
     /// Deferred client `service_account_roles`.
-    pub(super) pending_sa_roles: Vec<(String, String, Spanned<Expr>)>,
+    pub(super) pending_sa_roles: Vec<(RealmName, ClientId, Spanned<Expr>)>,
     /// Deferred client `scope_mappings`.
-    pub(super) pending_scope_mappings: Vec<(String, String, Spanned<Expr>)>,
+    pub(super) pending_scope_mappings: Vec<(RealmName, ClientId, Spanned<Expr>)>,
     /// Deferred browser_flow assignments resolved after flows exist.
-    pub(super) pending_client_flows: Vec<(String, String, Path)>,
-    /// Deferred realm `flow_bindings` resolved after flows exist: `(realm, slot, expr)`.
-    pub(super) pending_realm_flow_bindings: Vec<(String, String, Spanned<Expr>)>,
-    /// Deferred user roles & groups: `(realm, username, role_expr)`.
-    pub(super) pending_user_roles: Vec<(String, String, Spanned<Expr>)>,
-    pub(super) pending_user_groups: Vec<(String, String, Spanned<Expr>)>,
+    pub(super) pending_client_flows: Vec<(RealmName, ClientId, Path)>,
+    /// Deferred realm `flow_bindings` resolved after flows exist.
+    pub(super) pending_realm_flow_bindings: Vec<(RealmName, FlowBindingAttr, Spanned<Expr>)>,
+    /// Deferred user roles & groups: `(realm, username, expr)`.
+    pub(super) pending_user_roles: Vec<(RealmName, String, Spanned<Expr>)>,
+    pub(super) pending_user_groups: Vec<(RealmName, String, Spanned<Expr>)>,
     /// Deferred authz role policy roles: `(realm, client_id, policy_idx, role_expr)`.
-    pub(super) pending_authz_policy_roles: Vec<(String, String, usize, Spanned<Expr>)>,
+    pub(super) pending_authz_policy_roles: Vec<(RealmName, ClientId, usize, Spanned<Expr>)>,
 }
 
 impl LowerCtx {
@@ -231,6 +232,7 @@ impl LowerCtx {
             client_id: ClientId::from("admin-cli"),
             username: HclExpr::VarRef(VarName::from("admin_username")),
             password: HclExpr::VarRef(VarName::from("admin_password")),
+            password_span: decl.span,
         };
 
         for attr in &decl.attrs {
@@ -261,7 +263,8 @@ impl LowerCtx {
                     cfg.username = self.lower_hcl_expr(&attr.value, &HashMap::new())
                 }
                 Some(ProviderAttr::Password) => {
-                    cfg.password = self.lower_hcl_expr(&attr.value, &HashMap::new())
+                    cfg.password = self.lower_hcl_expr(&attr.value, &HashMap::new());
+                    cfg.password_span = attr.value.span;
                 }
                 None => {
                     self.warn_unknown_attr(&attr.path, "provider keycloak", ProviderAttr::SPECS)
@@ -372,9 +375,32 @@ impl LowerCtx {
             path.span,
         );
         if let Some(suggestion) = suggest_closest(&name, specs) {
-            diag = diag.with_help(format!("did you mean `{suggestion}`?"));
+            diag = diag
+                .with_help(format!("did you mean `{suggestion}`?"))
+                .with_fix(DiagnosticFix::ReplacePrimary {
+                    title: format!("Replace with `{suggestion}`"),
+                    replacement: suggestion.to_string(),
+                });
         }
         self.diags.push(diag);
+    }
+
+    /// Derive the base Keycloak URL template for intra-instance cross-realm brokers
+    /// from `provider keycloak { url = ... }` (falling back to `${var.keycloak_url}`
+    /// when no provider block is present).
+    pub(super) fn provider_base_url_template(&self) -> String {
+        let Some(provider) = &self.program.provider else {
+            return "${var.keycloak_url}".to_string();
+        };
+        match &provider.url {
+            HclExpr::String(s) => s.trim_end_matches('/').to_string(),
+            HclExpr::VarRef(v) => format!("${{var.{v}}}"),
+            HclExpr::VarIndex { var, index } => match index.as_ref() {
+                HclExpr::String(k) => format!("${{var.{var}[\"{k}\"]}}"),
+                _ => "${var.keycloak_url}".to_string(),
+            },
+            _ => "${var.keycloak_url}".to_string(),
+        }
     }
 
     pub(super) fn register_builtin_if_needed(&mut self, role_ref: &RoleRef) {
@@ -645,6 +671,67 @@ impl LowerCtx {
                 self.diags.push(Diagnostic::error(
                     "E105",
                     "expected duration (e.g. `5m`, `14d`, `60d`) or duration string",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    pub(super) fn expect_int_val(&mut self, expr: &Spanned<Expr>) -> Option<i64> {
+        match expr.value {
+            Expr::Int(i) => Some(i),
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected integer literal",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    pub(super) fn expect_duration_secs(&mut self, expr: &Spanned<Expr>) -> Option<i64> {
+        match expr.value {
+            Expr::Duration { seconds, .. } => i64::try_from(seconds).ok().or_else(|| {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "duration exceeds signed 64-bit seconds",
+                    expr.span,
+                ));
+                None
+            }),
+            Expr::Int(n) => Some(n),
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected duration (e.g. `30s`, `15m`) or integer seconds",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    pub(super) fn expect_string_map(
+        &mut self,
+        expr: &Spanned<Expr>,
+    ) -> Option<BTreeMap<String, String>> {
+        match &expr.value {
+            Expr::Map(entries) => {
+                let mut map = BTreeMap::new();
+                for (k, v) in entries {
+                    if let Some(vs) = self.expect_string_val(v) {
+                        map.insert(k.value.clone(), vs);
+                    }
+                }
+                Some(map)
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected map of string values (`{ key = \"value\" }`)",
                     expr.span,
                 ));
                 None

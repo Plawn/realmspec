@@ -290,9 +290,9 @@ impl LowerCtx {
                     );
                     for comp in &r.composite {
                         self.pending_composite_roles.push((
-                            realm_name.to_string(),
-                            Some(client.id.as_str().to_string()),
-                            r.name.value.clone(),
+                            RealmName::from(realm_name),
+                            Some(client.id.clone()),
+                            RoleName::from(r.name.value.clone()),
                             comp.clone(),
                         ));
                     }
@@ -526,8 +526,8 @@ impl LowerCtx {
                 if let Expr::List(items) = &attr.value.value {
                     for it in items {
                         self.pending_sa_roles.push((
-                            realm_name.to_string(),
-                            client.id.as_str().to_string(),
+                            RealmName::from(realm_name),
+                            client.id.clone(),
                             it.clone(),
                         ));
                     }
@@ -543,8 +543,8 @@ impl LowerCtx {
                 if let Expr::List(items) = &attr.value.value {
                     for it in items {
                         self.pending_scope_mappings.push((
-                            realm_name.to_string(),
-                            client.id.as_str().to_string(),
+                            RealmName::from(realm_name),
+                            client.id.clone(),
                             it.clone(),
                         ));
                     }
@@ -559,8 +559,8 @@ impl LowerCtx {
             Some(ClientAttr::BrowserFlow) => match &attr.value.value {
                 Expr::Path(p) => {
                     self.pending_client_flows.push((
-                        realm_name.to_string(),
-                        client.id.as_str().to_string(),
+                        RealmName::from(realm_name),
+                        client.id.clone(),
                         p.clone(),
                     ));
                 }

@@ -4,43 +4,44 @@ use realmspec_hir::catalogue::{
 };
 use realmspec_hir::{Symbol, SymbolKind, lookup_attr_doc};
 use realmspec_source::SourceDb;
-use serde_json::{Value, json};
+use realmspec_syntax::token::parse_duration_str;
 
+use crate::context::{
+    enclosing_block_kind, extract_dotted_word, extract_prefix_before_cursor, is_attr_key_at,
+    is_inside_string,
+};
+use crate::protocol::{
+    DocumentSymbol, DocumentSymbolParams, Hover, Location, LspSymbolKind, ReferenceParams,
+    TextDocumentPositionParams,
+};
 use crate::server::LspServer;
-use crate::util::*;
+use crate::util::{span_to_location, span_to_lsp_range, uri_to_path};
 
 impl LspServer {
-    pub(crate) fn handle_definition(&self, params: &Value) -> Value {
-        let Some((fid, offset)) = self.resolve_position(params) else {
-            return Value::Null;
-        };
-        let Some(snap) = self.snapshot.as_ref() else {
-            return Value::Null;
-        };
-        let Some(sym) = snap.program.symbols.symbol_at(fid, offset) else {
-            return Value::Null;
-        };
-        span_to_location(&snap.db, sym.def_span).unwrap_or(Value::Null)
+    pub(crate) fn handle_definition(
+        &self,
+        params: &TextDocumentPositionParams,
+    ) -> Option<Location> {
+        let (fid, offset) = self.resolve_position(&params.text_document.uri, params.position)?;
+        let snap = self.snapshot.as_ref()?;
+        let sym = snap.program.symbols.symbol_at(fid, offset)?;
+        span_to_location(&snap.db, sym.def_span)
     }
 
-    pub(crate) fn handle_references(&self, params: &Value) -> Value {
-        let Some((fid, offset)) = self.resolve_position(params) else {
-            return json!([]);
+    pub(crate) fn handle_references(&self, params: &ReferenceParams) -> Vec<Location> {
+        let Some((fid, offset)) = self.resolve_position(&params.text_document.uri, params.position)
+        else {
+            return Vec::new();
         };
         let Some(snap) = self.snapshot.as_ref() else {
-            return json!([]);
+            return Vec::new();
         };
         let Some(sym) = snap.program.symbols.symbol_at(fid, offset) else {
-            return json!([]);
+            return Vec::new();
         };
-        let include_decl = params
-            .get("context")
-            .and_then(|c| c.get("includeDeclaration"))
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
 
         let mut locs = Vec::new();
-        if include_decl {
+        if params.context.include_declaration {
             if let Some(loc) = span_to_location(&snap.db, sym.def_span) {
                 locs.push(loc);
             }
@@ -50,19 +51,13 @@ impl LspServer {
                 locs.push(loc);
             }
         }
-        Value::Array(locs)
+        locs
     }
 
-    pub(crate) fn handle_hover(&self, params: &Value) -> Value {
-        let Some((fid, offset)) = self.resolve_position(params) else {
-            return Value::Null;
-        };
-        let Some(snap) = self.snapshot.as_ref() else {
-            return Value::Null;
-        };
-        let Some(file) = snap.db.get(fid) else {
-            return Value::Null;
-        };
+    pub(crate) fn handle_hover(&self, params: &TextDocumentPositionParams) -> Option<Hover> {
+        let (fid, offset) = self.resolve_position(&params.text_document.uri, params.position)?;
+        let snap = self.snapshot.as_ref()?;
+        let file = snap.db.get(fid)?;
 
         // 1. Symbol hover (definitions & references)
         if let Some(sym) = snap.program.symbols.symbol_at(fid, offset) {
@@ -70,32 +65,42 @@ impl LspServer {
             if let Some(doc) = &sym.doc {
                 md.push_str(&format!("\n\n{doc}"));
             }
-            // Extra richness for clients: show derived web_origins & scopes
-            if sym.kind == SymbolKind::Client {
-                if let Some((rname, cid)) = parse_client_qn(&sym.qualified_name) {
-                    if let Some(client) = snap
-                        .program
-                        .realms
-                        .get(rname)
-                        .and_then(|r| r.clients.get(cid))
-                    {
-                        if !client.web_origins.is_empty() {
-                            md.push_str(&format!(
-                                "\n\n**web_origins**: `{}`",
-                                client.web_origins.join("`, `")
-                            ));
-                        }
+            if let Some((rname, cid)) = sym.client_key() {
+                if let Some(client) = snap
+                    .program
+                    .realms
+                    .get(rname)
+                    .and_then(|r| r.clients.get(cid))
+                {
+                    if !client.web_origins.is_empty() {
+                        md.push_str(&format!(
+                            "\n\n**web_origins**: `{}`",
+                            client.web_origins.join("`, `")
+                        ));
                     }
                 }
             }
             md.push_str(&format!("\n\n*{} reference(s)*", sym.references.len()));
-            return json!({
-                "contents": { "kind": "markdown", "value": md }
-            });
+            return Some(Hover::markdown(md));
         }
 
-        // 2. Token-based hover (authenticators, durations, archetypes, built-in scopes)
         let word = extract_dotted_word(&file.text, offset);
+        if word.is_empty() {
+            return None;
+        }
+
+        // 2. Attribute key hover FIRST when cursor is on the LHS of `key = ...` / `key += ...`
+        //    so attributes named `email`, `roles`, `profile`, etc. don't collide with OIDC scope docs.
+        let block = enclosing_block_kind(&file.text, offset);
+        if is_attr_key_at(&file.text, offset) {
+            if let Some(block_name) = &block {
+                if let Some(spec) = lookup_attr_doc(block_name, &word) {
+                    return Some(format_attr_hover(block_name, spec));
+                }
+            }
+        }
+
+        // 3. Token-based hover (authenticators, durations, archetypes, IdP kinds, types, OIDC scopes)
         if let Some(spec) = lookup_authenticator(&word) {
             let mut md = format!(
                 "**Authenticator** `{}` → Keycloak `{}`\n\n{}",
@@ -110,134 +115,116 @@ impl LspServer {
                     ));
                 }
             }
-            return json!({ "contents": { "kind": "markdown", "value": md } });
+            return Some(Hover::markdown(md));
         }
 
-        if let Some(dur_secs) = parse_duration_word(&word) {
+        if let Some(dur_secs) = parse_duration_str(&word) {
             let formatted = format_keycloak_duration(dur_secs);
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("Duration `{word}` → Keycloak `\"{formatted}\"` ({dur_secs}s)")
-                }
-            });
+            return Some(Hover::markdown(format!(
+                "Duration `{word}` → Keycloak `\"{formatted}\"` ({dur_secs}s)"
+            )));
         }
 
         let line_prefix = extract_prefix_before_cursor(&file.text, offset);
-        let is_idp_line = line_prefix.trim_start().starts_with("idp ");
-
-        if is_idp_line {
+        if line_prefix.trim_start().starts_with("idp ") {
             if let Some(doc) = lookup_idp_kind(&word) {
-                return json!({
-                    "contents": {
-                        "kind": "markdown",
-                        "value": format!("**Identity Provider kind** `{word}`\n\n{doc}")
-                    }
-                });
+                return Some(Hover::markdown(format!(
+                    "**Identity Provider kind** `{word}`\n\n{doc}"
+                )));
             }
         }
 
         if let Some((_, doc)) = CLIENT_ARCHETYPES.iter().find(|(a, _)| *a == word) {
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("**Client archetype** `{word}`\n\n{doc}")
-                }
-            });
+            return Some(Hover::markdown(format!(
+                "**Client archetype** `{word}`\n\n{doc}"
+            )));
         }
 
         if let Some(doc) = lookup_idp_kind(&word) {
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("**Identity Provider kind** `{word}`\n\n{doc}")
-                }
-            });
+            return Some(Hover::markdown(format!(
+                "**Identity Provider kind** `{word}`\n\n{doc}"
+            )));
         }
 
         if let Some(doc) = lookup_var_type(&word) {
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("**Type** `{word}`\n\n{doc}")
-                }
-            });
+            return Some(Hover::markdown(format!("**Type** `{word}`\n\n{doc}")));
         }
 
         if let Some(doc) = lookup_claim_value_type(&word) {
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("**Claim value type** `{word}`\n\n{doc}")
-                }
-            });
+            return Some(Hover::markdown(format!(
+                "**Claim value type** `{word}`\n\n{doc}"
+            )));
         }
 
-        if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {
-            return json!({
-                "contents": {
-                    "kind": "markdown",
-                    "value": format!("**Built-in OIDC scope** `\"{word}\"`\n\n{doc}")
-                }
-            });
-        }
-
-        // 3. Attribute hover powered by `realmspec_hir::attrs`
-        if let Some(block) = enclosing_block_kind(&file.text, offset) {
-            if let Some(spec) = lookup_attr_doc(&block, &word) {
-                let mut md = format!("**`{block}.{}`**\n\n{}", spec.canonical, spec.doc);
-                if !spec.aliases.is_empty() {
-                    md.push_str(&format!("\n\n*Aliases:* `{}`", spec.aliases.join("`, `")));
-                }
-                return json!({
-                    "contents": { "kind": "markdown", "value": md }
-                });
+        if is_inside_string(&file.text, offset) {
+            if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {
+                return Some(Hover::markdown(format!(
+                    "**Built-in OIDC scope** `\"{word}\"`\n\n{doc}"
+                )));
             }
         }
 
-        Value::Null
+        // 4. Fallback attribute hover (e.g. cursor on attr name before `=` is typed)
+        if let Some(block_name) = &block {
+            if let Some(spec) = lookup_attr_doc(block_name, &word) {
+                return Some(format_attr_hover(block_name, spec));
+            }
+        }
+
+        None
     }
 
-    pub(crate) fn handle_document_symbols(&self, params: &Value) -> Value {
+    pub(crate) fn handle_document_symbols(
+        &self,
+        params: &DocumentSymbolParams,
+    ) -> Vec<DocumentSymbol> {
         let Some(snap) = self.snapshot.as_ref() else {
-            return json!([]);
+            return Vec::new();
         };
-        let Some(path) = extract_doc_path(params) else {
-            return json!([]);
+        let Some(path) = uri_to_path(&params.text_document.uri) else {
+            return Vec::new();
         };
         let Some(&fid) = snap.path_to_file.get(&path) else {
-            return json!([]);
+            return Vec::new();
         };
 
-        let syms: Vec<Value> = snap
-            .program
+        snap.program
             .symbols
             .symbols_in_file(fid)
             .into_iter()
             .map(|s| symbol_to_document_symbol(&snap.db, s))
-            .collect();
-        Value::Array(syms)
+            .collect()
     }
 }
 
-fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> Value {
+fn format_attr_hover(block: &str, spec: &realmspec_hir::AttrSpec) -> Hover {
+    let mut md = format!("**`{block}.{}`**\n\n{}", spec.canonical, spec.doc);
+    if !spec.aliases.is_empty() {
+        md.push_str(&format!("\n\n*Aliases:* `{}`", spec.aliases.join("`, `")));
+    }
+    Hover::markdown(md)
+}
+
+fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
     let kind = match sym.kind {
-        SymbolKind::Realm => 2, // Module
-        SymbolKind::Var => 13,  // Variable
-        SymbolKind::RealmTemplate | SymbolKind::ClientMixin | SymbolKind::FlowTemplate => 11, // Interface
-        SymbolKind::Client => 5,                              // Class
-        SymbolKind::ClientScope => 23,                        // Struct
-        SymbolKind::Group => 3,                               // Namespace
-        SymbolKind::RealmRole | SymbolKind::ClientRole => 22, // EnumMember
-        SymbolKind::Flow => 12,                               // Function
-        SymbolKind::Idp => 8,                                 // Field
+        SymbolKind::Realm => LspSymbolKind::Module,
+        SymbolKind::Var => LspSymbolKind::Variable,
+        SymbolKind::RealmTemplate | SymbolKind::ClientMixin | SymbolKind::FlowTemplate => {
+            LspSymbolKind::Interface
+        }
+        SymbolKind::Client => LspSymbolKind::Class,
+        SymbolKind::ClientScope => LspSymbolKind::Struct,
+        SymbolKind::Group => LspSymbolKind::Namespace,
+        SymbolKind::RealmRole | SymbolKind::ClientRole => LspSymbolKind::EnumMember,
+        SymbolKind::Flow => LspSymbolKind::Function,
+        SymbolKind::Idp => LspSymbolKind::Field,
     };
     let range = span_to_lsp_range(db, sym.def_span);
-    json!({
-        "name": sym.qualified_name,
-        "detail": sym.doc.clone().unwrap_or_default(),
-        "kind": kind,
-        "range": range,
-        "selectionRange": range
-    })
+    DocumentSymbol {
+        name: sym.qualified_name.clone(),
+        detail: sym.doc.clone().unwrap_or_default(),
+        kind,
+        range,
+        selection_range: range,
+    }
 }

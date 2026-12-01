@@ -9,13 +9,48 @@ pub enum DurationUnit {
 }
 
 impl DurationUnit {
-    pub fn to_seconds(self, value: u64) -> u64 {
-        match self {
-            DurationUnit::Seconds => value,
-            DurationUnit::Minutes => value * 60,
-            DurationUnit::Hours => value * 3600,
-            DurationUnit::Days => value * 86_400,
+    pub fn checked_to_seconds(self, value: u64) -> Option<u64> {
+        let mult = match self {
+            DurationUnit::Seconds => 1,
+            DurationUnit::Minutes => 60,
+            DurationUnit::Hours => 3600,
+            DurationUnit::Days => 86_400,
+        };
+        value.checked_mul(mult)
+    }
+}
+
+/// Parse a DSL duration (`5m`, `14d`) or Go/Keycloak compound duration (`336h0m0s`, `5m0s`)
+/// into total seconds, returning `None` on invalid syntax or overflow.
+pub fn parse_duration_str(s: &str) -> Option<u64> {
+    let mut total = 0u64;
+    let mut num_start: Option<usize> = None;
+    let mut any = false;
+
+    for (idx, ch) in s.char_indices() {
+        if ch.is_ascii_digit() {
+            if num_start.is_none() {
+                num_start = Some(idx);
+            }
+        } else {
+            let start = num_start.take()?;
+            let n: u64 = s[start..idx].parse().ok()?;
+            let unit = match ch {
+                'd' => DurationUnit::Days,
+                'h' => DurationUnit::Hours,
+                'm' => DurationUnit::Minutes,
+                's' => DurationUnit::Seconds,
+                _ => return None,
+            };
+            let secs = unit.checked_to_seconds(n)?;
+            total = total.checked_add(secs)?;
+            any = true;
         }
+    }
+    if any && num_start.is_none() {
+        Some(total)
+    } else {
+        None
     }
 }
 
@@ -451,7 +486,9 @@ impl<'a> Lexer<'a> {
                     return TokenKind::String(out);
                 }
                 _ => {
-                    let ch = self.src[self.pos..].chars().next().unwrap();
+                    let Some(ch) = self.src[self.pos..].chars().next() else {
+                        break;
+                    };
                     self.pos += ch.len_utf8();
                     out.push(ch);
                 }
@@ -470,7 +507,6 @@ impl<'a> Lexer<'a> {
             self.pos += 1;
         }
         let num_str = &self.src[start..self.pos];
-        let val: u64 = num_str.parse().unwrap_or(0);
 
         let unit = match self.peek() {
             Some(b's') => Some(DurationUnit::Seconds),
@@ -488,14 +524,36 @@ impl<'a> Lexer<'a> {
             if !next_is_ident {
                 self.pos += 1;
                 let raw = self.src[start..self.pos].to_string();
-                return TokenKind::Duration {
-                    raw,
-                    seconds: u.to_seconds(val),
+                let seconds = match num_str
+                    .parse::<u64>()
+                    .ok()
+                    .and_then(|v| u.checked_to_seconds(v))
+                {
+                    Some(secs) => secs,
+                    None => {
+                        self.diags.push(Diagnostic::error(
+                            "E003",
+                            format!("duration literal `{raw}` overflows 64-bit seconds"),
+                            Span::new(self.file, start, self.pos),
+                        ));
+                        0
+                    }
                 };
+                return TokenKind::Duration { raw, seconds };
             }
         }
 
-        TokenKind::Int(val as i64)
+        match num_str.parse::<i64>() {
+            Ok(val) => TokenKind::Int(val),
+            Err(_) => {
+                self.diags.push(Diagnostic::error(
+                    "E003",
+                    format!("integer literal `{num_str}` overflows signed 64-bit integer"),
+                    Span::new(self.file, start, self.pos),
+                ));
+                TokenKind::Int(0)
+            }
+        }
     }
 
     fn lex_ident(&mut self, start: usize) -> TokenKind {

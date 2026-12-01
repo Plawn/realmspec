@@ -1,168 +1,108 @@
-use realmspec_hir::catalogue::{AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES};
+use realmspec_hir::catalogue::{
+    AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLAIM_VALUE_TYPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS,
+    VAR_TYPES,
+};
 use realmspec_hir::{DOCUMENTED_BLOCKS, specs_for_block};
-use serde_json::{Value, json};
+use realmspec_source::DIAGNOSTIC_CODES;
+use serde::Serialize;
+use serde_json::Value;
 
-pub const LINTS: &[(&str, &str, &str)] = &[
-    (
-        "E101",
-        "error",
-        "Unknown template, mixin, flow template, or client archetype",
-    ),
-    ("E102", "error", "Duplicate top-level definition"),
-    (
-        "E103",
-        "error",
-        "Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`)",
-    ),
-    (
-        "E104",
-        "error",
-        "Unknown flow authenticator or unknown parameter",
-    ),
-    (
-        "E201",
-        "error",
-        "Scope declared in both `default_scopes` and `optional_scopes`",
-    ),
-    (
-        "E203",
-        "error",
-        "Cross-realm IdP references unknown source realm",
-    ),
-    ("E205", "error", "Audience mapper references unknown client"),
-    (
-        "E206",
-        "error",
-        "Unknown OIDC client scope (not built-in and not declared via `client_scope`)",
-    ),
-    ("E207", "error", "Cyclic composite role inheritance"),
-    (
-        "W101",
-        "warning",
-        "Unknown attribute in block (includes Levenshtein typo suggestion)",
-    ),
-    ("W102", "warning", "Unknown protocol mapper flag or option"),
-    ("W202", "warning", "Public client defines a `secret`"),
-    (
-        "W203",
-        "warning",
-        "`service_account_roles` set while `service_accounts` is false",
-    ),
-    (
-        "W204",
-        "warning",
-        "IdP maps users into `realm-management.*` group with `allow_admin_role_mapping = false`",
-    ),
-    (
-        "W205",
-        "warning",
-        "Realm sets `verify_email = true` without an `smtp` block",
-    ),
-    (
-        "W301",
-        "warning",
-        "Hardcoded secret/password literal instead of a sensitive `var.*`",
-    ),
-    (
-        "W302",
-        "warning",
-        "Dangerous global wildcard (`*`, `http://*`, `https://*`) in `redirect` or `origins`",
-    ),
-    ("W303", "warning", "Realm disables TLS (`ssl = none`)"),
-    (
-        "W304",
-        "warning",
-        "Public OIDC client disables PKCE (`pkce = none`)",
-    ),
-    (
-        "W305",
-        "warning",
-        "Legacy OAuth2 grant enabled (`implicit_flow` or `direct_access_grants`)",
-    ),
-    (
-        "W306",
-        "warning",
-        "OIDC client enables `standard_flow = true` with an empty `redirect` list",
-    ),
-    (
-        "W307",
-        "warning",
-        "`smtp` configured without TLS (`ssl = false` and `starttls = false`)",
-    ),
-    (
-        "W308",
-        "warning",
-        "Inconsistent `tokens` durations (`access > session_idle` or `session_idle > session_max`)",
-    ),
-    (
-        "W309",
-        "warning",
-        "Self-registration enabled (`registration = true`) without `verify_email = true`",
-    ),
-    (
-        "W310",
-        "warning",
-        "Confidential client omits `secret` (Keycloak will auto-generate a state-only secret)",
-    ),
-    (
-        "W401",
-        "warning",
-        "Variable `var` declared but never referenced",
-    ),
-    (
-        "W402",
-        "warning",
-        "`client_scope` or `flow` declared but never referenced",
-    ),
-    (
-        "I204",
-        "info",
-        "Auto-enabled `allowAdminRoleMapping = \"true\"` on IdP granting `realm-management.*`",
-    ),
-];
+#[derive(Serialize)]
+struct AttrEntry {
+    name: &'static str,
+    aliases: &'static [&'static str],
+    doc: &'static str,
+}
+
+#[derive(Serialize)]
+struct NameDoc {
+    name: &'static str,
+    doc: &'static str,
+}
+
+#[derive(Serialize)]
+struct AuthParamEntry {
+    name: &'static str,
+    keycloak_key: &'static str,
+    doc: &'static str,
+}
+
+#[derive(Serialize)]
+struct AuthEntry {
+    dsl: &'static str,
+    keycloak_id: &'static str,
+    doc: &'static str,
+    params: Vec<AuthParamEntry>,
+}
+
+#[derive(Serialize)]
+struct DiagnosticEntry {
+    code: &'static str,
+    severity: String,
+    description: &'static str,
+}
+
+#[derive(Serialize)]
+struct SingleBlockSchema<'a> {
+    version: &'static str,
+    block: &'a str,
+    found: bool,
+    attributes: Vec<AttrEntry>,
+}
+
+#[derive(Serialize)]
+struct FullSchema {
+    version: &'static str,
+    top_level_blocks: &'static [&'static str],
+    blocks: std::collections::BTreeMap<&'static str, Vec<AttrEntry>>,
+    client_archetypes: Vec<NameDoc>,
+    idp_kinds: Vec<NameDoc>,
+    var_types: Vec<NameDoc>,
+    claim_value_types: Vec<NameDoc>,
+    builtin_scopes: Vec<NameDoc>,
+    authenticators: Vec<AuthEntry>,
+    diagnostics: Vec<DiagnosticEntry>,
+}
 
 pub fn build_schema_json(block_filter: Option<&str>) -> Value {
     if let Some(block) = block_filter {
         let attrs = specs_for_block(block).map(|specs| {
             specs
                 .iter()
-                .map(|s| {
-                    json!({
-                        "name": s.canonical,
-                        "aliases": s.aliases,
-                        "doc": s.doc,
-                    })
+                .map(|s| AttrEntry {
+                    name: s.canonical,
+                    aliases: s.aliases,
+                    doc: s.doc,
                 })
                 .collect::<Vec<_>>()
         });
-        return json!({
-            "version": env!("CARGO_PKG_VERSION"),
-            "block": block,
-            "found": attrs.is_some(),
-            "attributes": attrs.unwrap_or_default(),
-        });
+        let payload = SingleBlockSchema {
+            version: env!("CARGO_PKG_VERSION"),
+            block,
+            found: attrs.is_some(),
+            attributes: attrs.unwrap_or_default(),
+        };
+        return serde_json::to_value(payload).unwrap_or(Value::Null);
     }
 
-    let mut block_attrs = serde_json::Map::new();
+    let mut blocks = std::collections::BTreeMap::new();
     for &block in DOCUMENTED_BLOCKS {
         if let Some(specs) = specs_for_block(block) {
-            let list: Vec<Value> = specs
+            let list = specs
                 .iter()
-                .map(|s| {
-                    json!({
-                        "name": s.canonical,
-                        "aliases": s.aliases,
-                        "doc": s.doc,
-                    })
+                .map(|s| AttrEntry {
+                    name: s.canonical,
+                    aliases: s.aliases,
+                    doc: s.doc,
                 })
                 .collect();
-            block_attrs.insert(block.to_string(), Value::Array(list));
+            blocks.insert(block, list);
         }
     }
 
-    json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "top_level_blocks": [
+    let full = FullSchema {
+        version: env!("CARGO_PKG_VERSION"),
+        top_level_blocks: &[
             "provider keycloak { ... }",
             "var \"<name>\" { type, default, sensitive, description }",
             "template realm <name> { ... }",
@@ -171,23 +111,57 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
             "realm \"<name>\" [: templates...] { ... }",
             "moved { from, to }",
             "import { to, id }",
-            "hcl [in realm.<name>] { ... }"
+            "hcl [in realm.<name>] { ... }",
         ],
-        "blocks": block_attrs,
-        "client_archetypes": CLIENT_ARCHETYPES.iter().map(|(k, d)| json!({ "name": k, "doc": d })).collect::<Vec<_>>(),
-        "builtin_scopes": BUILTIN_OIDC_SCOPES.iter().map(|(k, d)| json!({ "name": k, "doc": d })).collect::<Vec<_>>(),
-        "authenticators": AUTHENTICATORS.iter().map(|a| json!({
-            "dsl": a.dsl_path,
-            "keycloak_id": a.keycloak_id,
-            "doc": a.doc,
-            "params": a.params.iter().map(|p| json!({
-                "name": p.dsl_name,
-                "keycloak_key": p.keycloak_key,
-                "doc": p.doc
-            })).collect::<Vec<_>>()
-        })).collect::<Vec<_>>(),
-        "lints": LINTS.iter().map(|(c, s, m)| json!({ "code": c, "severity": s, "description": m })).collect::<Vec<_>>()
-    })
+        blocks,
+        client_archetypes: CLIENT_ARCHETYPES
+            .iter()
+            .map(|&(name, doc)| NameDoc { name, doc })
+            .collect(),
+        idp_kinds: IDP_PROVIDER_KINDS
+            .iter()
+            .map(|&(name, doc)| NameDoc { name, doc })
+            .collect(),
+        var_types: VAR_TYPES
+            .iter()
+            .map(|&(name, doc)| NameDoc { name, doc })
+            .collect(),
+        claim_value_types: CLAIM_VALUE_TYPES
+            .iter()
+            .map(|&(name, doc)| NameDoc { name, doc })
+            .collect(),
+        builtin_scopes: BUILTIN_OIDC_SCOPES
+            .iter()
+            .map(|&(name, doc)| NameDoc { name, doc })
+            .collect(),
+        authenticators: AUTHENTICATORS
+            .iter()
+            .map(|a| AuthEntry {
+                dsl: a.dsl_path,
+                keycloak_id: a.keycloak_id,
+                doc: a.doc,
+                params: a
+                    .params
+                    .iter()
+                    .map(|p| AuthParamEntry {
+                        name: p.dsl_name,
+                        keycloak_key: p.keycloak_key,
+                        doc: p.doc,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        diagnostics: DIAGNOSTIC_CODES
+            .iter()
+            .map(|d| DiagnosticEntry {
+                code: d.code,
+                severity: d.severity.to_string(),
+                description: d.summary,
+            })
+            .collect(),
+    };
+
+    serde_json::to_value(full).unwrap_or(Value::Null)
 }
 
 pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
@@ -223,6 +197,21 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
 
     out.push_str("## Client Archetypes\n");
     for (name, doc) in CLIENT_ARCHETYPES {
+        out.push_str(&format!("- `{name}`: {doc}\n"));
+    }
+
+    out.push_str("\n## Identity Provider Kinds\n");
+    for (name, doc) in IDP_PROVIDER_KINDS {
+        out.push_str(&format!("- `{name}`: {doc}\n"));
+    }
+
+    out.push_str("\n## OpenTofu Variable Types\n");
+    for (name, doc) in VAR_TYPES {
+        out.push_str(&format!("- `{name}`: {doc}\n"));
+    }
+
+    out.push_str("\n## Claim Value Types\n");
+    for (name, doc) in CLAIM_VALUE_TYPES {
         out.push_str(&format!("- `{name}`: {doc}\n"));
     }
 
@@ -263,9 +252,12 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
         out.push_str(&format!("- `\"{s}\"`: {doc}\n"));
     }
 
-    out.push_str("\n## Static Lints\n");
-    for (code, sev, desc) in LINTS {
-        out.push_str(&format!("- **{code}** ({sev}): {desc}\n"));
+    out.push_str("\n## Diagnostics & Static Lints\n");
+    for d in DIAGNOSTIC_CODES {
+        out.push_str(&format!(
+            "- **{}** ({}): {}\n",
+            d.code, d.severity, d.summary
+        ));
     }
 
     out
@@ -275,7 +267,7 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
 mod tests {
     use realmspec_codegen_hcl::emit;
     use realmspec_hir::lower;
-    use realmspec_source::{DiagnosticBag, SourceDb, filter_diagnostics};
+    use realmspec_source::{DIAGNOSTIC_CODES, DiagnosticBag, SourceDb, filter_diagnostics};
     use realmspec_syntax::parse_file;
 
     fn assert_markdown_snippets_compile(label: &str, doc: &str, min_snippets: usize) {
@@ -332,6 +324,19 @@ mod tests {
             assert!(
                 !generated.files.is_empty(),
                 "{label} snippet at line {line_no} emitted no files"
+            );
+        }
+    }
+
+    #[test]
+    fn all_diagnostic_codes_are_documented_in_diagnostics_book() {
+        let doc = include_str!("../../../book/src/diagnostics.md");
+        for spec in DIAGNOSTIC_CODES {
+            let heading = format!("### {}", spec.code);
+            assert!(
+                doc.lines().any(|l| l.trim() == heading),
+                "diagnostic code `{}` is missing `{heading}` section in book/src/diagnostics.md",
+                spec.code
             );
         }
     }

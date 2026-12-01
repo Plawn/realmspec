@@ -1,12 +1,74 @@
 use std::collections::{BTreeMap, HashMap};
 
-use realmspec_source::Diagnostic;
+use realmspec_source::{Diagnostic, DiagnosticFix, Span};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{IdpAttr, SamlIdpAttr};
 use crate::ids::*;
 use crate::lower::{LowerCtx, extract_group_path_from_ref};
 use crate::model::*;
+
+struct IdpDraft {
+    display_name: Option<String>,
+    enabled: bool,
+    when: Option<HclExpr>,
+    broker_client_id: ClientId,
+    broker_client_span: Span,
+    broker_client_name: Option<String>,
+    issuer: Option<String>,
+    ext_client_id: Option<HclExpr>,
+    ext_secret: Option<HclExpr>,
+    default_scopes: String,
+    validate_signature: bool,
+    backchannel_supported: bool,
+    trust_email: bool,
+    store_token: bool,
+    sync_mode: String,
+    first_broker_login_flow: Option<String>,
+    pkce_enabled: bool,
+    pkce_method: Option<String>,
+    allow_admin_explicit: Option<bool>,
+    allow_from_source_groups: Vec<Path>,
+    extra_config: BTreeMap<String, String>,
+    hcl_blocks: Vec<String>,
+    mappers: Vec<IdpClaimGroupMapper>,
+    role_mappers: Vec<IdpClaimRoleMapper>,
+    needs_groups_claim_on_broker: bool,
+    mapped_target_groups: Vec<GroupPath>,
+}
+
+impl IdpDraft {
+    fn new(realm_name: &str, alias_span: Span) -> Self {
+        Self {
+            display_name: None,
+            enabled: true,
+            when: None,
+            broker_client_id: ClientId::from(format!("{realm_name}-broker")),
+            broker_client_span: alias_span,
+            broker_client_name: Some(format!("Realm {realm_name} (broker)")),
+            issuer: None,
+            ext_client_id: None,
+            ext_secret: None,
+            default_scopes: "openid profile email".to_string(),
+            validate_signature: true,
+            backchannel_supported: true,
+            trust_email: true,
+            store_token: false,
+            sync_mode: "IMPORT".to_string(),
+            first_broker_login_flow: None,
+            pkce_enabled: true,
+            pkce_method: Some("S256".to_string()),
+            allow_admin_explicit: None,
+            allow_from_source_groups: Vec::new(),
+            extra_config: BTreeMap::new(),
+            hcl_blocks: Vec::new(),
+            mappers: Vec::new(),
+            role_mappers: Vec::new(),
+            needs_groups_claim_on_broker: false,
+            mapped_target_groups: Vec::new(),
+        }
+    }
+}
 
 impl LowerCtx {
     pub(super) fn lower_cross_realm_idps(&mut self, files: &[FileAst]) {
@@ -36,332 +98,370 @@ impl LowerCtx {
             decl.alias.span,
         );
 
-        let mut display_name: Option<String> = None;
-        let mut enabled = true;
-        let mut when: Option<HclExpr> = None;
-        let mut broker_client_id = format!("{realm_name}-broker");
-        let mut broker_client_span = decl.alias.span;
-        let mut broker_client_name = Some(format!("Realm {realm_name} (broker)"));
-        let mut issuer: Option<String> = None;
-        let mut ext_client_id: Option<HclExpr> = None;
-        let mut ext_secret: Option<HclExpr> = None;
-        let mut default_scopes = "openid profile email".to_string();
-        let mut validate_signature = true;
-        let mut backchannel_supported = true;
-        let mut trust_email = true;
-        let mut store_token = false;
-        let mut sync_mode = "IMPORT".to_string();
-        let mut first_broker_login_flow: Option<String> = None;
-        let mut pkce_enabled = true;
-        let mut pkce_method = Some("S256".to_string());
-        let mut allow_admin_explicit: Option<bool> = None;
-        let mut allow_from_source_groups: Vec<Path> = Vec::new();
-        let mut extra_config = BTreeMap::new();
-        let mut hcl_blocks = Vec::new();
-        let mut mappers = Vec::new();
-        let mut role_mappers = Vec::new();
-        let mut needs_groups_claim_on_broker = false;
-        let mut mapped_target_groups: Vec<String> = Vec::new();
-
+        let mut draft = IdpDraft::new(realm_name, decl.alias.span);
         for item in &decl.items {
             match item {
-                IdpItem::Attr(attr) => match IdpAttr::from_path(&attr.path) {
-                    Some(IdpAttr::DisplayName) => {
-                        display_name = self.expect_string_val(&attr.value)
-                    }
-                    Some(IdpAttr::Enabled) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            enabled = b;
-                        }
-                    }
-                    Some(IdpAttr::When) => {
-                        when = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
-                    }
-                    Some(IdpAttr::BrokerClient) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            broker_client_id = s;
-                            broker_client_span = attr.value.span;
-                        }
-                    }
-                    Some(IdpAttr::BrokerName) => {
-                        broker_client_name = self.expect_string_val(&attr.value)
-                    }
-                    Some(IdpAttr::Issuer) => issuer = self.expect_string_val(&attr.value),
-                    Some(IdpAttr::ClientId) => {
-                        ext_client_id = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
-                    }
-                    Some(IdpAttr::Secret) => {
-                        ext_secret = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
-                    }
-                    Some(IdpAttr::DefaultScopes) => {
-                        if let Some(s) = self.expect_string_val(&attr.value) {
-                            default_scopes = s;
-                        }
-                    }
-                    Some(IdpAttr::ValidateSignature) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            validate_signature = b;
-                        }
-                    }
-                    Some(IdpAttr::BackchannelSupported) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            backchannel_supported = b;
-                        }
-                    }
-                    Some(IdpAttr::TrustEmail) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            trust_email = b;
-                        }
-                    }
-                    Some(IdpAttr::StoreToken) => {
-                        if let Some(b) = self.expect_bool_val(&attr.value) {
-                            store_token = b;
-                        }
-                    }
-                    Some(IdpAttr::SyncMode) => {
-                        if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
-                            sync_mode = s.to_uppercase();
-                        }
-                    }
-                    Some(IdpAttr::FirstBrokerLoginFlow) => {
-                        first_broker_login_flow = match &attr.value.value {
-                            Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("flow") => {
-                                Some(p.segments[1].value.clone())
-                            }
-                            _ => self.expect_ident_or_string_val(&attr.value),
-                        };
-                    }
-                    Some(IdpAttr::Pkce) => match &attr.value.value {
-                        Expr::None | Expr::Bool(false) => {
-                            pkce_enabled = false;
-                            pkce_method = None;
-                        }
-                        _ => {
-                            pkce_enabled = true;
-                            pkce_method = self.expect_ident_or_string_val(&attr.value);
-                        }
-                    },
-                    Some(IdpAttr::AllowAdminRoleMapping) => match &attr.value.value {
-                        Expr::Bool(b) => allow_admin_explicit = Some(*b),
-                        Expr::Path(p) if p.as_dotted() == "auto" => allow_admin_explicit = None,
-                        _ => {
-                            self.diags.push(Diagnostic::error(
-                                "E105",
-                                "`allow_admin_role_mapping` must be `true`, `false`, or `auto`",
-                                attr.value.span,
-                            ));
-                        }
-                    },
-                    Some(IdpAttr::AllowFromSourceGroups) => match &attr.value.value {
-                        Expr::List(items) => {
-                            for it in items {
-                                if let Expr::Path(p) = &it.value {
-                                    allow_from_source_groups.push(p.clone());
-                                } else {
-                                    self.diags.push(Diagnostic::error(
-                                        "E105",
-                                        "`allow_from_source_groups` entries must be group paths (e.g. `realm.core.group.ledger-admin`)",
-                                        it.span,
-                                    ));
-                                }
-                            }
-                        }
-                        _ => {
-                            self.diags.push(Diagnostic::error(
-                                "E105",
-                                "`allow_from_source_groups` must be a list",
-                                attr.value.span,
-                            ));
-                        }
-                    },
-                    Some(IdpAttr::ExtraConfig) => {
-                        if let Expr::Map(entries) = &attr.value.value {
-                            for (k, v) in entries {
-                                if let Some(vs) = self.expect_string_val(v) {
-                                    extra_config.insert(k.value.clone(), vs);
-                                }
-                            }
-                        }
-                    }
-                    None => self.warn_unknown_attr(
-                        &attr.path,
-                        &format!("idp `{alias}`"),
-                        IdpAttr::SPECS,
-                    ),
+                IdpItem::Attr(attr) => self.apply_idp_attr(&alias, &mut draft, attr),
+                IdpItem::MapClaim(m) => self.lower_idp_claim_mapper(realm_name, &mut draft, m),
+                IdpItem::Hcl(snippet) => draft.hcl_blocks.push(snippet.value.clone()),
+            }
+        }
+
+        let allow_admin_role_mapping =
+            self.resolve_admin_role_mapping(realm_name, &alias, decl, &draft);
+
+        let Some((origin, provider_id)) = (match &decl.origin {
+            IdpOrigin::Realm(path) => {
+                self.resolve_same_instance_idp(realm_name, &alias, decl.span, path, &draft)
+            }
+            IdpOrigin::ProviderKind(kind) => {
+                self.resolve_provider_idp(&alias, decl.span, kind, &mut draft)
+            }
+        }) else {
+            return;
+        };
+
+        if let Some(realm) = self.program.realms.get_mut(realm_name) {
+            realm.idps.insert(
+                IdpAlias::from(alias.clone()),
+                Idp {
+                    alias: IdpAlias::from(alias),
+                    display_name: draft.display_name,
+                    provider_id,
+                    enabled: draft.enabled,
+                    when: draft.when,
+                    origin,
+                    default_scopes: draft.default_scopes,
+                    validate_signature: draft.validate_signature,
+                    backchannel_supported: draft.backchannel_supported,
+                    trust_email: draft.trust_email,
+                    store_token: draft.store_token,
+                    sync_mode: draft.sync_mode,
+                    first_broker_login_flow: draft.first_broker_login_flow,
+                    pkce_enabled: draft.pkce_enabled,
+                    pkce_method: draft.pkce_method,
+                    allow_admin_role_mapping,
+                    extra_config: draft.extra_config,
+                    mappers: draft.mappers,
+                    role_mappers: draft.role_mappers,
+                    hcl_blocks: draft.hcl_blocks,
+                    span: decl.span,
                 },
-                IdpItem::MapClaim(m) => {
-                    let expected_val = match &m.expected.value {
-                        Expr::String(s) => s.clone(),
-                        Expr::Path(p) => {
-                            if p.segments.len() >= 4
-                                && p.first() == Some("realm")
-                                && p.segments[2].value == "group"
-                            {
-                                let r = &p.segments[1].value;
-                                let gp = p.segments[3..]
-                                    .iter()
-                                    .map(|s| s.value.as_str())
-                                    .collect::<Vec<_>>()
-                                    .join("/");
-                                self.program
-                                    .symbols
-                                    .record_ref(&format!("realm.{r}.group.{gp}"), p.span);
-                            }
-                            // Allow `realm.core.group.ledger-admin` -> group leaf name `"ledger-admin"`
-                            p.segments
-                                .last()
-                                .map(|s| s.value.clone())
-                                .unwrap_or_default()
-                        }
-                        _ => {
+            );
+        }
+    }
+
+    fn apply_idp_attr(&mut self, alias: &str, draft: &mut IdpDraft, attr: &Attr) {
+        match IdpAttr::from_path(&attr.path) {
+            Some(IdpAttr::DisplayName) => draft.display_name = self.expect_string_val(&attr.value),
+            Some(IdpAttr::Enabled) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    draft.enabled = b;
+                }
+            }
+            Some(IdpAttr::When) => {
+                draft.when = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+            }
+            Some(IdpAttr::BrokerClient) => {
+                if let Some(s) = self.expect_string_val(&attr.value) {
+                    draft.broker_client_id = ClientId::from(s);
+                    draft.broker_client_span = attr.value.span;
+                }
+            }
+            Some(IdpAttr::BrokerName) => {
+                draft.broker_client_name = self.expect_string_val(&attr.value)
+            }
+            Some(IdpAttr::Issuer) => draft.issuer = self.expect_string_val(&attr.value),
+            Some(IdpAttr::ClientId) => {
+                draft.ext_client_id = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+            }
+            Some(IdpAttr::Secret) => {
+                draft.ext_secret = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+            }
+            Some(IdpAttr::DefaultScopes) => {
+                if let Some(s) = self.expect_string_val(&attr.value) {
+                    draft.default_scopes = s;
+                }
+            }
+            Some(IdpAttr::ValidateSignature) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    draft.validate_signature = b;
+                }
+            }
+            Some(IdpAttr::BackchannelSupported) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    draft.backchannel_supported = b;
+                }
+            }
+            Some(IdpAttr::TrustEmail) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    draft.trust_email = b;
+                }
+            }
+            Some(IdpAttr::StoreToken) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    draft.store_token = b;
+                }
+            }
+            Some(IdpAttr::SyncMode) => {
+                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                    draft.sync_mode = s.to_uppercase();
+                }
+            }
+            Some(IdpAttr::FirstBrokerLoginFlow) => {
+                draft.first_broker_login_flow = match &attr.value.value {
+                    Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("flow") => {
+                        Some(p.segments[1].value.clone())
+                    }
+                    _ => self.expect_ident_or_string_val(&attr.value),
+                };
+            }
+            Some(IdpAttr::Pkce) => match &attr.value.value {
+                Expr::None | Expr::Bool(false) => {
+                    draft.pkce_enabled = false;
+                    draft.pkce_method = None;
+                }
+                _ => {
+                    draft.pkce_enabled = true;
+                    draft.pkce_method = self.expect_ident_or_string_val(&attr.value);
+                }
+            },
+            Some(IdpAttr::AllowAdminRoleMapping) => match &attr.value.value {
+                Expr::Bool(b) => draft.allow_admin_explicit = Some(*b),
+                Expr::Path(p) if p.as_dotted() == "auto" => draft.allow_admin_explicit = None,
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`allow_admin_role_mapping` must be `true`, `false`, or `auto`",
+                        attr.value.span,
+                    ));
+                }
+            },
+            Some(IdpAttr::AllowFromSourceGroups) => match &attr.value.value {
+                Expr::List(items) => {
+                    for it in items {
+                        if let Expr::Path(p) = &it.value {
+                            draft.allow_from_source_groups.push(p.clone());
+                        } else {
                             self.diags.push(Diagnostic::error(
                                 "E105",
-                                "expected string or group reference after `==` in IdP claim mapper",
-                                m.expected.span,
+                                "`allow_from_source_groups` entries must be group paths (e.g. `realm.core.group.ledger-admin`)",
+                                it.span,
                             ));
-                            continue;
-                        }
-                    };
-                    if m.claim.value == "groups" {
-                        needs_groups_claim_on_broker = true;
-                    }
-
-                    // Support `-> role.<name>` (oidc-role-idp-mapper) as well as `-> group.<path>`
-                    if m.target_group.segments.len() == 2 && m.target_group.first() == Some("role")
-                    {
-                        let role_name = m.target_group.segments[1].value.clone();
-                        let mut mapper_sync = "FORCE".to_string();
-                        let mut mapper_name = format!("{expected_val} → role.{role_name}");
-                        for opt in &m.options {
-                            if let MapperOption::Named { key, value } = opt {
-                                match key.value.as_str() {
-                                    "sync" | "sync_mode" => {
-                                        if let Some(s) = self.expect_ident_or_string_val(value) {
-                                            mapper_sync = s.to_uppercase();
-                                        }
-                                    }
-                                    "name" => {
-                                        if let Some(s) = self.expect_string_val(value) {
-                                            mapper_name = s;
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            }
-                        }
-                        if !self
-                            .program
-                            .realms
-                            .get(realm_name)
-                            .is_some_and(|r| r.roles.contains_key(role_name.as_str()))
-                        {
-                            self.diags.push(Diagnostic::error(
-                                "E103",
-                                format!(
-                                    "unknown target role `{role_name}` in realm `{realm_name}`"
-                                ),
-                                m.target_group.span,
-                            ));
-                        } else {
-                            self.program.symbols.record_ref(
-                                &format!("realm.{realm_name}.role.{role_name}"),
-                                m.target_group.span,
-                            );
-                        }
-                        role_mappers.push(IdpClaimRoleMapper {
-                            name: mapper_name,
-                            claim: m.claim.value.clone(),
-                            expected_value: expected_val,
-                            target_role: RoleName::from(role_name),
-                            sync_mode: mapper_sync,
-                        });
-                        continue;
-                    }
-
-                    let target_group = if m.target_group.segments.len() >= 2
-                        && m.target_group.first() == Some("group")
-                    {
-                        m.target_group.segments[1..]
-                            .iter()
-                            .map(|s| s.value.as_str())
-                            .collect::<Vec<_>>()
-                            .join("/")
-                    } else {
-                        m.target_group.as_dotted()
-                    };
-
-                    if !self
-                        .program
-                        .realms
-                        .get(realm_name)
-                        .is_some_and(|r| r.groups.contains_key(target_group.as_str()))
-                    {
-                        self.diags.push(Diagnostic::error(
-                            "E103",
-                            format!(
-                                "unknown target group `{target_group}` in realm `{realm_name}`"
-                            ),
-                            m.target_group.span,
-                        ));
-                    } else {
-                        self.program.symbols.record_ref(
-                            &format!("realm.{realm_name}.group.{target_group}"),
-                            m.target_group.span,
-                        );
-                        mapped_target_groups.push(target_group.clone());
-                    }
-
-                    let mut mapper_sync = "FORCE".to_string();
-                    let mut regex = false;
-                    let mut mapper_name = format!("{expected_val} → {target_group}");
-                    for opt in &m.options {
-                        if let MapperOption::Named { key, value } = opt {
-                            match key.value.as_str() {
-                                "sync" | "sync_mode" => {
-                                    if let Some(s) = self.expect_ident_or_string_val(value) {
-                                        mapper_sync = s.to_uppercase();
-                                    }
-                                }
-                                "regex" => {
-                                    if let Some(b) = self.expect_bool_val(value) {
-                                        regex = b;
-                                    }
-                                }
-                                "name" => {
-                                    if let Some(s) = self.expect_string_val(value) {
-                                        mapper_name = s;
-                                    }
-                                }
-                                other => {
-                                    self.diags.push(Diagnostic::warning(
-                                        "W102",
-                                        format!("unknown IdP mapper option `{other}`"),
-                                        key.span,
-                                    ));
-                                }
-                            }
                         }
                     }
-
-                    mappers.push(IdpClaimGroupMapper {
-                        name: mapper_name,
-                        claim: m.claim.value.clone(),
-                        expected_value: expected_val,
-                        target_group_path: format!("/{target_group}"),
-                        sync_mode: mapper_sync,
-                        regex,
-                    });
                 }
-                IdpItem::Hcl(snippet) => {
-                    hcl_blocks.push(snippet.value.clone());
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`allow_from_source_groups` must be a list",
+                        attr.value.span,
+                    ));
+                }
+            },
+            Some(IdpAttr::ExtraConfig) => {
+                if let Some(map) = self.expect_string_map(&attr.value) {
+                    draft.extra_config.extend(map);
+                }
+            }
+            None => self.warn_unknown_attr(&attr.path, &format!("idp `{alias}`"), IdpAttr::SPECS),
+        }
+    }
+
+    fn lower_idp_claim_mapper(
+        &mut self,
+        realm_name: &str,
+        draft: &mut IdpDraft,
+        m: &IdpClaimMapperDecl,
+    ) {
+        let expected_val = match &m.expected.value {
+            Expr::String(s) => s.clone(),
+            Expr::Path(p) => {
+                if p.segments.len() >= 4
+                    && p.first() == Some("realm")
+                    && p.segments[2].value == "group"
+                {
+                    let r = &p.segments[1].value;
+                    let gp = p.segments[3..]
+                        .iter()
+                        .map(|s| s.value.as_str())
+                        .collect::<Vec<_>>()
+                        .join("/");
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{r}.group.{gp}"), p.span);
+                }
+                // Allow `realm.core.group.ledger-admin` -> group leaf name `"ledger-admin"`
+                p.segments
+                    .last()
+                    .map(|s| s.value.clone())
+                    .unwrap_or_default()
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected string or group reference after `==` in IdP claim mapper",
+                    m.expected.span,
+                ));
+                return;
+            }
+        };
+        if m.claim.value == "groups" {
+            draft.needs_groups_claim_on_broker = true;
+        }
+
+        // Support `-> role.<name>` (oidc-role-idp-mapper) as well as `-> group.<path>`
+        if m.target_group.segments.len() == 2 && m.target_group.first() == Some("role") {
+            let role_name = m.target_group.segments[1].value.clone();
+            let mut mapper_sync = "FORCE".to_string();
+            let mut mapper_name = format!("{expected_val} → role.{role_name}");
+            for opt in &m.options {
+                match opt {
+                    MapperOption::Named { key, value } => match key.value.as_str() {
+                        "sync" | "sync_mode" => {
+                            if let Some(s) = self.expect_ident_or_string_val(value) {
+                                mapper_sync = s.to_uppercase();
+                            }
+                        }
+                        "name" => {
+                            if let Some(s) = self.expect_string_val(value) {
+                                mapper_name = s;
+                            }
+                        }
+                        other => {
+                            self.diags.push(Diagnostic::warning(
+                                "W102",
+                                format!("unknown IdP role mapper option `{other}`"),
+                                key.span,
+                            ));
+                        }
+                    },
+                    MapperOption::Flag(f) => {
+                        self.diags.push(Diagnostic::warning(
+                            "W102",
+                            format!("unknown IdP mapper flag `{}`", f.value),
+                            f.span,
+                        ));
+                    }
+                }
+            }
+            if !self
+                .program
+                .realms
+                .get(realm_name)
+                .is_some_and(|r| r.roles.contains_key(role_name.as_str()))
+            {
+                self.diags.push(Diagnostic::error(
+                    "E103",
+                    format!("unknown target role `{role_name}` in realm `{realm_name}`"),
+                    m.target_group.span,
+                ));
+            } else {
+                self.program.symbols.record_ref(
+                    &format!("realm.{realm_name}.role.{role_name}"),
+                    m.target_group.span,
+                );
+            }
+            draft.role_mappers.push(IdpClaimRoleMapper {
+                name: mapper_name,
+                claim: m.claim.value.clone(),
+                expected_value: expected_val,
+                target_role: RoleName::from(role_name),
+                sync_mode: mapper_sync,
+            });
+            return;
+        }
+
+        let target_group = GroupPath::from(
+            if m.target_group.segments.len() >= 2 && m.target_group.first() == Some("group") {
+                m.target_group.segments[1..]
+                    .iter()
+                    .map(|s| s.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            } else {
+                m.target_group.as_dotted()
+            },
+        );
+
+        if !self
+            .program
+            .realms
+            .get(realm_name)
+            .is_some_and(|r| r.groups.contains_key(&target_group))
+        {
+            self.diags.push(Diagnostic::error(
+                "E103",
+                format!("unknown target group `{target_group}` in realm `{realm_name}`"),
+                m.target_group.span,
+            ));
+        } else {
+            self.program.symbols.record_ref(
+                &format!("realm.{realm_name}.group.{target_group}"),
+                m.target_group.span,
+            );
+            draft.mapped_target_groups.push(target_group.clone());
+        }
+
+        let mut mapper_sync = "FORCE".to_string();
+        let mut regex = false;
+        let mut mapper_name = format!("{expected_val} → {target_group}");
+        for opt in &m.options {
+            match opt {
+                MapperOption::Named { key, value } => match key.value.as_str() {
+                    "sync" | "sync_mode" => {
+                        if let Some(s) = self.expect_ident_or_string_val(value) {
+                            mapper_sync = s.to_uppercase();
+                        }
+                    }
+                    "regex" => {
+                        if let Some(b) = self.expect_bool_val(value) {
+                            regex = b;
+                        }
+                    }
+                    "name" => {
+                        if let Some(s) = self.expect_string_val(value) {
+                            mapper_name = s;
+                        }
+                    }
+                    other => {
+                        self.diags.push(Diagnostic::warning(
+                            "W102",
+                            format!("unknown IdP mapper option `{other}`"),
+                            key.span,
+                        ));
+                    }
+                },
+                MapperOption::Flag(f) => {
+                    self.diags.push(Diagnostic::warning(
+                        "W102",
+                        format!("unknown IdP mapper flag `{}`", f.value),
+                        f.span,
+                    ));
                 }
             }
         }
 
-        // Auto-detect allowAdminRoleMapping if any mapped target group holds a `realm-management.*` role
+        draft.mappers.push(IdpClaimGroupMapper {
+            name: mapper_name,
+            claim: m.claim.value.clone(),
+            expected_value: expected_val,
+            target_group_path: target_group,
+            sync_mode: mapper_sync,
+            regex,
+        });
+    }
+
+    fn resolve_admin_role_mapping(
+        &mut self,
+        realm_name: &str,
+        alias: &str,
+        decl: &IdpDecl,
+        draft: &IdpDraft,
+    ) -> bool {
         let grants_admin_role = self.program.realms.get(realm_name).is_some_and(|r| {
-            mapped_target_groups.iter().any(|gp| {
-                r.groups.get(gp.as_str()).is_some_and(|g| {
+            draft.mapped_target_groups.iter().any(|gp| {
+                r.groups.get(gp).is_some_and(|g| {
                     g.roles.iter().any(|rr| match rr {
                         RoleRef::BuiltinClientRole { client_id, .. }
                         | RoleRef::ClientRole { client_id, .. } => client_id == "realm-management",
@@ -371,7 +471,7 @@ impl LowerCtx {
             })
         });
 
-        let allow_admin_role_mapping = match allow_admin_explicit {
+        match draft.allow_admin_explicit {
             Some(false) if grants_admin_role => {
                 self.diags.push(
                     Diagnostic::warning(
@@ -396,246 +496,244 @@ impl LowerCtx {
                             ),
                             decl.alias.span,
                         )
-                        .with_help("add `allow_admin_role_mapping = true` in this `idp` block to acknowledge explicitly, or `false` to disable"),
+                        .with_help("add `allow_admin_role_mapping = true` in this `idp` block to acknowledge explicitly, or `false` to disable")
+                        .with_fix(DiagnosticFix::InsertAfterLine {
+                            title: "Explicitly acknowledge with `allow_admin_role_mapping = true`"
+                                .to_string(),
+                            text: "    allow_admin_role_mapping = true\n".to_string(),
+                            preferred: true,
+                        }),
                     );
                     true
                 } else {
                     false
                 }
             }
+        }
+    }
+
+    fn resolve_same_instance_idp(
+        &mut self,
+        realm_name: &str,
+        alias: &str,
+        decl_span: Span,
+        path: &Path,
+        draft: &IdpDraft,
+    ) -> Option<(HirIdpOrigin, String)> {
+        let source_realm = if path.segments.len() == 2 && path.first() == Some("realm") {
+            path.segments[1].value.clone()
+        } else {
+            path.as_dotted()
         };
+        if !self.program.realms.contains_key(source_realm.as_str()) {
+            self.diags.push(Diagnostic::error(
+                "E203",
+                format!("IdP `{alias}` references unknown source realm `{source_realm}`"),
+                path.span,
+            ));
+            return None;
+        }
+        self.program
+            .symbols
+            .record_ref(&format!("realm.{source_realm}"), path.span);
 
-        let (origin, provider_id) = match &decl.origin {
-            IdpOrigin::Realm(path) => {
-                let source_realm = if path.segments.len() == 2 && path.first() == Some("realm") {
-                    path.segments[1].value.clone()
-                } else {
-                    path.as_dotted()
-                };
-                if !self.program.realms.contains_key(source_realm.as_str()) {
-                    self.diags.push(Diagnostic::error(
-                        "E203",
-                        format!("IdP `{alias}` references unknown source realm `{source_realm}`"),
-                        path.span,
-                    ));
-                    return;
-                }
-                self.program
-                    .symbols
-                    .record_ref(&format!("realm.{source_realm}"), path.span);
+        let base_url = self.provider_base_url_template();
+        let broker_redirect = format!("{base_url}/realms/{realm_name}/broker/{alias}/endpoint");
+        let broker_client_id = draft.broker_client_id.clone();
 
-                // Ensure broker client exists in `source_realm`
-                let broker_redirect =
-                    format!("${{var.keycloak_url}}/realms/{realm_name}/broker/{alias}/endpoint");
-                if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
-                    let broker = src
-                        .clients
-                        .entry(ClientId::from(broker_client_id.clone()))
-                        .or_insert_with(|| {
-                            let mut c = Client::new(broker_client_id.clone(), decl.span);
-                            c.name = broker_client_name.clone();
-                            c.public = false;
-                            c.standard_flow = true;
-                            c.implicit_flow = false;
-                            c.direct_access_grants = false;
-                            c.web_origins_explicit = true;
-                            c
-                        });
-                    if !broker.redirect_uris.contains(&broker_redirect) {
-                        broker.redirect_uris.push(broker_redirect);
-                    }
-                    if needs_groups_claim_on_broker
-                        && !broker
-                            .group_mappers
-                            .iter()
-                            .any(|m| m.claim_name == "groups")
-                    {
-                        broker.group_mappers.push(GroupMapper {
-                            name: "groups".to_string(),
-                            claim_name: "groups".to_string(),
-                            full_path: false,
-                            add_to_id_token: true,
-                            add_to_access_token: true,
-                            add_to_userinfo: true,
-                        });
-                    }
-                    if !allow_from_source_groups.is_empty() {
-                        broker
-                            .roles
-                            .entry(RoleName::from("access"))
-                            .or_insert_with(|| Role {
-                                name: RoleName::from("access"),
-                                description: Some(format!(
-                                    "Autorisé à se connecter à {realm_name} (broker)"
-                                )),
-                                composite_roles: Vec::new(),
-                                span: decl.span,
-                            });
-                    }
-                }
-
-                // Register the auto-created broker client symbol so `Ctrl+Click` on
-                // `client.<broker>` (e.g. in `access_gate`) jumps straight to `broker_client`
-                let broker_qn = format!("realm.{source_realm}.client.{broker_client_id}");
-                if self.program.symbols.lookup(&broker_qn).is_none() {
-                    self.program.symbols.define_with_doc(
-                        SymbolKind::Client,
-                        broker_qn,
-                        broker_client_span,
-                        Some(format!(
-                            "Auto-created broker client in `{source_realm}` for cross-realm IdP `{realm_name}/{alias}`"
-                        )),
-                    );
-                }
-
-                // Wire `allow_from_source_groups` in source realm (grant `<broker>.access`)
-                for gpath in &allow_from_source_groups {
-                    let gname = extract_group_path_from_ref(gpath, &source_realm);
-                    let gqn = format!("realm.{source_realm}.group.{gname}");
-                    if self.program.symbols.lookup(&gqn).is_none() {
-                        self.program.symbols.define_with_doc(
-                            SymbolKind::Group,
-                            gqn,
-                            gpath.span,
-                            Some(format!(
-                                "Source group in `{source_realm}` granted `{broker_client_id}.access`"
-                            )),
-                        );
-                    } else {
-                        self.program.symbols.record_ref(&gqn, gpath.span);
-                    }
-                    let gp = GroupPath::from(gname);
-                    if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
-                        let grp = src.groups.entry(gp.clone()).or_insert_with(|| Group {
-                            name: gp.leaf().to_string(),
-                            parent_path: gp.parent(),
-                            path: gp,
-                            roles: Vec::new(),
-                            hcl_blocks: Vec::new(),
-                            span: gpath.span,
-                        });
-                        let rref = RoleRef::ClientRole {
-                            realm: RealmName::from(source_realm.clone()),
-                            client_id: ClientId::from(broker_client_id.clone()),
-                            name: RoleName::from("access"),
-                        };
-                        if !grp.roles.contains(&rref) {
-                            grp.roles.push(rref);
-                        }
-                    }
-                }
-
-                (
-                    HirIdpOrigin::SameInstanceRealm {
-                        source_realm: RealmName::from(source_realm),
-                        broker_client_id: ClientId::from(broker_client_id),
-                    },
-                    "keycloak-oidc".to_string(),
-                )
+        if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
+            let broker = src
+                .clients
+                .entry(broker_client_id.clone())
+                .or_insert_with(|| {
+                    let mut c = Client::new(broker_client_id.as_str(), decl_span);
+                    c.name = draft.broker_client_name.clone();
+                    c.public = false;
+                    c.standard_flow = true;
+                    c.implicit_flow = false;
+                    c.direct_access_grants = false;
+                    c.web_origins_explicit = true;
+                    c
+                });
+            if !broker.redirect_uris.contains(&broker_redirect) {
+                broker.redirect_uris.push(broker_redirect);
             }
-            IdpOrigin::ProviderKind(kind) => {
-                let social = match kind.value.as_str() {
-                    "github" => Some((SocialIdpKind::GitHub, "github")),
-                    "google" => Some((SocialIdpKind::Google, "google")),
-                    "gitlab" => Some((SocialIdpKind::GitLab, "gitlab")),
-                    "microsoft" => Some((SocialIdpKind::Microsoft, "microsoft")),
-                    _ => None,
-                };
-                if let Some((skind, pid)) = social {
-                    let Some(cid) = ext_client_id else {
-                        self.diags.push(Diagnostic::error(
-                            "E111",
-                            format!("social IdP `{alias}` requires `client_id = ...`"),
-                            decl.span,
-                        ));
-                        return;
-                    };
-                    let Some(sec) = ext_secret else {
-                        self.diags.push(Diagnostic::error(
-                            "E111",
-                            format!("social IdP `{alias}` requires `secret = ...`"),
-                            decl.span,
-                        ));
-                        return;
-                    };
-                    (
-                        HirIdpOrigin::Social {
-                            kind: skind,
-                            client_id: cid,
-                            client_secret: sec,
-                        },
-                        pid.to_string(),
-                    )
-                } else {
-                    let provider_id = match kind.value.as_str() {
-                        "keycloak_oidc" | "keycloak-oidc" => "keycloak-oidc".to_string(),
-                        "oidc" => "oidc".to_string(),
-                        other => other.to_string(),
-                    };
-                    let Some(iss) = issuer else {
-                        self.diags.push(Diagnostic::error(
-                            "E111",
-                            format!("external IdP `{alias}` requires `issuer = \"...\"`"),
-                            decl.span,
-                        ));
-                        return;
-                    };
-                    let Some(cid) = ext_client_id else {
-                        self.diags.push(Diagnostic::error(
-                            "E111",
-                            format!("external IdP `{alias}` requires `client_id = ...`"),
-                            decl.span,
-                        ));
-                        return;
-                    };
-                    let Some(sec) = ext_secret else {
-                        self.diags.push(Diagnostic::error(
-                            "E111",
-                            format!("external IdP `{alias}` requires `secret = ...`"),
-                            decl.span,
-                        ));
-                        return;
-                    };
-                    (
-                        HirIdpOrigin::ExternalIssuer {
-                            issuer: iss,
-                            client_id: cid,
-                            client_secret: sec,
-                        },
-                        provider_id,
-                    )
-                }
+            if draft.needs_groups_claim_on_broker
+                && !broker
+                    .group_mappers
+                    .iter()
+                    .any(|m| m.claim_name == "groups")
+            {
+                broker.group_mappers.push(GroupMapper {
+                    name: "groups".to_string(),
+                    claim_name: "groups".to_string(),
+                    full_path: false,
+                    add_to_id_token: true,
+                    add_to_access_token: true,
+                    add_to_userinfo: true,
+                });
             }
-        };
+            if !draft.allow_from_source_groups.is_empty() {
+                broker
+                    .roles
+                    .entry(RoleName::from("access"))
+                    .or_insert_with(|| Role {
+                        name: RoleName::from("access"),
+                        description: Some(format!("Allowed to sign in to {realm_name} (broker)")),
+                        composite_roles: Vec::new(),
+                        span: decl_span,
+                    });
+            }
+        }
 
-        if let Some(realm) = self.program.realms.get_mut(realm_name) {
-            realm.idps.insert(
-                IdpAlias::from(alias.clone()),
-                Idp {
-                    alias: IdpAlias::from(alias),
-                    display_name,
-                    provider_id,
-                    enabled,
-                    when,
-                    origin,
-                    default_scopes,
-                    validate_signature,
-                    backchannel_supported,
-                    trust_email,
-                    store_token,
-                    sync_mode,
-                    first_broker_login_flow,
-                    pkce_enabled,
-                    pkce_method,
-                    allow_admin_role_mapping,
-                    extra_config,
-                    mappers,
-                    role_mappers,
-                    hcl_blocks,
-                    span: decl.span,
-                },
+        // Register the auto-created broker client symbol so `Ctrl+Click` on
+        // `client.<broker>` (e.g. in `access_gate`) jumps straight to `broker_client`
+        let broker_qn = format!("realm.{source_realm}.client.{broker_client_id}");
+        if self.program.symbols.lookup(&broker_qn).is_none() {
+            self.program.symbols.define_with_doc(
+                SymbolKind::Client,
+                broker_qn,
+                draft.broker_client_span,
+                Some(format!(
+                    "Auto-created broker client in `{source_realm}` for cross-realm IdP `{realm_name}/{alias}`"
+                )),
             );
         }
+
+        // Wire `allow_from_source_groups` in source realm (grant `<broker>.access`)
+        for gpath in &draft.allow_from_source_groups {
+            let gname = extract_group_path_from_ref(gpath, &source_realm);
+            let gqn = format!("realm.{source_realm}.group.{gname}");
+            if self.program.symbols.lookup(&gqn).is_none() {
+                self.program.symbols.define_with_doc(
+                    SymbolKind::Group,
+                    gqn,
+                    gpath.span,
+                    Some(format!(
+                        "Source group in `{source_realm}` granted `{broker_client_id}.access`"
+                    )),
+                );
+            } else {
+                self.program.symbols.record_ref(&gqn, gpath.span);
+            }
+            let gp = GroupPath::from(gname);
+            if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
+                let grp = src.groups.entry(gp.clone()).or_insert_with(|| Group {
+                    name: gp.leaf().to_string(),
+                    parent_path: gp.parent(),
+                    path: gp,
+                    roles: Vec::new(),
+                    hcl_blocks: Vec::new(),
+                    span: gpath.span,
+                });
+                let rref = RoleRef::ClientRole {
+                    realm: RealmName::from(source_realm.clone()),
+                    client_id: broker_client_id.clone(),
+                    name: RoleName::from("access"),
+                };
+                if !grp.roles.contains(&rref) {
+                    grp.roles.push(rref);
+                }
+            }
+        }
+
+        Some((
+            HirIdpOrigin::SameInstanceRealm {
+                source_realm: RealmName::from(source_realm),
+                broker_client_id,
+                base_url,
+            },
+            "keycloak-oidc".to_string(),
+        ))
+    }
+
+    fn resolve_provider_idp(
+        &mut self,
+        alias: &str,
+        decl_span: Span,
+        kind: &realmspec_source::Spanned<String>,
+        draft: &mut IdpDraft,
+    ) -> Option<(HirIdpOrigin, String)> {
+        let social = match kind.value.as_str() {
+            "github" => Some((SocialIdpKind::GitHub, "github")),
+            "google" => Some((SocialIdpKind::Google, "google")),
+            "gitlab" => Some((SocialIdpKind::GitLab, "gitlab")),
+            "microsoft" => Some((SocialIdpKind::Microsoft, "microsoft")),
+            _ => None,
+        };
+        if let Some((skind, pid)) = social {
+            let Some(cid) = draft.ext_client_id.take() else {
+                self.diags.push(Diagnostic::error(
+                    "E111",
+                    format!("social IdP `{alias}` requires `client_id = ...`"),
+                    decl_span,
+                ));
+                return None;
+            };
+            let Some(sec) = draft.ext_secret.take() else {
+                self.diags.push(Diagnostic::error(
+                    "E111",
+                    format!("social IdP `{alias}` requires `secret = ...`"),
+                    decl_span,
+                ));
+                return None;
+            };
+            return Some((
+                HirIdpOrigin::Social {
+                    kind: skind,
+                    client_id: cid,
+                    client_secret: sec,
+                },
+                pid.to_string(),
+            ));
+        }
+
+        let provider_id = match kind.value.as_str() {
+            "keycloak_oidc" | "keycloak-oidc" => "keycloak-oidc".to_string(),
+            "oidc" => "oidc".to_string(),
+            other => {
+                self.diags.push(Diagnostic::error(
+                    "E107",
+                    format!(
+                        "unknown IdP provider kind `{other}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`"
+                    ),
+                    kind.span,
+                ));
+                return None;
+            }
+        };
+        let Some(iss) = draft.issuer.take() else {
+            self.diags.push(Diagnostic::error(
+                "E111",
+                format!("external IdP `{alias}` requires `issuer = \"...\"`"),
+                decl_span,
+            ));
+            return None;
+        };
+        let Some(cid) = draft.ext_client_id.take() else {
+            self.diags.push(Diagnostic::error(
+                "E111",
+                format!("external IdP `{alias}` requires `client_id = ...`"),
+                decl_span,
+            ));
+            return None;
+        };
+        let Some(sec) = draft.ext_secret.take() else {
+            self.diags.push(Diagnostic::error(
+                "E111",
+                format!("external IdP `{alias}` requires `secret = ...`"),
+                decl_span,
+            ));
+            return None;
+        };
+        Some((
+            HirIdpOrigin::ExternalIssuer {
+                issuer: iss,
+                client_id: cid,
+                client_secret: sec,
+            },
+            provider_id,
+        ))
     }
 
     fn lower_saml_idp(&mut self, realm_name: &str, decl: &IdpDecl) {
@@ -713,7 +811,13 @@ impl LowerCtx {
                     ),
                 },
                 IdpItem::Hcl(s) => saml.hcl_blocks.push(s.value.clone()),
-                _ => {}
+                IdpItem::MapClaim(m) => {
+                    self.diags.push(Diagnostic::error(
+                        "E106",
+                        "OIDC `map claim` mappers are not supported inside SAML IdPs",
+                        m.span,
+                    ));
+                }
             }
         }
         if let Some(realm) = self.program.realms.get_mut(realm_name) {

@@ -6,9 +6,23 @@ import {
 } from "vscode-languageclient/node";
 
 let client: LanguageClient | undefined;
+let watcher: vscode.FileSystemWatcher | undefined;
+
+async function stopClient(): Promise<void> {
+  if (client) {
+    await client.stop();
+    client = undefined;
+  }
+  if (watcher) {
+    watcher.dispose();
+    watcher = undefined;
+  }
+}
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const start = async () => {
+    await stopClient();
+
     const config = vscode.workspace.getConfiguration("realmspec");
     const serverPath = config.get<string>("serverPath", "realmspec");
 
@@ -17,10 +31,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       args: ["lsp"],
     };
 
+    watcher = vscode.workspace.createFileSystemWatcher("**/*.realm");
     const clientOptions: LanguageClientOptions = {
       documentSelector: [{ scheme: "file", language: "realmspec" }],
       synchronize: {
-        fileEvents: vscode.workspace.createFileSystemWatcher("**/*.realm"),
+        fileEvents: watcher,
       },
     };
 
@@ -36,10 +51,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     vscode.commands.registerCommand("realmspec.restartServer", async () => {
-      if (client) {
-        await client.stop();
-        client = undefined;
-      }
       await start();
       vscode.window.showInformationMessage("RealmSpec LSP restarted.");
     })
@@ -48,10 +59,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration(async (e) => {
       if (e.affectsConfiguration("realmspec.serverPath")) {
-        if (client) {
-          await client.stop();
-          client = undefined;
-        }
         await start();
       }
     })
@@ -61,8 +68,5 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 }
 
 export async function deactivate(): Promise<void> {
-  if (client) {
-    await client.stop();
-    client = undefined;
-  }
+  await stopClient();
 }

@@ -31,8 +31,9 @@ impl Deref for TfAddr {
 }
 
 /// Build a deterministic, sanitized OpenTofu resource label from path parts.
+/// Prefixes `_` when the label would otherwise start with an ASCII digit (invalid HCL identifier).
 pub fn tf_ident(parts: &[&str]) -> TfAddr {
-    let raw = parts
+    let mut raw = parts
         .iter()
         .map(|p| {
             p.chars()
@@ -47,6 +48,9 @@ pub fn tf_ident(parts: &[&str]) -> TfAddr {
         })
         .collect::<Vec<_>>()
         .join("__");
+    if raw.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+        raw.insert(0, '_');
+    }
     TfAddr(raw)
 }
 
@@ -145,10 +149,13 @@ pub(crate) fn format_hcl_expr(expr: &HclExpr) -> String {
 
 pub(crate) fn format_key(key: &str) -> String {
     let valid_ident = !key.is_empty()
-        && key
-            .chars()
-            .enumerate()
-            .all(|(i, c)| c.is_ascii_alphanumeric() || c == '_' || (i > 0 && c == '-'));
+        && key.chars().enumerate().all(|(i, c)| {
+            if i == 0 {
+                c.is_ascii_alphabetic() || c == '_'
+            } else {
+                c.is_ascii_alphanumeric() || c == '_' || c == '-'
+            }
+        });
     if valid_ident {
         key.to_string()
     } else {
@@ -238,10 +245,6 @@ impl HclWriter {
     }
 
     pub(crate) fn attr_str(&mut self, key: &str, val: &str) {
-        self.line(&format!("{} = \"{}\"", format_key(key), escape_hcl(val)));
-    }
-
-    pub(crate) fn attr_key_str(&mut self, key: &str, val: &str) {
         self.line(&format!("{} = \"{}\"", format_key(key), escape_hcl(val)));
     }
 

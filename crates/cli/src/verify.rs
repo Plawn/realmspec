@@ -87,25 +87,24 @@ pub fn cmd_verify(opts: VerifyOptions<'_>) -> ExitCode {
     };
 
     let (work_dir, keep) = match opts.keep_dir {
-        Some(dir) => (dir.to_path_buf(), true),
-        None => {
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            let dir =
-                env::temp_dir().join(format!("realmspec-verify-{}-{stamp}", std::process::id()));
-            (dir, false)
+        Some(dir) => {
+            if let Err(e) = fs::create_dir_all(dir) {
+                eprintln!(
+                    "error: failed to create verification directory {}: {e}",
+                    dir.display()
+                );
+                return ExitCode::FAILURE;
+            }
+            (dir.to_path_buf(), true)
         }
+        None => match create_unique_temp_dir("realmspec-verify") {
+            Ok(dir) => (dir, false),
+            Err(e) => {
+                eprintln!("error: failed to create temporary verification directory: {e}");
+                return ExitCode::FAILURE;
+            }
+        },
     };
-
-    if let Err(e) = fs::create_dir_all(&work_dir) {
-        eprintln!(
-            "error: failed to create verification directory {}: {e}",
-            work_dir.display()
-        );
-        return ExitCode::FAILURE;
-    }
     let _guard = TempDirGuard {
         path: work_dir.clone(),
         keep,
@@ -175,17 +174,63 @@ pub fn resolve_engine(engine: VerifyEngine) -> Option<&'static str> {
     candidates.iter().copied().find(|bin| find_in_path(bin))
 }
 
+fn create_unique_temp_dir(prefix: &str) -> std::io::Result<PathBuf> {
+    let base = env::temp_dir();
+    let pid = std::process::id();
+    for attempt in 0..32u32 {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = base.join(format!("{prefix}-{pid}-{stamp}-{attempt}"));
+        match fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "exhausted attempts creating unique temp directory",
+    ))
+}
+
 fn find_in_path(binary: &str) -> bool {
     let Some(path_var) = env::var_os("PATH") else {
         return false;
     };
     for dir in env::split_paths(&path_var) {
-        let candidate = dir.join(binary);
-        if candidate.is_file() {
+        if is_executable(&dir.join(binary)) {
             return true;
+        }
+        #[cfg(windows)]
+        {
+            for ext in ["exe", "cmd", "bat"] {
+                if is_executable(&dir.join(format!("{binary}.{ext}"))) {
+                    return true;
+                }
+            }
         }
     }
     false
+}
+
+fn is_executable(path: &Path) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 #[cfg(test)]

@@ -1,26 +1,39 @@
 use realmspec_hir::catalogue::{
     AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS, VAR_TYPES,
 };
-use realmspec_hir::{SymbolKind, specs_for_block};
-use serde_json::{Value, json};
+use realmspec_hir::{Realm, SymbolKind, specs_for_block};
 
+use crate::context::{
+    enclosing_assign_attr, enclosing_context, extract_prefix_before_cursor, is_in_comment,
+    is_inside_string,
+};
+use crate::protocol::{CompletionItem, CompletionItemKind, TextDocumentPositionParams};
 use crate::server::LspServer;
-use crate::util::*;
 
 impl LspServer {
-    pub(crate) fn handle_completion(&self, params: &Value) -> Value {
-        let Some((fid, offset)) = self.resolve_position(params) else {
-            return json!([]);
+    pub(crate) fn handle_completion(
+        &self,
+        params: &TextDocumentPositionParams,
+    ) -> Vec<CompletionItem> {
+        let Some((fid, offset)) = self.resolve_position(&params.text_document.uri, params.position)
+        else {
+            return Vec::new();
         };
         let Some(snap) = self.snapshot.as_ref() else {
-            return json!([]);
+            return Vec::new();
         };
         let Some(file) = snap.db.get(fid) else {
-            return json!([]);
+            return Vec::new();
         };
 
+        // Never trigger completion inside line comments
+        if is_in_comment(&file.text, offset) {
+            return Vec::new();
+        }
+
         let prefix = extract_prefix_before_cursor(&file.text, offset);
-        let mut items: Vec<Value> = Vec::new();
+        let (block, enclosing_realm) = enclosing_context(&file.text, offset);
+        let mut items: Vec<CompletionItem> = Vec::new();
 
         if prefix.ends_with("auth.") || prefix.ends_with("cond.") {
             let ns = if prefix.ends_with("auth.") {
@@ -30,114 +43,130 @@ impl LspServer {
             };
             for spec in AUTHENTICATORS {
                 if let Some(short) = spec.dsl_path.strip_prefix(ns) {
-                    items.push(json!({
-                        "label": short,
-                        "kind": 3, // Function
-                        "detail": format!("Keycloak `{}`", spec.keycloak_id),
-                        "documentation": spec.doc
-                    }));
+                    items.push(CompletionItem {
+                        label: short.to_string(),
+                        kind: CompletionItemKind::Function,
+                        detail: Some(format!("Keycloak `{}`", spec.keycloak_id)),
+                        documentation: Some(spec.doc.to_string()),
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.ends_with("var.") {
             for v in snap.program.variables.values() {
-                items.push(json!({
-                    "label": v.name.as_str(),
-                    "kind": 6, // Variable
-                    "detail": v.var_type,
-                    "documentation": v.description.clone().unwrap_or_default()
-                }));
+                items.push(CompletionItem {
+                    label: v.name.as_str().to_string(),
+                    kind: CompletionItemKind::Variable,
+                    detail: Some(v.var_type.clone()),
+                    documentation: v.description.clone(),
+                });
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.ends_with("realm.") {
             for r in snap.program.realms.values() {
-                items.push(json!({
-                    "label": r.name.as_str(),
-                    "kind": 9, // Module
-                    "detail": r.display_name.clone().unwrap_or_else(|| "realm".into())
-                }));
+                items.push(CompletionItem {
+                    label: r.name.as_str().to_string(),
+                    kind: CompletionItemKind::Module,
+                    detail: Some(r.display_name.clone().unwrap_or_else(|| "realm".into())),
+                    documentation: None,
+                });
             }
-            return Value::Array(items);
+            return items;
         }
 
+        // Scope realm-local symbol completions (`role.`, `client.`, `group.`, `flow.`) to the
+        // enclosing realm when inside one, falling back to all realms otherwise.
+        let target_realms: Vec<&Realm> = match enclosing_realm
+            .as_deref()
+            .and_then(|name| snap.program.realms.get(name))
+        {
+            Some(r) => vec![r],
+            None => snap.program.realms.values().collect(),
+        };
+
         if prefix.ends_with("role.") {
-            for r in snap.program.realms.values() {
+            for r in target_realms {
                 for role in r.roles.values() {
-                    items.push(json!({
-                        "label": role.name.as_str(),
-                        "kind": 13, // EnumMember
-                        "detail": format!("realm `{}` role", r.name),
-                        "documentation": role.description.clone().unwrap_or_default()
-                    }));
+                    items.push(CompletionItem {
+                        label: role.name.as_str().to_string(),
+                        kind: CompletionItemKind::EnumMember,
+                        detail: Some(format!("realm `{}` role", r.name)),
+                        documentation: role.description.clone(),
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.ends_with("client.") {
-            for r in snap.program.realms.values() {
+            for r in target_realms {
                 for c in r.clients.values() {
-                    items.push(json!({
-                        "label": c.id.as_str(),
-                        "kind": 7, // Class
-                        "detail": format!("{} client in `{}`", if c.public { "public" } else { "confidential" }, r.name),
-                        "documentation": c.name.clone().unwrap_or_default()
-                    }));
+                    items.push(CompletionItem {
+                        label: c.id.as_str().to_string(),
+                        kind: CompletionItemKind::Class,
+                        detail: Some(format!(
+                            "{} client in `{}`",
+                            if c.public { "public" } else { "confidential" },
+                            r.name
+                        )),
+                        documentation: c.name.clone(),
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.ends_with("group.") {
-            for r in snap.program.realms.values() {
+            for r in target_realms {
                 for g in r.groups.values() {
-                    items.push(json!({
-                        "label": g.path.replace('/', "."),
-                        "kind": 22, // Struct
-                        "detail": format!("group `/{}` in `{}`", g.path, r.name)
-                    }));
+                    items.push(CompletionItem {
+                        label: g.path.replace('/', "."),
+                        kind: CompletionItemKind::Struct,
+                        detail: Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                        documentation: None,
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.ends_with("flow.") {
-            for r in snap.program.realms.values() {
+            for r in target_realms {
                 for f in r.flows.values() {
-                    items.push(json!({
-                        "label": f.alias.as_str(),
-                        "kind": 3, // Function
-                        "detail": format!("flow in `{}`", r.name),
-                        "documentation": f.description.clone().unwrap_or_default()
-                    }));
+                    items.push(CompletionItem {
+                        label: f.alias.as_str().to_string(),
+                        kind: CompletionItemKind::Function,
+                        detail: Some(format!("flow in `{}`", r.name)),
+                        documentation: f.description.clone(),
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         if prefix.trim_end().ends_with(':') {
             if prefix.trim_start().starts_with("idp ") {
                 for (kind, doc) in IDP_PROVIDER_KINDS {
-                    items.push(json!({
-                        "label": kind,
-                        "kind": 25, // TypeParameter
-                        "detail": "Identity Provider kind",
-                        "documentation": doc
-                    }));
+                    items.push(CompletionItem {
+                        label: (*kind).to_string(),
+                        kind: CompletionItemKind::TypeParameter,
+                        detail: Some("Identity Provider kind".to_string()),
+                        documentation: Some((*doc).to_string()),
+                    });
                 }
-                return Value::Array(items);
+                return items;
             }
             for (arch, doc) in CLIENT_ARCHETYPES {
-                items.push(json!({
-                    "label": arch,
-                    "kind": 25, // TypeParameter
-                    "detail": "client archetype",
-                    "documentation": doc
-                }));
+                items.push(CompletionItem {
+                    label: (*arch).to_string(),
+                    kind: CompletionItemKind::TypeParameter,
+                    detail: Some("client archetype".to_string()),
+                    documentation: Some((*doc).to_string()),
+                });
             }
             for sym in &snap.program.symbols.symbols {
                 if matches!(
@@ -149,18 +178,19 @@ impl LspServer {
                         .rsplit('.')
                         .next()
                         .unwrap_or(&sym.qualified_name);
-                    items.push(json!({
-                        "label": short,
-                        "kind": 8, // Interface
-                        "detail": format!("{:?}", sym.kind)
-                    }));
+                    items.push(CompletionItem {
+                        label: short.to_string(),
+                        kind: CompletionItemKind::Interface,
+                        detail: Some(format!("{:?}", sym.kind)),
+                        documentation: None,
+                    });
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         // Inside `var "..." { type = <cursor> }` -> offer OpenTofu variable types
-        if enclosing_block_kind(&file.text, offset).as_deref() == Some("var")
+        if block.as_deref() == Some("var")
             && prefix.trim_start().starts_with("type")
             && prefix.contains('=')
         {
@@ -171,186 +201,197 @@ impl LspServer {
                     "tuple" => "tuple([string, number])".to_string(),
                     _ => (*ty).to_string(),
                 };
-                items.push(json!({
-                    "label": insert,
-                    "kind": 25, // TypeParameter
-                    "detail": "OpenTofu variable type",
-                    "documentation": doc
-                }));
+                items.push(CompletionItem {
+                    label: insert,
+                    kind: CompletionItemKind::TypeParameter,
+                    detail: Some("OpenTofu variable type".to_string()),
+                    documentation: Some((*doc).to_string()),
+                });
             }
-            return Value::Array(items);
+            return items;
         }
 
-        // Inside a quoted string -> offer built-in & custom client scopes
+        // Inside a quoted string -> only offer OIDC scopes when editing scope attributes
         if is_inside_string(&file.text, offset) {
-            for (scope, doc) in BUILTIN_OIDC_SCOPES {
-                items.push(json!({
-                    "label": scope,
-                    "kind": 21, // Constant
-                    "detail": "built-in OIDC scope",
-                    "documentation": doc
-                }));
-            }
-            for r in snap.program.realms.values() {
-                for scope_name in r.client_scopes.keys() {
-                    items.push(json!({
-                        "label": scope_name.as_str(),
-                        "kind": 21,
-                        "detail": format!("custom client_scope in `{}`", r.name)
-                    }));
+            let assign_attr = enclosing_assign_attr(&file.text, offset);
+            if matches!(
+                assign_attr.as_deref(),
+                Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
+            ) {
+                for (scope, doc) in BUILTIN_OIDC_SCOPES {
+                    items.push(CompletionItem {
+                        label: (*scope).to_string(),
+                        kind: CompletionItemKind::Constant,
+                        detail: Some("built-in OIDC scope".to_string()),
+                        documentation: Some((*doc).to_string()),
+                    });
+                }
+                for r in target_realms {
+                    for scope_name in r.client_scopes.keys() {
+                        items.push(CompletionItem {
+                            label: scope_name.as_str().to_string(),
+                            kind: CompletionItemKind::Constant,
+                            detail: Some(format!("custom client_scope in `{}`", r.name)),
+                            documentation: None,
+                        });
+                    }
                 }
             }
-            return Value::Array(items);
+            return items;
         }
 
         // Block-context-aware completions:
         // 1. Typed attributes from single-source-of-truth `realmspec_hir::attrs`
-        let block = enclosing_block_kind(&file.text, offset);
         if let Some(specs) = block.as_deref().and_then(specs_for_block) {
             for spec in specs {
-                let mut item = json!({
-                    "label": spec.canonical,
-                    "kind": 10, // Property
-                    "documentation": spec.doc
+                items.push(CompletionItem {
+                    label: spec.canonical.to_string(),
+                    kind: CompletionItemKind::Property,
+                    detail: if spec.aliases.is_empty() {
+                        None
+                    } else {
+                        Some(format!("aliases: {}", spec.aliases.join(", ")))
+                    },
+                    documentation: Some(spec.doc.to_string()),
                 });
-                if !spec.aliases.is_empty() {
-                    item["detail"] = json!(format!("aliases: {}", spec.aliases.join(", ")));
-                }
-                items.push(item);
             }
         }
 
         // 2. Child block / statement keywords valid in this enclosing context
-        let sub_blocks: &[(&str, &str)] = match block.as_deref() {
-            Some("client") | Some("mixin") => &[
-                ("roles", "Declare client-scoped roles"),
-                (
-                    "map",
-                    "Declare a protocol mapper (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`)",
-                ),
-                (
-                    "authorization",
-                    "Configure Authorization Services / UMA policies & permissions",
-                ),
-                ("hcl", "Verbatim balanced-brace HCL escape hatch"),
-            ],
-            Some("client_scope") => &[
-                ("map", "Declare a protocol mapper attached to this scope"),
-                ("hcl", "Verbatim balanced-brace HCL escape hatch"),
-            ],
-            Some("idp") => &[
-                (
-                    "map",
-                    "Map IdP claim to a group or role (`map claim \"...\" == ... -> group.x`)",
-                ),
-                ("hcl", "Verbatim balanced-brace HCL escape hatch"),
-            ],
-            Some("user_profile") => &[("attribute", "Declare a Keycloak User Profile attribute")],
-            Some("localization") => &[(
-                "locale",
-                "Declare custom message bundle overrides for a locale",
-            )],
-            Some("ldap") => &[
-                (
-                    "map_attr",
-                    "Map an LDAP attribute to a Keycloak user attribute",
-                ),
-                ("sync_groups", "Configure LDAP group synchronization"),
-            ],
-            Some("authorization") => &[
-                ("resource", "Declare a protected authorization resource"),
-                ("role_policy", "Declare a role-based authorization policy"),
-                (
-                    "permission",
-                    "Declare an authorization permission binding resources/scopes to policies",
-                ),
-            ],
-            Some("access_gate") => &[(
-                "gate",
-                "Gate a client behind a role & group (`gate client.<id> [\"role\"]`)",
-            )],
-            Some("flow") | Some("subflow") => &[
-                ("required", "Step must succeed (`REQUIRED`)"),
-                ("alternative", "Alternative branch (`ALTERNATIVE`)"),
-                ("conditional", "Conditional subflow (`CONDITIONAL`)"),
-                ("disabled", "Disabled step (`DISABLED`)"),
-                ("subflow", "Nested authentication subflow"),
-            ],
-            Some("realm") | Some("template") => &[
-                (
-                    "tokens",
-                    "Token and SSO session lifespans (`5m`, `14d`, `60d`)",
-                ),
-                (
-                    "themes",
-                    "Configure login, account, and email themes separately",
-                ),
-                (
-                    "roles",
-                    "Declare realm roles (supports `{ composite = [...] }`)",
-                ),
-                ("group", "Declare a group tree with role bindings"),
-                ("client", "Declare an OIDC or SAML client"),
-                ("client_scope", "Declare a reusable OIDC client scope"),
-                ("flow", "Declare an authentication flow"),
-                ("flow_bindings", "Bind default realm authentication flows"),
-                ("required_action", "Configure a realm required action"),
-                ("access_gate", "Declare per-app access gating"),
-                ("idp", "Declare an Identity Provider"),
-                ("smtp", "Configure realm SMTP server"),
-                ("password_policy", "Structured password policy"),
-                ("otp_policy", "TOTP/HOTP policy"),
-                ("brute_force", "Brute-force detection policy"),
-                ("webauthn", "WebAuthn 2FA policy"),
-                ("webauthn_passwordless", "WebAuthn passwordless policy"),
-                ("events", "Login & admin events"),
-                ("user_profile", "Declarative Keycloak User Profile schema"),
-                (
-                    "localization",
-                    "Realm internationalization & custom message bundles",
-                ),
-                ("organization", "Keycloak 26+ Organization"),
-                ("ldap", "LDAP user federation provider"),
-                ("user", "Optional declarative user (e.g. seed/service user)"),
-                ("moved", "Emit an OpenTofu `moved {}` block"),
-                ("import", "Emit an OpenTofu `import {}` block"),
-                ("hcl", "Verbatim HCL inside `keycloak_realm`"),
-                (
-                    "hcl_resource",
-                    "Verbatim sibling HCL resource in `<realm>.gen.tf`",
-                ),
-            ],
-            None => &[
-                ("provider", "Configure `provider keycloak`"),
-                ("var", "Declare an OpenTofu input variable"),
-                ("template", "Declare a reusable `template realm <name>`"),
-                ("mixin", "Declare a reusable `mixin client <name>`"),
-                ("flow", "Declare a reusable `flow template <name>(...)`"),
-                ("realm", "Declare a Keycloak realm"),
-                (
-                    "moved",
-                    "Emit an OpenTofu `moved {}` block into `migrations.gen.tf`",
-                ),
-                (
-                    "import",
-                    "Emit an OpenTofu `import {}` block into `migrations.gen.tf`",
-                ),
-                (
-                    "hcl",
-                    "Verbatim HCL block (`hcl { ... }` or `hcl in realm.<x> { ... }`)",
-                ),
-            ],
-            _ => &[],
-        };
-
-        for (kw, doc) in sub_blocks {
-            items.push(json!({
-                "label": kw,
-                "kind": 14, // Keyword
-                "documentation": doc
-            }));
+        for &(kw, doc) in child_keywords_for_block(block.as_deref()) {
+            items.push(CompletionItem {
+                label: kw.to_string(),
+                kind: CompletionItemKind::Keyword,
+                detail: None,
+                documentation: Some(doc.to_string()),
+            });
         }
 
-        Value::Array(items)
+        items
+    }
+}
+
+fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'static str)] {
+    match block {
+        Some("client" | "mixin") => &[
+            ("roles", "Declare client-scoped roles"),
+            (
+                "map",
+                "Declare a protocol mapper (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`)",
+            ),
+            (
+                "authorization",
+                "Configure Authorization Services / UMA policies & permissions",
+            ),
+            ("hcl", "Verbatim balanced-brace HCL escape hatch"),
+        ],
+        Some("saml_client" | "saml_idp") => &[("hcl", "Verbatim balanced-brace HCL escape hatch")],
+        Some("client_scope") => &[
+            ("map", "Declare a protocol mapper attached to this scope"),
+            ("hcl", "Verbatim balanced-brace HCL escape hatch"),
+        ],
+        Some("idp") => &[
+            (
+                "map",
+                "Map IdP claim to a group or role (`map claim \"...\" == ... -> group.x`)",
+            ),
+            ("hcl", "Verbatim balanced-brace HCL escape hatch"),
+        ],
+        Some("user_profile") => &[("attribute", "Declare a Keycloak User Profile attribute")],
+        Some("localization") => &[(
+            "locale",
+            "Declare custom message bundle overrides for a locale",
+        )],
+        Some("ldap") => &[
+            (
+                "map_attr",
+                "Map an LDAP attribute to a Keycloak user attribute",
+            ),
+            ("sync_groups", "Configure LDAP group synchronization"),
+        ],
+        Some("authorization") => &[
+            ("resource", "Declare a protected authorization resource"),
+            ("role_policy", "Declare a role-based authorization policy"),
+            (
+                "permission",
+                "Declare an authorization permission binding resources/scopes to policies",
+            ),
+        ],
+        Some("access_gate") => &[(
+            "gate",
+            "Gate a client behind a role & group (`gate client.<id> as \"app\"`)",
+        )],
+        Some("flow" | "subflow") => &[
+            ("required", "Step must succeed (`REQUIRED`)"),
+            ("alternative", "Alternative branch (`ALTERNATIVE`)"),
+            ("conditional", "Conditional subflow (`CONDITIONAL`)"),
+            ("disabled", "Disabled step (`DISABLED`)"),
+            ("subflow", "Nested authentication subflow"),
+        ],
+        Some("realm" | "template") => &[
+            (
+                "tokens",
+                "Token and SSO session lifespans (`5m`, `14d`, `60d`)",
+            ),
+            (
+                "themes",
+                "Configure login, account, and email themes separately",
+            ),
+            (
+                "roles",
+                "Declare realm roles (supports `{ composite = [...] }`)",
+            ),
+            ("group", "Declare a group tree with role bindings"),
+            ("client", "Declare an OIDC or SAML client"),
+            ("client_scope", "Declare a reusable OIDC client scope"),
+            ("flow", "Declare an authentication flow"),
+            ("flow_bindings", "Bind default realm authentication flows"),
+            ("required_action", "Configure a realm required action"),
+            ("access_gate", "Declare per-app access gating"),
+            ("idp", "Declare an Identity Provider"),
+            ("smtp", "Configure realm SMTP server"),
+            ("password_policy", "Structured password policy"),
+            ("otp_policy", "TOTP/HOTP policy"),
+            ("brute_force", "Brute-force detection policy"),
+            ("webauthn", "WebAuthn 2FA policy"),
+            ("webauthn_passwordless", "WebAuthn passwordless policy"),
+            ("events", "Login & admin events"),
+            ("user_profile", "Declarative Keycloak User Profile schema"),
+            (
+                "localization",
+                "Realm internationalization & custom message bundles",
+            ),
+            ("organization", "Keycloak 26+ Organization"),
+            ("ldap", "LDAP user federation provider"),
+            ("user", "Optional declarative user (e.g. seed/service user)"),
+            ("moved", "Emit an OpenTofu `moved {}` block"),
+            ("import", "Emit an OpenTofu `import {}` block"),
+            ("hcl", "Verbatim HCL inside `keycloak_realm`"),
+            (
+                "hcl_resource",
+                "Verbatim sibling HCL resource in `<realm>.gen.tf`",
+            ),
+        ],
+        None => &[
+            ("provider", "Configure `provider keycloak`"),
+            ("var", "Declare an OpenTofu input variable"),
+            ("template", "Declare a reusable `template realm <name>`"),
+            ("mixin", "Declare a reusable `mixin client <name>`"),
+            ("flow", "Declare a reusable `flow template <name>(...)`"),
+            ("realm", "Declare a Keycloak realm"),
+            (
+                "moved",
+                "Emit an OpenTofu `moved {}` block into `migrations.gen.tf`",
+            ),
+            (
+                "import",
+                "Emit an OpenTofu `import {}` block into `migrations.gen.tf`",
+            ),
+            (
+                "hcl",
+                "Verbatim HCL block (`hcl { ... }` or `hcl in realm.<x> { ... }`)",
+            ),
+        ],
+        _ => &[],
     }
 }

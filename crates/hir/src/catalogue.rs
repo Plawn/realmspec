@@ -1,6 +1,7 @@
-//! Typed catalogue of Keycloak authenticators, client archetypes, and duration formatting.
+//! Typed catalogue of Keycloak authenticators, client archetypes, IdP kinds, OpenTofu variable
+//! types, built-in OIDC scopes, and duration formatting.
 //!
-//! Shared by `hir` validation in v1 and future LSP autocomplete/hover in v2.
+//! Shared by HIR lowering, LSP autocomplete/hover, and `realmspec schema`.
 
 /// Specification of a built-in Keycloak authenticator exposed in `.realm` flows.
 #[derive(Debug, Clone, Copy)]

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use realmspec_source::Span;
 
-use crate::ids::{ClientId, IdpAlias, RealmName, RoleName};
+use crate::ids::{ClientId, GroupPath, IdpAlias, RealmName, RoleName};
 use crate::model::HclExpr;
 
 #[derive(Debug, Clone)]
@@ -10,6 +10,8 @@ pub enum HirIdpOrigin {
     SameInstanceRealm {
         source_realm: RealmName,
         broker_client_id: ClientId,
+        /// Base URL template derived from `provider keycloak { url = ... }` (e.g. `${var.keycloak_url}`).
+        base_url: String,
     },
     ExternalIssuer {
         issuer: String,
@@ -61,8 +63,8 @@ pub struct IdpClaimGroupMapper {
     pub name: String,
     pub claim: String,
     pub expected_value: String,
-    /// Slash-prefixed Keycloak group path, e.g. `"/ledger-admins"`.
-    pub target_group_path: String,
+    /// Canonical group path without leading slash (e.g. `ledger-admins`).
+    pub target_group_path: GroupPath,
     pub sync_mode: String,
     pub regex: bool,
 }

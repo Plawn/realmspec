@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
+use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{LdapAttr, LdapGroupSyncAttr, OrgAttr, UserAttr};
+use crate::ids::RealmName;
 use crate::lower::LowerCtx;
 use crate::model::*;
 
@@ -240,31 +242,39 @@ impl LowerCtx {
                     if let Expr::List(items) = &attr.value.value {
                         for it in items {
                             self.pending_user_roles.push((
-                                realm_name.to_string(),
+                                RealmName::from(realm_name),
                                 username.clone(),
                                 it.clone(),
                             ));
                         }
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E105",
+                            "user `roles` must be a list of role references",
+                            attr.value.span,
+                        ));
                     }
                 }
                 Some(UserAttr::Groups) => {
                     if let Expr::List(items) = &attr.value.value {
                         for it in items {
                             self.pending_user_groups.push((
-                                realm_name.to_string(),
+                                RealmName::from(realm_name),
                                 username.clone(),
                                 it.clone(),
                             ));
                         }
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E105",
+                            "user `groups` must be a list of group references",
+                            attr.value.span,
+                        ));
                     }
                 }
                 Some(UserAttr::Attributes) => {
-                    if let Expr::Map(entries) = &attr.value.value {
-                        for (k, v) in entries {
-                            if let Some(vs) = self.expect_string_val(v) {
-                                user.attributes.insert(k.value.clone(), vs);
-                            }
-                        }
+                    if let Some(map) = self.expect_string_map(&attr.value) {
+                        user.attributes.extend(map);
                     }
                 }
                 None => self.warn_unknown_attr(

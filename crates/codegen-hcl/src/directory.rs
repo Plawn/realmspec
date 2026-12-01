@@ -97,7 +97,7 @@ pub(crate) fn emit_user(
         w.line("attributes = {");
         w.indent();
         for (k, v) in &user.attributes {
-            w.attr_key_str(k, v);
+            w.attr_str(k, v);
         }
         w.dedent();
         w.line("}");
@@ -144,5 +144,3 @@ pub(crate) fn emit_user(
         w.blank();
     }
 }
-
-// ── Deterministic HCL resource address helpers ──────────────────────────────

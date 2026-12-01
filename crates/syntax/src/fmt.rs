@@ -9,8 +9,19 @@ pub fn format_source(src: &str) -> String {
     let mut lines: Vec<FormattedLine> = Vec::new();
     let mut depth: usize = 0;
     let mut raw_hcl_start_depth: Option<usize> = None;
+    let mut in_block_comment = false;
+    let mut heredoc_delim: Option<String> = None;
 
     for raw_line in src.lines() {
+        // Inside an HCL heredoc (`<<EOF` / `<<-EOF`), preserve lines verbatim until delimiter
+        if let Some(delim) = &heredoc_delim {
+            if raw_line.trim() == delim {
+                heredoc_delim = None;
+            }
+            lines.push(FormattedLine::Verbatim(raw_line.to_string()));
+            continue;
+        }
+
         let trimmed = raw_line.trim();
 
         if trimmed.is_empty() {
@@ -18,14 +29,20 @@ pub fn format_source(src: &str) -> String {
             continue;
         }
 
-        // Track raw `hcl { ... }` / `hcl_resource { ... }` blocks verbatim (re-indented cleanly)
+        // Track raw `hcl { ... }` / `hcl_resource { ... }` blocks cleanly
         if let Some(base_depth) = raw_hcl_start_depth {
-            let leading_closes = count_leading_closers(trimmed);
+            let leading_closes = if in_block_comment {
+                0
+            } else {
+                count_leading_closers(trimmed)
+            };
             let line_depth = depth.saturating_sub(leading_closes);
-            let delta = brace_delta(trimmed);
+            let (delta, opened_heredoc) = brace_delta(trimmed, &mut in_block_comment);
             depth = (depth as isize + delta).max(0) as usize;
             if depth <= base_depth {
                 raw_hcl_start_depth = None;
+            } else if let Some(delim) = opened_heredoc {
+                heredoc_delim = Some(delim);
             }
             lines.push(FormattedLine::Raw {
                 indent: line_depth,
@@ -34,14 +51,18 @@ pub fn format_source(src: &str) -> String {
             continue;
         }
 
-        let leading_closes = count_leading_closers(trimmed);
+        let leading_closes = if in_block_comment {
+            0
+        } else {
+            count_leading_closers(trimmed)
+        };
         let line_depth = depth.saturating_sub(leading_closes);
 
         let is_comment = trimmed.starts_with('#') || trimmed.starts_with("//");
-        let opens_raw_hcl = !is_comment && line_opens_raw_hcl(trimmed);
+        let opens_raw_hcl = !is_comment && !in_block_comment && line_opens_raw_hcl(trimmed);
 
         if !is_comment {
-            if let Some((lhs, op, rhs)) = split_alignable_assign(trimmed) {
+            if !in_block_comment && let Some((lhs, op, rhs)) = split_alignable_assign(trimmed) {
                 lines.push(FormattedLine::Assign {
                     indent: line_depth,
                     lhs: lhs.to_string(),
@@ -54,7 +75,7 @@ pub fn format_source(src: &str) -> String {
                     text: trimmed.to_string(),
                 });
             }
-            let delta = brace_delta(trimmed);
+            let (delta, _) = brace_delta(trimmed, &mut in_block_comment);
             let new_depth = (depth as isize + delta).max(0) as usize;
             if opens_raw_hcl && new_depth > depth {
                 raw_hcl_start_depth = Some(depth);
@@ -125,6 +146,12 @@ pub fn format_source(src: &str) -> String {
                 }
                 i = end;
             }
+            FormattedLine::Verbatim(raw) => {
+                out.push_str(raw);
+                out.push('\n');
+                prev_blank = false;
+                i += 1;
+            }
             FormattedLine::Text { indent, text }
             | FormattedLine::Comment { indent, text }
             | FormattedLine::Raw { indent, text } => {
@@ -148,6 +175,7 @@ pub fn format_source(src: &str) -> String {
 
 enum FormattedLine {
     Blank,
+    Verbatim(String),
     Comment {
         indent: usize,
         text: String,
@@ -192,13 +220,40 @@ fn count_leading_closers(line: &str) -> usize {
 }
 
 fn line_opens_raw_hcl(trimmed: &str) -> bool {
-    if !trimmed.ends_with('{') {
+    let code = strip_trailing_comment(trimmed).trim_end();
+    if !code.ends_with('{') {
         return false;
     }
-    trimmed.starts_with("hcl ")
-        || trimmed == "hcl{"
-        || trimmed.starts_with("hcl_resource ")
-        || trimmed == "hcl_resource{"
+    code.starts_with("hcl ")
+        || code == "hcl{"
+        || code.starts_with("hcl_resource ")
+        || code == "hcl_resource{"
+}
+
+fn strip_trailing_comment(line: &str) -> &str {
+    let bytes = line.as_bytes();
+    let mut in_str = false;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && in_str {
+            escaped = true;
+        } else if b == b'"' {
+            in_str = !in_str;
+        } else if !in_str
+            && (b == b'#' || (b == b'/' && matches!(bytes.get(i + 1), Some(b'/') | Some(b'*'))))
+        {
+            return &line[..i];
+        }
+        i += 1;
+    }
+    line
 }
 
 /// Split `key = value` or `key += value` when it's a single-line assignment (not a block header).
@@ -269,15 +324,25 @@ fn split_alignable_assign(line: &str) -> Option<(&str, &'static str, &str)> {
     None
 }
 
-fn brace_delta(line: &str) -> isize {
+fn brace_delta(line: &str, in_block_comment: &mut bool) -> (isize, Option<String>) {
     let bytes = line.as_bytes();
     let mut delta = 0isize;
     let mut in_str = false;
     let mut escaped = false;
+    let mut heredoc: Option<String> = None;
     let mut i = 0;
 
     while i < bytes.len() {
         let b = bytes[i];
+        if *in_block_comment {
+            if b == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                *in_block_comment = false;
+                i += 2;
+            } else {
+                i += 1;
+            }
+            continue;
+        }
         if escaped {
             escaped = false;
             i += 1;
@@ -297,6 +362,29 @@ fn brace_delta(line: &str) -> isize {
             if b == b'#' || (b == b'/' && bytes.get(i + 1) == Some(&b'/')) {
                 break;
             }
+            if b == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                *in_block_comment = true;
+                i += 2;
+                continue;
+            }
+            // Detect HCL heredoc start (`<<EOF` or `<<-EOF`)
+            if b == b'<' && bytes.get(i + 1) == Some(&b'<') {
+                let mut start = i + 2;
+                if bytes.get(start) == Some(&b'-') {
+                    start += 1;
+                }
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                {
+                    end += 1;
+                }
+                if end > start {
+                    heredoc = Some(line[start..end].to_string());
+                    i = end;
+                    continue;
+                }
+            }
             match b {
                 b'{' | b'[' | b'(' => delta += 1,
                 b'}' | b']' | b')' => delta -= 1,
@@ -305,7 +393,7 @@ fn brace_delta(line: &str) -> isize {
         }
         i += 1;
     }
-    delta
+    (delta, heredoc)
 }
 
 #[cfg(test)]

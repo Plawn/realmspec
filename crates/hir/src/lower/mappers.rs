@@ -68,7 +68,27 @@ impl LowerCtx {
                     ),
                 },
                 ClientItem::Hcl(s) => sc.hcl_blocks.push(s.value.clone()),
-                _ => {}
+                ClientItem::Roles(r) => {
+                    self.diags.push(Diagnostic::error(
+                        "E106",
+                        "`roles` blocks are not supported inside SAML clients",
+                        r.span,
+                    ));
+                }
+                ClientItem::Map(m) => {
+                    self.diags.push(Diagnostic::error(
+                        "E106",
+                        "OIDC `map` mappers are not supported inside SAML clients",
+                        m.span,
+                    ));
+                }
+                ClientItem::Authorization(a) => {
+                    self.diags.push(Diagnostic::error(
+                        "E106",
+                        "`authorization` blocks are not supported inside SAML clients",
+                        a.span,
+                    ));
+                }
             }
         }
         self.program.symbols.define_with_doc(
@@ -160,12 +180,18 @@ impl LowerCtx {
                         if let Expr::List(items) = &attr.value.value {
                             for it in items {
                                 self.pending_authz_policy_roles.push((
-                                    realm_name.to_string(),
-                                    client.id.as_str().to_string(),
+                                    RealmName::from(realm_name),
+                                    client.id.clone(),
                                     pol_idx,
                                     it.clone(),
                                 ));
                             }
+                        } else {
+                            self.diags.push(Diagnostic::error(
+                                "E105",
+                                "`role_policy` `roles` must be a list of role references",
+                                attr.value.span,
+                            ));
                         }
                     }
                     None => self.warn_unknown_attr(

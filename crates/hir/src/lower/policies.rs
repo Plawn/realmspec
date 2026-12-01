@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use realmspec_source::{Diagnostic, Spanned};
+use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{
@@ -37,17 +37,13 @@ impl LowerCtx {
                     }
                 }
                 Some(RequiredActionAttr::Priority) => {
-                    if let Expr::Int(i) = attr.value.value {
+                    if let Some(i) = self.expect_int_val(&attr.value) {
                         priority = Some(i);
                     }
                 }
                 Some(RequiredActionAttr::Config) => {
-                    if let Expr::Map(entries) = &attr.value.value {
-                        for (k, v) in entries {
-                            if let Some(vs) = self.expect_string_val(v) {
-                                config.insert(k.value.clone(), vs);
-                            }
-                        }
+                    if let Some(map) = self.expect_string_map(&attr.value) {
+                        config.extend(map);
                     }
                 }
                 None => self.warn_unknown_attr(
@@ -85,13 +81,22 @@ impl LowerCtx {
         let mut password = None;
 
         for attr in &block.attrs {
-            let expr = self.lower_hcl_expr(&attr.value, &HashMap::new());
             match SmtpAttr::from_path(&attr.path) {
-                Some(SmtpAttr::Host) => host = Some(expr),
-                Some(SmtpAttr::Port) => port = Some(expr),
-                Some(SmtpAttr::From) => from = Some(expr),
-                Some(SmtpAttr::FromName) => from_display_name = Some(expr),
-                Some(SmtpAttr::ReplyTo) => reply_to = Some(expr),
+                Some(SmtpAttr::Host) => {
+                    host = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(SmtpAttr::Port) => {
+                    port = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(SmtpAttr::From) => {
+                    from = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(SmtpAttr::FromName) => {
+                    from_display_name = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(SmtpAttr::ReplyTo) => {
+                    reply_to = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
                 Some(SmtpAttr::Ssl) => {
                     if let Some(b) = self.expect_bool_val(&attr.value) {
                         ssl = b;
@@ -102,8 +107,12 @@ impl LowerCtx {
                         starttls = b;
                     }
                 }
-                Some(SmtpAttr::Username) => username = Some(expr),
-                Some(SmtpAttr::Password) => password = Some(expr),
+                Some(SmtpAttr::Username) => {
+                    username = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(SmtpAttr::Password) => {
+                    password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
                 None => self.warn_unknown_attr(&attr.path, "smtp", SmtpAttr::SPECS),
             }
         }
@@ -137,27 +146,27 @@ impl LowerCtx {
         for attr in &block.attrs {
             match PasswordPolicyAttr::from_path(&attr.path) {
                 Some(PasswordPolicyAttr::MinLength) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("length({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::UpperCase) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("upperCase({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::LowerCase) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("lowerCase({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::Digits) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("digits({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::SpecialChars) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("specialChars({n})"));
                     }
                 }
@@ -172,17 +181,17 @@ impl LowerCtx {
                     }
                 }
                 Some(PasswordPolicyAttr::History) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("passwordHistory({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::ExpireDays) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("forceExpiredPasswordChange({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::HashIterations) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         parts.push(format!("hashIterations({n})"));
                     }
                 }
@@ -225,22 +234,22 @@ impl LowerCtx {
                     }
                 }
                 Some(OtpPolicyAttr::Digits) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         policy.digits = n;
                     }
                 }
-                Some(OtpPolicyAttr::Period) => match attr.value.value {
-                    Expr::Duration { seconds, .. } => policy.period = seconds as i64,
-                    Expr::Int(n) => policy.period = n,
-                    _ => {}
-                },
+                Some(OtpPolicyAttr::Period) => {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
+                        policy.period = n;
+                    }
+                }
                 Some(OtpPolicyAttr::LookAhead) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         policy.look_ahead_window = n;
                     }
                 }
                 Some(OtpPolicyAttr::InitialCounter) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         policy.initial_counter = n;
                     }
                 }
@@ -263,11 +272,6 @@ impl LowerCtx {
             failure_reset_time_seconds: 43_200,
         };
         for attr in &block.attrs {
-            let secs = |e: &Spanned<Expr>| match e.value {
-                Expr::Duration { seconds, .. } => Some(seconds as i64),
-                Expr::Int(n) => Some(n),
-                _ => None,
-            };
             match BruteForceAttr::from_path(&attr.path) {
                 Some(BruteForceAttr::PermanentLockout) => {
                     if let Some(b) = self.expect_bool_val(&attr.value) {
@@ -275,32 +279,32 @@ impl LowerCtx {
                     }
                 }
                 Some(BruteForceAttr::MaxFailures) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         bf.max_login_failures = n;
                     }
                 }
                 Some(BruteForceAttr::WaitIncrement) => {
-                    if let Some(n) = secs(&attr.value) {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
                         bf.wait_increment_seconds = n;
                     }
                 }
                 Some(BruteForceAttr::MaxWait) => {
-                    if let Some(n) = secs(&attr.value) {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
                         bf.max_failure_wait_seconds = n;
                     }
                 }
                 Some(BruteForceAttr::MinQuickLoginWait) => {
-                    if let Some(n) = secs(&attr.value) {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
                         bf.minimum_quick_login_wait_seconds = n;
                     }
                 }
                 Some(BruteForceAttr::QuickLoginCheckMs) => {
-                    if let Expr::Int(n) = attr.value.value {
+                    if let Some(n) = self.expect_int_val(&attr.value) {
                         bf.quick_login_check_milli_seconds = n;
                     }
                 }
                 Some(BruteForceAttr::FailureResetTime) => {
-                    if let Some(n) = secs(&attr.value) {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
                         bf.failure_reset_time_seconds = n;
                     }
                 }
@@ -386,11 +390,11 @@ impl LowerCtx {
                         ev.events_enabled = b;
                     }
                 }
-                Some(EventsAttr::Expiration) => match attr.value.value {
-                    Expr::Duration { seconds, .. } => ev.events_expiration = Some(seconds as i64),
-                    Expr::Int(n) => ev.events_expiration = Some(n),
-                    _ => {}
-                },
+                Some(EventsAttr::Expiration) => {
+                    if let Some(n) = self.expect_duration_secs(&attr.value) {
+                        ev.events_expiration = Some(n);
+                    }
+                }
                 Some(EventsAttr::AdminEvents) => {
                     if let Some(b) = self.expect_bool_val(&attr.value) {
                         ev.admin_events_enabled = b;

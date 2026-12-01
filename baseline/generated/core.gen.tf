@@ -62,7 +62,7 @@ resource "keycloak_role" "core__role__infra_admin" {
   description = "Accès aux outils infra protégés (VictoriaMetrics via oauth2-proxy)"
 }
 
-# ── Clients OIDC ─────────────────────────────────────────────
+# ── OIDC clients ─────────────────────────────────────────────
 
 resource "keycloak_openid_client" "core__client__boards" {
   realm_id = keycloak_realm.core.id
@@ -120,7 +120,7 @@ resource "keycloak_role" "core__client__boards__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__boards.id
   name = "access"
-  description = "Autorisé à se connecter à Boards (boards-mcp)"
+  description = "Allowed to sign in to Boards (boards-mcp)"
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "core__client__boards__aud__boards_audience__1" {
@@ -186,7 +186,7 @@ resource "keycloak_role" "core__client__catalog__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__catalog.id
   name = "access"
-  description = "Autorisé à se connecter à Catalog"
+  description = "Allowed to sign in to Catalog"
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "core__client__catalog__aud__catalog_audience__1" {
@@ -260,7 +260,7 @@ resource "keycloak_role" "core__client__forge__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__forge.id
   name = "access"
-  description = "Autorisé à se connecter à Forge"
+  description = "Allowed to sign in to Forge"
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "core__client__forge__aud__forge_audience__1" {
@@ -354,7 +354,7 @@ resource "keycloak_role" "core__client__gitea__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__gitea.id
   name = "access"
-  description = "Autorisé à se connecter à Gitea"
+  description = "Allowed to sign in to Gitea"
 }
 
 resource "keycloak_openid_client" "core__client__grafana" {
@@ -397,7 +397,7 @@ resource "keycloak_role" "core__client__grafana__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__grafana.id
   name = "access"
-  description = "Autorisé à se connecter à Grafana"
+  description = "Allowed to sign in to Grafana"
 }
 
 resource "keycloak_openid_user_realm_role_protocol_mapper" "core__client__grafana__roles__roles__1" {
@@ -435,7 +435,7 @@ resource "keycloak_role" "core__client__ledger_broker__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__ledger_broker.id
   name = "access"
-  description = "Autorisé à se connecter à ledger (broker)"
+  description = "Allowed to sign in to ledger (broker)"
 }
 
 resource "keycloak_openid_group_membership_protocol_mapper" "core__client__ledger_broker__groups__groups__1" {
@@ -475,7 +475,7 @@ resource "keycloak_role" "core__client__orbit_broker__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__orbit_broker.id
   name = "access"
-  description = "Autorisé à se connecter à Orbit (connexion via acme.example)"
+  description = "Allowed to sign in to Orbit (connexion via acme.example)"
 }
 
 resource "keycloak_openid_client" "core__client__portainer" {
@@ -519,7 +519,7 @@ resource "keycloak_role" "core__client__portainer__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__portainer.id
   name = "access"
-  description = "Autorisé à se connecter à Portainer"
+  description = "Allowed to sign in to Portainer"
 }
 
 resource "keycloak_openid_client" "core__client__radar" {
@@ -576,7 +576,7 @@ resource "keycloak_role" "core__client__radar__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__radar.id
   name = "access"
-  description = "Autorisé à se connecter à Radar"
+  description = "Allowed to sign in to Radar"
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "core__client__radar__aud__radar_audience__1" {
@@ -638,7 +638,7 @@ resource "keycloak_role" "core__client__victoriametrics__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__victoriametrics.id
   name = "access"
-  description = "Autorisé à se connecter à Monitoring (metrics, logs, orbit-dashboard, status)"
+  description = "Allowed to sign in to Monitoring (metrics, logs, orbit-dashboard, status)"
 }
 
 resource "keycloak_openid_client" "core__client__voyage" {
@@ -683,7 +683,7 @@ resource "keycloak_role" "core__client__voyage__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__voyage.id
   name = "access"
-  description = "Autorisé à se connecter à Voyage"
+  description = "Allowed to sign in to Voyage"
 }
 
 resource "keycloak_openid_audience_protocol_mapper" "core__client__voyage__aud__voyage_audience__1" {
@@ -736,7 +736,7 @@ resource "keycloak_role" "core__client__wg_portal__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__wg_portal.id
   name = "access"
-  description = "Autorisé à se connecter à VPN WireGuard"
+  description = "Allowed to sign in to VPN WireGuard"
 }
 
 # ── Groups ─────────────────────────────────────────────
@@ -962,7 +962,7 @@ resource "keycloak_group_roles" "core__group__infra_editors" {
 resource "keycloak_authentication_flow" "core__flow__gated_boards" {
   realm_id = keycloak_realm.core.id
   alias = "gated-boards"
-  description = "Login navigateur réservé au rôle boards.access (géré par realmspec)"
+  description = "Browser login restricted to role boards.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_boards__sf__1" {
@@ -1076,7 +1076,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_boards__e
 resource "keycloak_authentication_flow" "core__flow__gated_catalog" {
   realm_id = keycloak_realm.core.id
   alias = "gated-catalog"
-  description = "Login navigateur réservé au rôle catalog.access (géré par realmspec)"
+  description = "Browser login restricted to role catalog.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_catalog__sf__1" {
@@ -1190,7 +1190,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_catalog__
 resource "keycloak_authentication_flow" "core__flow__gated_forge" {
   realm_id = keycloak_realm.core.id
   alias = "gated-forge"
-  description = "Login navigateur réservé au rôle forge.access (géré par realmspec)"
+  description = "Browser login restricted to role forge.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_forge__sf__1" {
@@ -1304,7 +1304,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_forge__ex
 resource "keycloak_authentication_flow" "core__flow__gated_gitea" {
   realm_id = keycloak_realm.core.id
   alias = "gated-gitea"
-  description = "Login navigateur réservé au rôle gitea.access (géré par realmspec)"
+  description = "Browser login restricted to role gitea.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_gitea__sf__1" {
@@ -1418,7 +1418,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_gitea__ex
 resource "keycloak_authentication_flow" "core__flow__gated_grafana" {
   realm_id = keycloak_realm.core.id
   alias = "gated-grafana"
-  description = "Login navigateur réservé au rôle grafana.access (géré par realmspec)"
+  description = "Browser login restricted to role grafana.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_grafana__sf__1" {
@@ -1532,7 +1532,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_grafana__
 resource "keycloak_authentication_flow" "core__flow__gated_ledger" {
   realm_id = keycloak_realm.core.id
   alias = "gated-ledger"
-  description = "Login navigateur réservé au rôle ledger-broker.access (géré par realmspec)"
+  description = "Browser login restricted to role ledger-broker.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_ledger__sf__1" {
@@ -1646,7 +1646,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_ledger__e
 resource "keycloak_authentication_flow" "core__flow__gated_monitoring" {
   realm_id = keycloak_realm.core.id
   alias = "gated-monitoring"
-  description = "Login navigateur réservé au rôle victoriametrics.access (géré par realmspec)"
+  description = "Browser login restricted to role victoriametrics.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_monitoring__sf__1" {
@@ -1760,7 +1760,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_monitorin
 resource "keycloak_authentication_flow" "core__flow__gated_orbit" {
   realm_id = keycloak_realm.core.id
   alias = "gated-orbit"
-  description = "Login navigateur réservé au rôle orbit-broker.access (géré par realmspec)"
+  description = "Browser login restricted to role orbit-broker.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_orbit__sf__1" {
@@ -1874,7 +1874,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_orbit__ex
 resource "keycloak_authentication_flow" "core__flow__gated_portainer" {
   realm_id = keycloak_realm.core.id
   alias = "gated-portainer"
-  description = "Login navigateur réservé au rôle portainer.access (géré par realmspec)"
+  description = "Browser login restricted to role portainer.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_portainer__sf__1" {
@@ -1988,7 +1988,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_portainer
 resource "keycloak_authentication_flow" "core__flow__gated_radar" {
   realm_id = keycloak_realm.core.id
   alias = "gated-radar"
-  description = "Login navigateur réservé au rôle radar.access (géré par realmspec)"
+  description = "Browser login restricted to role radar.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_radar__sf__1" {
@@ -2102,7 +2102,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_radar__ex
 resource "keycloak_authentication_flow" "core__flow__gated_voyage" {
   realm_id = keycloak_realm.core.id
   alias = "gated-voyage"
-  description = "Login navigateur réservé au rôle voyage.access (géré par realmspec)"
+  description = "Browser login restricted to role voyage.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_voyage__sf__1" {
@@ -2216,7 +2216,7 @@ resource "keycloak_authentication_execution_config" "core__flow__gated_voyage__e
 resource "keycloak_authentication_flow" "core__flow__gated_vpn" {
   realm_id = keycloak_realm.core.id
   alias = "gated-vpn"
-  description = "Login navigateur réservé au rôle wg-portal.access (géré par realmspec)"
+  description = "Browser login restricted to role wg-portal.access (managed by realmspec)"
 }
 
 resource "keycloak_authentication_subflow" "core__flow__gated_vpn__sf__1" {

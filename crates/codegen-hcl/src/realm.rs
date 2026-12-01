@@ -16,7 +16,105 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
     let r_addr = tf_ident(&[&realm.name]);
     let realm_id_ref = format!("keycloak_realm.{r_addr}.id");
 
-    // ── Realm resource ──────────────────────────────────────────────────────
+    emit_realm_resource(&mut w, realm, &r_addr);
+    emit_builtin_lookups(&mut w, realm, &realm_id_ref);
+    emit_roles_and_defaults(&mut w, realm, &realm_id_ref);
+
+    if !realm.client_scopes.is_empty() {
+        w.blank();
+        w.section("Client scopes");
+        for scope in realm.client_scopes.values() {
+            emit_client_scope(&mut w, &realm.name, &realm_id_ref, scope);
+        }
+    }
+
+    if !realm.clients.is_empty() {
+        w.blank();
+        w.section("OIDC clients");
+        for client in realm.clients.values() {
+            emit_client(&mut w, realm, &realm_id_ref, client);
+        }
+    }
+
+    emit_groups(&mut w, realm, &realm_id_ref);
+
+    if !realm.flows.is_empty() {
+        w.blank();
+        w.section("Authentication flows");
+        for flow in realm.flows.values() {
+            emit_flow(&mut w, &realm.name, &realm_id_ref, flow);
+        }
+    }
+
+    emit_flow_bindings(&mut w, realm, &realm_id_ref);
+    emit_required_actions(&mut w, realm, &realm_id_ref);
+    emit_events(&mut w, realm, &realm_id_ref);
+
+    if !realm.idps.is_empty() || !realm.saml_idps.is_empty() {
+        w.blank();
+        w.section("Identity providers");
+        for idp in realm.idps.values() {
+            emit_idp(&mut w, &realm.name, &realm_id_ref, idp);
+        }
+        for sidp in realm.saml_idps.values() {
+            emit_saml_idp(&mut w, &realm.name, &realm_id_ref, sidp);
+        }
+    }
+
+    if !realm.saml_clients.is_empty() {
+        w.blank();
+        w.section("SAML clients");
+        for sc in realm.saml_clients.values() {
+            emit_saml_client(&mut w, &realm.name, &realm_id_ref, sc);
+        }
+    }
+
+    if let Some(up) = &realm.user_profile {
+        w.blank();
+        w.section("User profile");
+        emit_user_profile(&mut w, &realm.name, &realm_id_ref, up);
+    }
+
+    emit_localization(&mut w, realm, &realm_id_ref);
+    emit_organizations(&mut w, realm, &realm_id_ref);
+
+    if !realm.ldap_providers.is_empty() {
+        w.blank();
+        w.section("LDAP user federation");
+        for ldap in realm.ldap_providers.values() {
+            emit_ldap(&mut w, &realm.name, &realm_id_ref, ldap);
+        }
+    }
+
+    if !realm.users.is_empty() {
+        w.blank();
+        w.section("Users");
+        for user in realm.users.values() {
+            emit_user(&mut w, &realm.name, &realm_id_ref, user);
+        }
+    }
+
+    if !realm.hcl_resources.is_empty() {
+        w.blank();
+        w.section("Raw HCL");
+        for (i, block) in realm.hcl_resources.iter().enumerate() {
+            if i > 0 {
+                w.blank();
+            }
+            w.indented_snippet(block);
+        }
+    }
+
+    if !realm.moved_blocks.is_empty() || !realm.import_blocks.is_empty() {
+        w.blank();
+        w.section("Migrations");
+        emit_migrations(&mut w, &realm.moved_blocks, &realm.import_blocks);
+    }
+
+    w.finish()
+}
+
+fn emit_realm_resource(w: &mut HclWriter, realm: &Realm, r_addr: &TfAddr) {
     w.section(&format!("Realm `{}`", realm.name));
     w.line(&format!("resource \"keycloak_realm\" \"{r_addr}\" {{"));
     w.indent();
@@ -76,84 +174,27 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
 
     if let Some(smtp) = &realm.smtp {
         w.blank();
-        w.line("smtp_server {");
-        w.indent();
-        w.attr_expr("host", &smtp.host);
-        if let Some(port) = &smtp.port {
-            w.attr_expr("port", port);
-        }
-        w.attr_expr("from", &smtp.from);
-        if let Some(dn) = &smtp.from_display_name {
-            w.attr_expr("from_display_name", dn);
-        }
-        if let Some(rt) = &smtp.reply_to {
-            w.attr_expr("reply_to", rt);
-        }
-        if smtp.ssl {
-            w.attr_bool("ssl", true);
-        }
-        if smtp.starttls {
-            w.attr_bool("starttls", true);
-        }
-        if let (Some(u), Some(p)) = (&smtp.username, &smtp.password) {
-            w.line("auth {");
-            w.indent();
-            w.attr_expr("username", u);
-            w.attr_expr("password", p);
-            w.dedent();
-            w.line("}");
-        }
-        w.dedent();
-        w.line("}");
+        emit_smtp_block(w, smtp);
     }
 
     if let Some(otp) = &realm.otp_policy {
         w.blank();
-        w.line("otp_policy {");
-        w.indent();
-        w.attr_str("type", &otp.otp_type);
-        w.attr_str("algorithm", &otp.algorithm);
-        w.attr_int("digits", otp.digits);
-        w.attr_int("period", otp.period);
-        w.attr_int("look_ahead_window", otp.look_ahead_window);
-        w.attr_int("initial_counter", otp.initial_counter);
-        w.dedent();
-        w.line("}");
+        emit_otp_block(w, otp);
     }
 
     if let Some(bf) = &realm.brute_force {
         w.blank();
-        w.line("security_defenses {");
-        w.indent();
-        w.line("brute_force_detection {");
-        w.indent();
-        w.attr_bool("permanent_lockout", bf.permanent_lockout);
-        w.attr_int("max_login_failures", bf.max_login_failures);
-        w.attr_int("wait_increment_seconds", bf.wait_increment_seconds);
-        w.attr_int("max_failure_wait_seconds", bf.max_failure_wait_seconds);
-        w.attr_int(
-            "minimum_quick_login_wait_seconds",
-            bf.minimum_quick_login_wait_seconds,
-        );
-        w.attr_int(
-            "quick_login_check_milli_seconds",
-            bf.quick_login_check_milli_seconds,
-        );
-        w.attr_int("failure_reset_time_seconds", bf.failure_reset_time_seconds);
-        w.dedent();
-        w.line("}");
-        w.dedent();
-        w.line("}");
+        emit_brute_force_block(w, bf);
     }
 
     if let Some(wa) = &realm.webauthn {
         w.blank();
-        emit_webauthn_block(&mut w, "web_authn_policy", wa);
+        emit_webauthn_block(w, "web_authn_policy", wa);
     }
 
     if let Some(wa) = &realm.webauthn_passwordless {
         w.blank();
-        emit_webauthn_block(&mut w, "web_authn_passwordless_policy", wa);
+        emit_webauthn_block(w, "web_authn_passwordless_policy", wa);
     }
 
     if let Some(loc) = &realm.localization {
@@ -177,44 +218,116 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
     }
     w.dedent();
     w.line("}");
+}
 
-    // ── Built-in data lookups (e.g. realm-management.realm-admin) ───────────
-    if !realm.builtin_roles.is_empty() {
-        w.blank();
-        w.section("Built-in Keycloak lookups");
-        let builtin_clients: BTreeSet<&str> = realm
-            .builtin_roles
-            .iter()
-            .map(|(cid, _)| cid.as_str())
-            .collect();
-        for cid in builtin_clients {
-            let d_addr = tf_ident(&[&realm.name, "builtin", cid]);
-            w.line(&format!("data \"keycloak_openid_client\" \"{d_addr}\" {{"));
-            w.indent();
-            w.attr_raw("realm_id", &realm_id_ref);
-            w.attr_str("client_id", cid);
-            w.dedent();
-            w.line("}");
-            w.blank();
-        }
-        for (cid, rname) in &realm.builtin_roles {
-            let c_addr = tf_ident(&[&realm.name, "builtin", cid]);
-            let r_d_addr = tf_ident(&[&realm.name, "builtin", cid, rname]);
-            w.line(&format!("data \"keycloak_role\" \"{r_d_addr}\" {{"));
-            w.indent();
-            w.attr_raw("realm_id", &realm_id_ref);
-            w.attr_raw(
-                "client_id",
-                &format!("data.keycloak_openid_client.{c_addr}.id"),
-            );
-            w.attr_str("name", rname);
-            w.dedent();
-            w.line("}");
-            w.blank();
-        }
+fn emit_smtp_block(w: &mut HclWriter, smtp: &SmtpConfig) {
+    w.line("smtp_server {");
+    w.indent();
+    w.attr_expr("host", &smtp.host);
+    if let Some(port) = &smtp.port {
+        w.attr_expr("port", port);
     }
+    w.attr_expr("from", &smtp.from);
+    if let Some(dn) = &smtp.from_display_name {
+        w.attr_expr("from_display_name", dn);
+    }
+    if let Some(rt) = &smtp.reply_to {
+        w.attr_expr("reply_to", rt);
+    }
+    if smtp.ssl {
+        w.attr_bool("ssl", true);
+    }
+    if smtp.starttls {
+        w.attr_bool("starttls", true);
+    }
+    if let (Some(u), Some(p)) = (&smtp.username, &smtp.password) {
+        w.line("auth {");
+        w.indent();
+        w.attr_expr("username", u);
+        w.attr_expr("password", p);
+        w.dedent();
+        w.line("}");
+    }
+    w.dedent();
+    w.line("}");
+}
 
-    // ── Realm roles ─────────────────────────────────────────────────────────
+fn emit_otp_block(w: &mut HclWriter, otp: &OtpPolicy) {
+    w.line("otp_policy {");
+    w.indent();
+    w.attr_str("type", &otp.otp_type);
+    w.attr_str("algorithm", &otp.algorithm);
+    w.attr_int("digits", otp.digits);
+    w.attr_int("period", otp.period);
+    w.attr_int("look_ahead_window", otp.look_ahead_window);
+    w.attr_int("initial_counter", otp.initial_counter);
+    w.dedent();
+    w.line("}");
+}
+
+fn emit_brute_force_block(w: &mut HclWriter, bf: &BruteForcePolicy) {
+    w.line("security_defenses {");
+    w.indent();
+    w.line("brute_force_detection {");
+    w.indent();
+    w.attr_bool("permanent_lockout", bf.permanent_lockout);
+    w.attr_int("max_login_failures", bf.max_login_failures);
+    w.attr_int("wait_increment_seconds", bf.wait_increment_seconds);
+    w.attr_int("max_failure_wait_seconds", bf.max_failure_wait_seconds);
+    w.attr_int(
+        "minimum_quick_login_wait_seconds",
+        bf.minimum_quick_login_wait_seconds,
+    );
+    w.attr_int(
+        "quick_login_check_milli_seconds",
+        bf.quick_login_check_milli_seconds,
+    );
+    w.attr_int("failure_reset_time_seconds", bf.failure_reset_time_seconds);
+    w.dedent();
+    w.line("}");
+    w.dedent();
+    w.line("}");
+}
+
+fn emit_builtin_lookups(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    if realm.builtin_roles.is_empty() {
+        return;
+    }
+    w.blank();
+    w.section("Built-in Keycloak lookups");
+    let builtin_clients: BTreeSet<&str> = realm
+        .builtin_roles
+        .iter()
+        .map(|(cid, _)| cid.as_str())
+        .collect();
+    for cid in builtin_clients {
+        let d_addr = tf_ident(&[&realm.name, "builtin", cid]);
+        w.line(&format!("data \"keycloak_openid_client\" \"{d_addr}\" {{"));
+        w.indent();
+        w.attr_raw("realm_id", realm_id_ref);
+        w.attr_str("client_id", cid);
+        w.dedent();
+        w.line("}");
+        w.blank();
+    }
+    for (cid, rname) in &realm.builtin_roles {
+        let c_addr = tf_ident(&[&realm.name, "builtin", cid]);
+        let r_d_addr = tf_ident(&[&realm.name, "builtin", cid, rname]);
+        w.line(&format!("data \"keycloak_role\" \"{r_d_addr}\" {{"));
+        w.indent();
+        w.attr_raw("realm_id", realm_id_ref);
+        w.attr_raw(
+            "client_id",
+            &format!("data.keycloak_openid_client.{c_addr}.id"),
+        );
+        w.attr_str("name", rname);
+        w.dedent();
+        w.line("}");
+        w.blank();
+    }
+}
+
+fn emit_roles_and_defaults(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
     if !realm.roles.is_empty() {
         w.blank();
         w.section("Realm roles");
@@ -222,7 +335,7 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
             let addr = realm_role_addr(&realm.name, &role.name);
             w.line(&format!("resource \"keycloak_role\" \"{addr}\" {{"));
             w.indent();
-            w.attr_raw("realm_id", &realm_id_ref);
+            w.attr_raw("realm_id", realm_id_ref);
             w.attr_str("name", &role.name);
             if let Some(desc) = &role.description {
                 w.attr_str("description", desc);
@@ -237,7 +350,6 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
         }
     }
 
-    // ── Default roles & default groups ──────────────────────────────────────
     if !realm.default_roles.is_empty() {
         w.blank();
         w.section("Default roles");
@@ -246,7 +358,7 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
             "resource \"keycloak_default_roles\" \"{addr}\" {{"
         ));
         w.indent();
-        w.attr_raw("realm_id", &realm_id_ref);
+        w.attr_raw("realm_id", realm_id_ref);
         let names: Vec<String> = realm
             .default_roles
             .iter()
@@ -291,7 +403,7 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
             "resource \"keycloak_default_groups\" \"{addr}\" {{"
         ));
         w.indent();
-        w.attr_raw("realm_id", &realm_id_ref);
+        w.attr_raw("realm_id", realm_id_ref);
         let gids: Vec<String> = realm
             .default_groups
             .iter()
@@ -302,292 +414,213 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
         w.line("}");
         w.blank();
     }
+}
 
-    // ── Custom OIDC client scopes ───────────────────────────────────────────
-    if !realm.client_scopes.is_empty() {
-        w.blank();
-        w.section("Client scopes");
-        for scope in realm.client_scopes.values() {
-            emit_client_scope(&mut w, &realm.name, &realm_id_ref, scope);
-        }
+fn emit_groups(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    if realm.groups.is_empty() {
+        return;
     }
+    w.blank();
+    w.section("Groups");
+    let mut sorted_groups: Vec<&Group> = realm.groups.values().collect();
+    sorted_groups.sort_by_key(|g| (g.path.depth(), g.path.as_str()));
 
-    // ── Clients, client roles, scopes, mappers ──────────────────────────────
-    if !realm.clients.is_empty() {
-        w.blank();
-        w.section("Clients OIDC");
-        for client in realm.clients.values() {
-            emit_client(&mut w, realm, &realm_id_ref, client);
-        }
-    }
-
-    // ── Groups & role bindings (parent-first topological sort by depth) ─────
-    if !realm.groups.is_empty() {
-        w.blank();
-        w.section("Groups");
-        let mut sorted_groups: Vec<&Group> = realm.groups.values().collect();
-        sorted_groups.sort_by_key(|g| (g.path.matches('/').count(), g.path.as_str()));
-
-        for group in &sorted_groups {
-            let g_addr = group_addr(&realm.name, &group.path);
-            w.line(&format!("resource \"keycloak_group\" \"{g_addr}\" {{"));
-            w.indent();
-            w.attr_raw("realm_id", &realm_id_ref);
-            if let Some(parent) = &group.parent_path {
-                let p_addr = group_addr(&realm.name, parent);
-                w.attr_raw("parent_id", &format!("keycloak_group.{p_addr}.id"));
-            }
-            w.attr_str("name", &group.name);
-            for snippet in &group.hcl_blocks {
-                w.blank();
-                w.indented_snippet(snippet);
-            }
-            w.dedent();
-            w.line("}");
-            w.blank();
-
-            if !group.roles.is_empty() {
-                w.line(&format!(
-                    "resource \"keycloak_group_roles\" \"{g_addr}\" {{"
-                ));
-                w.indent();
-                w.attr_raw("realm_id", &realm_id_ref);
-                w.attr_raw("group_id", &format!("keycloak_group.{g_addr}.id"));
-                let role_refs: Vec<String> = group.roles.iter().map(role_ref_to_hcl).collect();
-                w.attr_raw_list("role_ids", &role_refs);
-                w.dedent();
-                w.line("}");
-                w.blank();
-            }
-        }
-    }
-
-    // ── Authentication flows ────────────────────────────────────────────────
-    if !realm.flows.is_empty() {
-        w.blank();
-        w.section("Authentication flows");
-        for flow in realm.flows.values() {
-            emit_flow(&mut w, &realm.name, &realm_id_ref, flow);
-        }
-    }
-
-    // ── Realm authentication flow bindings ──────────────────────────────────
-    if let Some(fb) = &realm.flow_bindings {
-        w.blank();
-        w.section("Authentication bindings");
-        let addr = tf_ident(&[&realm.name, "auth_bindings"]);
-        w.line(&format!(
-            "resource \"keycloak_authentication_bindings\" \"{addr}\" {{"
-        ));
+    for group in &sorted_groups {
+        let g_addr = group_addr(&realm.name, &group.path);
+        w.line(&format!("resource \"keycloak_group\" \"{g_addr}\" {{"));
         w.indent();
-        w.attr_raw("realm_id", &realm_id_ref);
-        let mut emit_binding = |attr: &str, target: &Option<FlowBindingTarget>| {
-            if let Some(t) = target {
-                match t {
-                    FlowBindingTarget::DeclaredFlow(alias) => {
-                        let f_addr = flow_addr(&realm.name, alias);
-                        w.attr_raw(
-                            attr,
-                            &format!("keycloak_authentication_flow.{f_addr}.alias"),
-                        );
-                    }
-                    FlowBindingTarget::BuiltinAlias(alias) => w.attr_str(attr, alias),
-                }
-            }
-        };
-        emit_binding("browser_flow", &fb.browser_flow);
-        emit_binding("registration_flow", &fb.registration_flow);
-        emit_binding("direct_grant_flow", &fb.direct_grant_flow);
-        emit_binding("reset_credentials_flow", &fb.reset_credentials_flow);
-        emit_binding("client_authentication_flow", &fb.client_authentication_flow);
-        emit_binding("docker_authentication_flow", &fb.docker_authentication_flow);
-        emit_binding("first_broker_login_flow", &fb.first_broker_login_flow);
+        w.attr_raw("realm_id", realm_id_ref);
+        if let Some(parent) = &group.parent_path {
+            let p_addr = group_addr(&realm.name, parent);
+            w.attr_raw("parent_id", &format!("keycloak_group.{p_addr}.id"));
+        }
+        w.attr_str("name", &group.name);
+        for snippet in &group.hcl_blocks {
+            w.blank();
+            w.indented_snippet(snippet);
+        }
         w.dedent();
         w.line("}");
         w.blank();
-    }
 
-    // ── Required actions ────────────────────────────────────────────────────
-    if !realm.required_actions.is_empty() {
-        w.blank();
-        w.section("Required actions");
-        for ra in realm.required_actions.values() {
-            let addr = tf_ident(&[&realm.name, "req_action", &ra.alias]);
+        if !group.roles.is_empty() {
             w.line(&format!(
-                "resource \"keycloak_required_action\" \"{addr}\" {{"
+                "resource \"keycloak_group_roles\" \"{g_addr}\" {{"
             ));
             w.indent();
-            w.attr_raw("realm_id", &realm_id_ref);
-            w.attr_str("alias", &ra.alias);
-            w.attr_str("name", &ra.name);
-            w.attr_bool("enabled", ra.enabled);
-            w.attr_bool("default_action", ra.default_action);
-            if let Some(p) = ra.priority {
-                w.attr_int("priority", p);
-            }
-            if !ra.config.is_empty() {
-                w.line("config = {");
-                w.indent();
-                for (k, v) in &ra.config {
-                    w.attr_key_str(k, v);
-                }
-                w.dedent();
-                w.line("}");
-            }
+            w.attr_raw("realm_id", realm_id_ref);
+            w.attr_raw("group_id", &format!("keycloak_group.{g_addr}.id"));
+            let role_refs: Vec<String> = group.roles.iter().map(role_ref_to_hcl).collect();
+            w.attr_raw_list("role_ids", &role_refs);
             w.dedent();
             w.line("}");
             w.blank();
         }
     }
+}
 
-    // ── Realm events ────────────────────────────────────────────────────────
-    if let Some(ev) = &realm.events {
-        w.blank();
-        w.section("Realm events");
-        let addr = tf_ident(&[&realm.name, "events"]);
-        w.line(&format!("resource \"keycloak_realm_events\" \"{addr}\" {{"));
+fn emit_flow_bindings(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    let Some(fb) = &realm.flow_bindings else {
+        return;
+    };
+    w.blank();
+    w.section("Authentication bindings");
+    let addr = tf_ident(&[&realm.name, "auth_bindings"]);
+    w.line(&format!(
+        "resource \"keycloak_authentication_bindings\" \"{addr}\" {{"
+    ));
+    w.indent();
+    w.attr_raw("realm_id", realm_id_ref);
+    let mut emit_binding = |attr: &str, target: &Option<FlowBindingTarget>| {
+        if let Some(t) = target {
+            match t {
+                FlowBindingTarget::DeclaredFlow(alias) => {
+                    let f_addr = flow_addr(&realm.name, alias);
+                    w.attr_raw(
+                        attr,
+                        &format!("keycloak_authentication_flow.{f_addr}.alias"),
+                    );
+                }
+                FlowBindingTarget::BuiltinAlias(alias) => w.attr_str(attr, alias),
+            }
+        }
+    };
+    emit_binding("browser_flow", &fb.browser_flow);
+    emit_binding("registration_flow", &fb.registration_flow);
+    emit_binding("direct_grant_flow", &fb.direct_grant_flow);
+    emit_binding("reset_credentials_flow", &fb.reset_credentials_flow);
+    emit_binding("client_authentication_flow", &fb.client_authentication_flow);
+    emit_binding("docker_authentication_flow", &fb.docker_authentication_flow);
+    emit_binding("first_broker_login_flow", &fb.first_broker_login_flow);
+    w.dedent();
+    w.line("}");
+    w.blank();
+}
+
+fn emit_required_actions(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    if realm.required_actions.is_empty() {
+        return;
+    }
+    w.blank();
+    w.section("Required actions");
+    for ra in realm.required_actions.values() {
+        let addr = tf_ident(&[&realm.name, "req_action", &ra.alias]);
+        w.line(&format!(
+            "resource \"keycloak_required_action\" \"{addr}\" {{"
+        ));
         w.indent();
-        w.attr_raw("realm_id", &realm_id_ref);
-        w.attr_bool("events_enabled", ev.events_enabled);
-        if let Some(exp) = ev.events_expiration {
-            w.attr_int("events_expiration", exp);
+        w.attr_raw("realm_id", realm_id_ref);
+        w.attr_str("alias", &ra.alias);
+        w.attr_str("name", &ra.name);
+        w.attr_bool("enabled", ra.enabled);
+        w.attr_bool("default_action", ra.default_action);
+        if let Some(p) = ra.priority {
+            w.attr_int("priority", p);
         }
-        w.attr_bool("admin_events_enabled", ev.admin_events_enabled);
-        w.attr_bool(
-            "admin_events_details_enabled",
-            ev.admin_events_details_enabled,
-        );
-        if !ev.events_listeners.is_empty() {
-            w.attr_str_list("events_listeners", &ev.events_listeners);
-        }
-        if !ev.enabled_event_types.is_empty() {
-            w.attr_str_list("enabled_event_types", &ev.enabled_event_types);
+        if !ra.config.is_empty() {
+            w.line("config = {");
+            w.indent();
+            for (k, v) in &ra.config {
+                w.attr_str(k, v);
+            }
+            w.dedent();
+            w.line("}");
         }
         w.dedent();
         w.line("}");
         w.blank();
     }
+}
 
-    // ── Identity providers & IdP mappers ────────────────────────────────────
-    if !realm.idps.is_empty() || !realm.saml_idps.is_empty() {
-        w.blank();
-        w.section("Identity providers");
-        for idp in realm.idps.values() {
-            emit_idp(&mut w, &realm.name, &realm_id_ref, idp);
-        }
-        for sidp in realm.saml_idps.values() {
-            emit_saml_idp(&mut w, &realm.name, &realm_id_ref, sidp);
-        }
+fn emit_events(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    let Some(ev) = &realm.events else {
+        return;
+    };
+    w.blank();
+    w.section("Realm events");
+    let addr = tf_ident(&[&realm.name, "events"]);
+    w.line(&format!("resource \"keycloak_realm_events\" \"{addr}\" {{"));
+    w.indent();
+    w.attr_raw("realm_id", realm_id_ref);
+    w.attr_bool("events_enabled", ev.events_enabled);
+    if let Some(exp) = ev.events_expiration {
+        w.attr_int("events_expiration", exp);
     }
+    w.attr_bool("admin_events_enabled", ev.admin_events_enabled);
+    w.attr_bool(
+        "admin_events_details_enabled",
+        ev.admin_events_details_enabled,
+    );
+    if !ev.events_listeners.is_empty() {
+        w.attr_str_list("events_listeners", &ev.events_listeners);
+    }
+    if !ev.enabled_event_types.is_empty() {
+        w.attr_str_list("enabled_event_types", &ev.enabled_event_types);
+    }
+    w.dedent();
+    w.line("}");
+    w.blank();
+}
 
-    // ── SAML clients ────────────────────────────────────────────────────────
-    if !realm.saml_clients.is_empty() {
-        w.blank();
-        w.section("SAML clients");
-        for sc in realm.saml_clients.values() {
-            emit_saml_client(&mut w, &realm.name, &realm_id_ref, sc);
+fn emit_localization(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    let Some(loc) = &realm.localization else {
+        return;
+    };
+    let non_empty: Vec<_> = loc.messages.iter().filter(|(_, m)| !m.is_empty()).collect();
+    if non_empty.is_empty() {
+        return;
+    }
+    w.blank();
+    w.section("Localization");
+    for (locale, msgs) in non_empty {
+        let addr = tf_ident(&[&realm.name, "locale", locale]);
+        w.line(&format!(
+            "resource \"keycloak_realm_localization\" \"{addr}\" {{"
+        ));
+        w.indent();
+        w.attr_raw("realm_id", realm_id_ref);
+        w.attr_str("locale", locale);
+        w.line("texts = {");
+        w.indent();
+        for (k, v) in msgs {
+            w.attr_str(k, v);
         }
-    }
-
-    // ── User Profile & Localization ─────────────────────────────────────────
-    if let Some(up) = &realm.user_profile {
+        w.dedent();
+        w.line("}");
+        w.dedent();
+        w.line("}");
         w.blank();
-        w.section("User profile");
-        emit_user_profile(&mut w, &realm.name, &realm_id_ref, up);
     }
+}
 
-    if let Some(loc) = &realm.localization {
-        let non_empty: Vec<_> = loc.messages.iter().filter(|(_, m)| !m.is_empty()).collect();
-        if !non_empty.is_empty() {
-            w.blank();
-            w.section("Localization");
-            for (locale, msgs) in non_empty {
-                let addr = tf_ident(&[&realm.name, "locale", locale]);
-                w.line(&format!(
-                    "resource \"keycloak_realm_localization\" \"{addr}\" {{"
-                ));
-                w.indent();
-                w.attr_raw("realm_id", &realm_id_ref);
-                w.attr_str("locale", locale);
-                w.line("texts = {");
-                w.indent();
-                for (k, v) in msgs {
-                    w.attr_key_str(k, v);
-                }
-                w.dedent();
-                w.line("}");
-                w.dedent();
-                w.line("}");
-                w.blank();
-            }
+fn emit_organizations(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
+    if realm.organizations.is_empty() {
+        return;
+    }
+    w.blank();
+    w.section("Organizations");
+    for org in realm.organizations.values() {
+        let addr = tf_ident(&[&realm.name, "org", &org.name]);
+        w.line(&format!("resource \"keycloak_organization\" \"{addr}\" {{"));
+        w.indent();
+        w.attr_raw("realm", realm_id_ref);
+        w.attr_str("name", &org.name);
+        w.attr_str("alias", &org.alias);
+        w.attr_bool("enabled", org.enabled);
+        if let Some(desc) = &org.description {
+            w.attr_str("description", desc);
         }
-    }
-
-    // ── Organizations (Keycloak 26+) ────────────────────────────────────────
-    if !realm.organizations.is_empty() {
-        w.blank();
-        w.section("Organizations");
-        for org in realm.organizations.values() {
-            let addr = tf_ident(&[&realm.name, "org", &org.name]);
-            w.line(&format!("resource \"keycloak_organization\" \"{addr}\" {{"));
+        for dom in &org.domains {
+            w.line("domain {");
             w.indent();
-            w.attr_raw("realm", &realm_id_ref);
-            w.attr_str("name", &org.name);
-            w.attr_str("alias", &org.alias);
-            w.attr_bool("enabled", org.enabled);
-            if let Some(desc) = &org.description {
-                w.attr_str("description", desc);
-            }
-            for dom in &org.domains {
-                w.line("domain {");
-                w.indent();
-                w.attr_str("name", dom);
-                w.dedent();
-                w.line("}");
-            }
+            w.attr_str("name", dom);
             w.dedent();
             w.line("}");
-            w.blank();
         }
-    }
-
-    // ── LDAP user federation ────────────────────────────────────────────────
-    if !realm.ldap_providers.is_empty() {
+        w.dedent();
+        w.line("}");
         w.blank();
-        w.section("LDAP user federation");
-        for ldap in realm.ldap_providers.values() {
-            emit_ldap(&mut w, &realm.name, &realm_id_ref, ldap);
-        }
     }
-
-    // ── Declarative users ───────────────────────────────────────────────────
-    if !realm.users.is_empty() {
-        w.blank();
-        w.section("Users");
-        for user in realm.users.values() {
-            emit_user(&mut w, &realm.name, &realm_id_ref, user);
-        }
-    }
-
-    // ── Raw HCL blocks attached to this realm ───────────────────────────────
-    if !realm.hcl_resources.is_empty() {
-        w.blank();
-        w.section("Raw HCL");
-        for (i, block) in realm.hcl_resources.iter().enumerate() {
-            if i > 0 {
-                w.blank();
-            }
-            w.indented_snippet(block);
-        }
-    }
-
-    if !realm.moved_blocks.is_empty() || !realm.import_blocks.is_empty() {
-        w.blank();
-        w.section("Migrations");
-        emit_migrations(&mut w, &realm.moved_blocks, &realm.import_blocks);
-    }
-
-    w.finish()
 }
 
 fn emit_webauthn_block(w: &mut HclWriter, block_name: &str, wa: &WebAuthnPolicy) {

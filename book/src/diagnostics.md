@@ -34,12 +34,19 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 
 | Code | Severity | Quick Fix | Summary |
 |---|---|---|---|
+| `E001`–`E004` | error | — | Lexer errors (unexpected char, unterminated string/HCL block, integer/duration overflow) |
 | `E010`–`E021` | error | — | Syntax errors (with error recovery) |
 | [`E101`](#e101) | error | — | Unknown template, mixin, flow template, or client archetype |
 | [`E102`](#e102) | error | — | Duplicate top-level declaration |
 | [`E103`](#e103) | error | — | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
 | [`E104`](#e104) | error | — | Unknown flow authenticator or unknown parameter |
-| [`E111`](#e111) | error | — | `smtp` block missing required `host` or `from` |
+| [`E105`](#e105) | error | — | Invalid value type for attribute or expression |
+| [`E106`](#e106) | error | — | Unsupported provider or block construct in this context |
+| [`E107`](#e107) | error | — | Invalid enum value for attribute (e.g. `ssl`, IdP provider kind) |
+| [`E108`](#e108) | error | — | Invalid reference target (e.g. `audience`, `browser_flow`) |
+| [`E109`](#e109) | error | — | Too many arguments passed to flow template |
+| [`E110`](#e110) | error | — | Authenticator arguments must be named (`key = value`) |
+| [`E111`](#e111) | error | — | Missing required attribute on block (`smtp`, `idp`, `moved`, `import`) |
 | [`E201`](#e201) | error | — | Scope listed in both `default_scopes` and `optional_scopes` |
 | [`E203`](#e203) | error | — | Cross-realm IdP references an undeclared source realm |
 | [`E205`](#e205) | error | — | `audience = client.<id>` references an unknown client |
@@ -69,6 +76,54 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 
 ## Rule Details
 
+### E001
+Unexpected character encountered by the lexer.
+
+### E002
+Unterminated string literal (`"` without a closing `"` on the same line).
+
+### E003
+Integer or duration literal overflows 64-bit range.
+
+### E004
+Unterminated raw `hcl { ... }` or `hcl_resource { ... }` block (missing matching `}`).
+
+### E010
+Expected a specific token or keyword during parsing.
+
+### E011
+Expected an identifier.
+
+### E012
+Expected a string literal.
+
+### E013
+Unexpected top-level declaration or token.
+
+### E014
+Expected a valid authentication flow step (`required`, `alternative`, `conditional`, `disabled`) or subflow block.
+
+### E015
+Expected a list literal for `roles = [...]` or `composite = [...]`.
+
+### E016
+Unexpected token or item inside a `realm`, `roles`, or `group` block.
+
+### E017
+Unexpected token or item inside a `client` or `client_scope` block.
+
+### E018
+Invalid protocol mapper syntax or unsupported mapper source.
+
+### E019
+An `idp` declaration must specify either `from realm.<name>` (same-instance broker) or `: <provider_kind>` (external/social/SAML IdP).
+
+### E020
+Expected an assignment operator (`=` or `+=`).
+
+### E021
+Expected a valid expression (string, boolean, integer, duration, list, map, or path).
+
 ### E101
 Unknown `template realm`, `mixin client`, `flow template`, or client archetype (`web`, `spa`, `service`, `broker`, `saml`). Check the spelling or declare the template/mixin in any `.realm` file in the workspace.
 
@@ -81,8 +136,26 @@ Unresolved path reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`,
 ### E104
 Unknown flow authenticator or unsupported parameter on an authenticator. Use a built-in `auth.*` / `cond.*` path (see `realmspec schema`) or `raw.<keycloak-authenticator-id>`.
 
+### E105
+Invalid value type passed to an attribute or expression (e.g. passing a string where a boolean, integer, duration, list, or map is required).
+
+### E106
+Unsupported provider name or construct inside the current block (e.g. `roles` inside `client_scope` or `map claim` inside a SAML IdP).
+
+### E107
+Invalid enumeration value for an attribute (e.g. `ssl` must be `external`, `all`, or `none`; IdP kind must be a supported provider kind).
+
+### E108
+Invalid reference target for `audience` or `browser_flow`.
+
+### E109
+More positional arguments were passed to a `flow template` invocation than parameters declared by the template.
+
+### E110
+Arguments passed to an authentication flow execution must use `key = value` syntax.
+
 ### E111
-An `smtp { ... }` block requires both `host` and `from` attributes so Keycloak can send emails.
+A block is missing one or more required attributes (`smtp` requires `host` and `from`; external/social `idp` requires `client_id`, `secret`, and `issuer`; `moved` requires `from` and `to`; `import` requires `to` and `id`).
 
 ### E201
 Keycloak rejects attaching the same OIDC scope (commonly `offline_access`) to both `default_scopes` and `optional_scopes` on a client. Remove it from one of the two lists.
