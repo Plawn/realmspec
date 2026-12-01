@@ -1,0 +1,170 @@
+# Realm principal `core` — clients web, SPA/MCP et gardes d'accès par app
+
+realm "core" : standard {
+  display_name   = "acme.example"
+  reset_password = true
+
+  roles {
+    grafana-admin  "Grafana — rôle Admin (org admin)"
+    grafana-editor "Grafana — rôle Editor"
+    infra-admin    "Accès aux outils infra protégés (VictoriaMetrics via oauth2-proxy)"
+    admin          "Catalog — console /admin (OIDC_ADMIN_ROLE)"
+    forge-admin    "Forge — administrateur du serveur (backends, runners, logs, apps)"
+  }
+
+  group "infra" {
+    group "admins"  { roles = [role.grafana-admin, role.infra-admin, role.forge-admin] }
+    group "editors" { roles = [role.grafana-editor] }
+  }
+
+  # ── Clients web confidentiels ──────────────────────────────────────────────
+
+  client "grafana" : web {
+    name                       = "Grafana"
+    secret                     = var.client_secrets["grafana"]
+    backchannel_logout_session = false
+    redirect                   = ["https://grafana.acme.example/login/generic_oauth"]
+    default_scopes             = ["roles", "profile", "basic", "email"]
+
+    map realm_roles -> claim "roles" (id, access, userinfo)
+  }
+
+  client "gitea" : web {
+    name                       = "Gitea"
+    secret                     = var.client_secrets["gitea"]
+    backchannel_logout_session = false
+    redirect                   = ["https://git.acme.example/user/oauth2/keycloak/callback"]
+    default_scopes             = ["roles", "profile", "basic", "email"]
+  }
+
+  client "victoriametrics" : web {
+    name                       = "VictoriaMetrics (via oauth2-proxy)"
+    secret                     = var.client_secrets["victoriametrics"]
+    backchannel_logout_session = false
+    redirect = [
+      "https://metrics.acme.example/oauth2/callback",
+      "https://logs.acme.example/oauth2/callback",
+      "https://orbit-dashboard.acme.example/oauth2/callback",
+      "https://status.acme.example/oauth2/callback",
+    ]
+    default_scopes = ["roles", "profile", "basic", "email"]
+  }
+
+  client "portainer" : web {
+    name        = "Portainer"
+    secret      = var.client_secrets["portainer"]
+    redirect    = ["https://portainer.acme.example/*"]
+    post_logout = []
+  }
+
+  client "wg-portal" : web {
+    name        = "WireGuard VPN"
+    secret      = var.client_secrets["wg-portal"]
+    redirect    = ["https://vpn.acme.example/api/v0/auth/login/generic/callback"]
+    post_logout = []
+  }
+
+  # ── Clients publics SPA / MCP (PKCE S256) ──────────────────────────────────
+
+  client "forge" : spa, mcp_callbacks {
+    name = "Forge"
+    redirect += [
+      "https://forge.acme.example/oauth/callback",
+      "https://forge.acme.example/oauth2/callback",
+      "https://forge.acme.example/",
+      "http://localhost:4444/",
+    ]
+    optional_scopes = ["offline_access"]
+    audience        = self
+  }
+
+  client "forge-bot" : service {
+    name     = ""
+    secret   = var.client_secrets["forge-bot"]
+    audience = client.forge
+  }
+
+  client "radar" : spa, mcp_callbacks {
+    name                       = "Radar"
+    backchannel_logout_session = false
+    redirect += [
+      "https://radar.acme.example/*",
+      "https://radar-mcp.acme.example/oauth/callback",
+      "http://localhost:6274/oauth/callback",
+    ]
+    origins = [
+      "https://radar.acme.example",
+      "https://radar-mcp.acme.example",
+      "https://claude.ai",
+      "https://claude.com",
+    ]
+    default_scopes = ["roles", "offline_access", "profile", "basic", "email"]
+    audience       = self
+  }
+
+  client "boards" : spa, mcp_callbacks {
+    name                       = "Boards (boards-mcp)"
+    backchannel_logout_session = false
+    redirect                   += ["http://localhost:6274/oauth/callback"]
+    origins = [
+      "https://boards-mcp.acme.example",
+      "https://claude.ai",
+      "https://claude.com",
+    ]
+    default_scopes  = ["roles", "profile", "basic", "email"]
+    optional_scopes = ["offline_access"]
+    audience        = "https://boards-mcp.acme.example/mcp"
+  }
+
+  client "catalog" : spa {
+    name = "Catalog"
+    redirect = [
+      "https://catalog.acme.example/*",
+      "http://localhost:5173/*",
+      "http://127.0.0.1:5173/*",
+      "http://localhost:8080/*",
+      "http://127.0.0.1:8080/*",
+    ]
+    audience = self
+  }
+
+  client "voyage" : spa {
+    name               = "Voyage"
+    full_scope_allowed = false
+    root_url           = "https://voyage.acme.example"
+    base_url           = "https://voyage.acme.example/"
+    admin_url          = "https://voyage.acme.example"
+    redirect = [
+      "https://voyage.acme.example/auth/callback",
+      "https://voyage.acme.example/auth/silent-callback",
+    ]
+    post_logout    = ["https://voyage.acme.example/auth/logout-callback"]
+    default_scopes = ["profile", "basic", "email"]
+    audience       = "voyage-api"
+  }
+
+  # ── Gardes d'accès par app ─────────────────────────────────────────────────
+
+  access_gate {
+    enforced      = var.access_gate_enforced
+    group_prefix  = "apps"
+    all_group     = "all"
+    flow_template = gated
+
+    gate client.grafana         as "grafana"
+    gate client.gitea           as "gitea"
+    gate client.victoriametrics as "monitoring" label "Monitoring (metrics, logs, orbit-dashboard, status)"
+    gate client.portainer       as "portainer"
+    gate client.wg-portal       as "vpn"        label "VPN WireGuard"
+    gate client.forge           as "forge"
+    gate client.radar           as "radar"
+    gate client.catalog         as "catalog"
+    gate client.voyage          as "voyage"
+    gate client.boards          as "boards"     label "Boards (boards-mcp)"
+    gate client.orbit-broker    as "orbit"      label "Orbit (connexion via acme.example)"
+    gate client.ledger-broker   as "ledger"     label "Ledger (réservé aux groupes core ledger-admin et ledger-user)" {
+      always  = true
+      grouped = false
+    }
+  }
+}

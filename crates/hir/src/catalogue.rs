@@ -1,0 +1,262 @@
+//! Typed catalogue of Keycloak authenticators, client archetypes, and duration formatting.
+//!
+//! Shared by `hir` validation in v1 and future LSP autocomplete/hover in v2.
+
+/// Specification of a built-in Keycloak authenticator exposed in `.realm` flows.
+#[derive(Debug, Clone, Copy)]
+pub struct AuthenticatorSpec {
+    pub dsl_path: &'static str,
+    pub keycloak_id: &'static str,
+    pub doc: &'static str,
+    pub params: &'static [AuthenticatorParam],
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct AuthenticatorParam {
+    pub dsl_name: &'static str,
+    pub keycloak_key: &'static str,
+    pub is_role_ref: bool,
+    pub doc: &'static str,
+}
+
+pub const AUTHENTICATORS: &[AuthenticatorSpec] = &[
+    AuthenticatorSpec {
+        dsl_path: "auth.cookie",
+        keycloak_id: "auth-cookie",
+        doc: "Reuses an existing Keycloak SSO browser session cookie.",
+        params: &[],
+    },
+    AuthenticatorSpec {
+        dsl_path: "auth.idp_redirector",
+        keycloak_id: "identity-provider-redirector",
+        doc: "Redirects automatically when `kc_idp_hint` or a default IdP is configured.",
+        params: &[AuthenticatorParam {
+            dsl_name: "default_provider",
+            keycloak_key: "defaultProvider",
+            is_role_ref: false,
+            doc: "Alias of the default Identity Provider to redirect to.",
+        }],
+    },
+    AuthenticatorSpec {
+        dsl_path: "auth.username_password",
+        keycloak_id: "auth-username-password-form",
+        doc: "Standard Keycloak username + password login form.",
+        params: &[],
+    },
+    AuthenticatorSpec {
+        dsl_path: "auth.otp_form",
+        keycloak_id: "auth-otp-form",
+        doc: "Prompts the user for a TOTP/HOTP one-time code.",
+        params: &[],
+    },
+    AuthenticatorSpec {
+        dsl_path: "auth.deny",
+        keycloak_id: "deny-access-authenticator",
+        doc: "Aborts authentication and displays an error message to the user.",
+        params: &[AuthenticatorParam {
+            dsl_name: "message",
+            keycloak_key: "denyErrorMessage",
+            is_role_ref: false,
+            doc: "Error message shown when access is denied.",
+        }],
+    },
+    AuthenticatorSpec {
+        dsl_path: "cond.user_configured",
+        keycloak_id: "conditional-user-configured",
+        doc: "True when the user has configured the authenticator(s) in this conditional subflow (e.g. OTP).",
+        params: &[],
+    },
+    AuthenticatorSpec {
+        dsl_path: "cond.user_role",
+        keycloak_id: "conditional-user-role",
+        doc: "Checks whether the authenticated user has (or lacks, with `negate = true`) a realm or client role.",
+        params: &[
+            AuthenticatorParam {
+                dsl_name: "role",
+                keycloak_key: "condUserRole",
+                is_role_ref: true,
+                doc: "Role name (`<role>` for realm role or `<client_id>.<role>` for client role).",
+            },
+            AuthenticatorParam {
+                dsl_name: "negate",
+                keycloak_key: "negate",
+                is_role_ref: false,
+                doc: "Invert the role check (`true` = matches when user does NOT hold the role).",
+            },
+        ],
+    },
+    AuthenticatorSpec {
+        dsl_path: "cond.user_attribute",
+        keycloak_id: "conditional-user-attribute",
+        doc: "Checks a user attribute against an expected value or regex.",
+        params: &[
+            AuthenticatorParam {
+                dsl_name: "attribute",
+                keycloak_key: "attribute_name",
+                is_role_ref: false,
+                doc: "User attribute name.",
+            },
+            AuthenticatorParam {
+                dsl_name: "value",
+                keycloak_key: "attribute_expected_value",
+                is_role_ref: false,
+                doc: "Expected attribute value.",
+            },
+            AuthenticatorParam {
+                dsl_name: "regex",
+                keycloak_key: "regex",
+                is_role_ref: false,
+                doc: "Treat `value` as a regular expression.",
+            },
+            AuthenticatorParam {
+                dsl_name: "negate",
+                keycloak_key: "negate",
+                is_role_ref: false,
+                doc: "Invert the attribute match.",
+            },
+        ],
+    },
+];
+
+pub fn lookup_authenticator(dsl_path: &str) -> Option<&'static AuthenticatorSpec> {
+    AUTHENTICATORS.iter().find(|a| a.dsl_path == dsl_path)
+}
+
+/// Built-in Keycloak OIDC client scopes shipped with every realm.
+pub const BUILTIN_OIDC_SCOPES: &[(&str, &str)] = &[
+    (
+        "openid",
+        "Core OpenID Connect scope (required for OIDC requests).",
+    ),
+    ("basic", "Core OIDC claims (`sub`, `auth_time`)."),
+    (
+        "profile",
+        "Standard profile claims (`name`, `preferred_username`, `given_name`, `family_name`).",
+    ),
+    ("email", "Email claims (`email`, `email_verified`)."),
+    (
+        "roles",
+        "Realm and client role mappings (`realm_access`, `resource_access`).",
+    ),
+    (
+        "web-origins",
+        "Allowed CORS origins (`allowed-origins` claim).",
+    ),
+    (
+        "acr",
+        "Authentication Context Class Reference (`acr` claim).",
+    ),
+    (
+        "offline_access",
+        "Issues offline refresh tokens that outlive the SSO session.",
+    ),
+    ("address", "Standard OIDC postal address claim."),
+    (
+        "phone",
+        "Standard OIDC phone number claims (`phone_number`, `phone_number_verified`).",
+    ),
+    (
+        "microprofile-jwt",
+        "MicroProfile JWT claims (`upn`, `groups`).",
+    ),
+    (
+        "service_account",
+        "Service account metadata claims for `client_credentials` clients.",
+    ),
+    (
+        "organization",
+        "Keycloak 26+ organization membership claim.",
+    ),
+    (
+        "saml_organization",
+        "Keycloak 26+ organization claim for SAML.",
+    ),
+];
+
+pub fn is_builtin_scope(name: &str) -> bool {
+    BUILTIN_OIDC_SCOPES.iter().any(|(s, _)| *s == name)
+}
+
+/// Built-in client archetypes recognized after `client "<id>" : <archetype>`.
+pub const CLIENT_ARCHETYPES: &[(&str, &str)] = &[
+    (
+        "web",
+        "Confidential OIDC client (Authorization Code flow, `post_logout = [\"+\"]`, standard web scopes).",
+    ),
+    (
+        "spa",
+        "Public OIDC client with PKCE `S256` (Authorization Code flow, `post_logout = [\"+\"]`, standard web scopes).",
+    ),
+    (
+        "service",
+        "Confidential `client_credentials` service account (no browser flow, includes `service_account` scope).",
+    ),
+    (
+        "broker",
+        "Confidential broker client for cross-realm Identity Provider federation.",
+    ),
+    (
+        "saml",
+        "SAML 2.0 Service Provider client (`keycloak_saml_client`).",
+    ),
+];
+
+/// Format seconds into Go/Keycloak Terraform duration format (e.g. `14d` -> `"336h0m0s"`, `5m` -> `"5m0s"`).
+pub fn format_keycloak_duration(total_seconds: u64) -> String {
+    let hours = total_seconds / 3600;
+    let rem = total_seconds % 3600;
+    let mins = rem / 60;
+    let secs = rem % 60;
+    if hours > 0 {
+        format!("{hours}h{mins}m{secs}s")
+    } else if mins > 0 {
+        format!("{mins}m{secs}s")
+    } else {
+        format!("{secs}s")
+    }
+}
+
+/// Extract `scheme://host[:port]` from an HTTP(S) redirect URI if it represents a concrete origin.
+pub fn extract_origin(uri: &str) -> Option<String> {
+    let (scheme, rest) = uri.split_once("://")?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let authority = rest.split('/').next()?;
+    if authority.is_empty() || authority.contains('*') {
+        return None;
+    }
+    // Skip bare loopback wildcards like `http://localhost/*` or `http://127.0.0.1/*`
+    // unless a specific port is given (e.g. `http://localhost:4444/`).
+    if (authority == "localhost" || authority == "127.0.0.1") && uri.ends_with("/*") {
+        return None;
+    }
+    Some(format!("{scheme}://{authority}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_durations_like_keycloak_provider() {
+        assert_eq!(format_keycloak_duration(300), "5m0s");
+        assert_eq!(format_keycloak_duration(14 * 86_400), "336h0m0s");
+        assert_eq!(format_keycloak_duration(60 * 86_400), "1440h0m0s");
+        assert_eq!(format_keycloak_duration(45), "45s");
+    }
+
+    #[test]
+    fn extracts_origins() {
+        assert_eq!(
+            extract_origin("https://grafana.acme.example/login/generic_oauth").as_deref(),
+            Some("https://grafana.acme.example")
+        );
+        assert_eq!(
+            extract_origin("http://localhost:4444/").as_deref(),
+            Some("http://localhost:4444")
+        );
+        assert_eq!(extract_origin("http://localhost/*"), None);
+        assert_eq!(extract_origin("/*"), None);
+    }
+}

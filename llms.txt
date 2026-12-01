@@ -1,0 +1,26 @@
+# realmspec
+
+> Standalone Keycloak-native DSL compiler (Rust 2024) targeting deterministic OpenTofu / Terraform HCL (`keycloak/keycloak ~> 5.10`, one `<realm>.gen.tf` file per realm).
+
+## Documentation
+
+- [docs/LANGUAGE.md](docs/LANGUAGE.md): Complete, compiler-verified RealmSpec language reference (syntax, types, paths, every block with runnable examples, auto-behaviors, and static lint codes). Read this first before writing `.realm` files.
+- [README.md](README.md): Project overview, crate layout, and CLI quickstart.
+
+## Real-World Examples
+
+- [baseline/config/globals.realm](baseline/config/globals.realm): Provider, input variables, realm template, client mixin, and parameterized flow template.
+- [baseline/config/core.realm](baseline/config/core.realm): Primary realm with roles, nested groups, SPA/web/service clients, and `access_gate`.
+- [baseline/config/orbit.realm](baseline/config/orbit.realm): Multi-realm setup with intra-instance & external OIDC IdP federation.
+- [baseline/config/ledger.realm](baseline/config/ledger.realm): Cross-realm admin federation with `builtin.realm-management.realm-admin` and `I204`.
+
+## CLI Workflow for LLM Agents
+
+```bash
+realmspec doc                             # Print docs/LANGUAGE.md directly from the binary
+realmspec schema --block <name>           # Exact typed attributes, aliases, and docs for a block
+realmspec fmt <dir>                       # Canonical formatting (comments & `hcl {}` preserved)
+realmspec check <dir> --format json       # Structured JSON diagnostics (E1xx/E2xx/W1xx/W2xx/I204)
+realmspec verify <dir> --deny-warnings    # Compile to temp dir + `tofu validate`
+realmspec build <dir> -o <out> --clean    # Generate deterministic `*.gen.tf` files
+```

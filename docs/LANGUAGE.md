@@ -1,0 +1,666 @@
+# RealmSpec Language Reference (LLM & Author Guide)
+
+> **Purpose**: Self-contained, ground-truth reference for writing valid `.realm` files in **RealmSpec** — a Keycloak-native DSL compiled to deterministic OpenTofu / Terraform HCL (`keycloak/keycloak ~> 5.10`, one `<realm>.gen.tf` file per realm).
+
+---
+
+## 1. Recommended Workflow for Agents & Humans
+
+Always follow this loop when creating or editing `.realm` files:
+
+```bash
+realmspec doc                             # Print this complete guide
+realmspec schema --block <block_name>     # Inspect exact typed attributes & aliases for any block
+realmspec fmt <path>                      # Format `.realm` canonically
+realmspec check <path> --format json      # Parse, resolve cross-file refs, run static Keycloak lints
+realmspec verify <path> --deny-warnings   # Compile to temp dir + run `tofu init -backend=false && tofu validate`
+realmspec build <path> -o <out> --clean   # Emit deterministic `*.gen.tf` files
+```
+
+Key properties of RealmSpec:
+- **Multi-file workspace**: Passing a directory compiles all `*.realm` files recursively in sorted order into a single shared namespace (templates, mixins, flow templates, `var.*`, and cross-realm `realm.<name>` references work across files without explicit imports).
+- **One file per realm**: `realmspec build` emits `providers.gen.tf`, `variables.gen.tf`, `<realm>.gen.tf` (one per realm), plus `migrations.gen.tf` and `raw.gen.tf` when top-level `moved`/`import`/`hcl` blocks are present.
+- **100% provider coverage**: Anything not covered by native syntax can use balanced-brace `hcl { ... }` (injected into the enclosing resource) or `hcl_resource { ... }` (emitted as a sibling HCL resource).
+
+---
+
+## 2. Lexical Rules, Types & Operators
+
+- **Comments**: `# line comment` or `// line comment`.
+- **Identifiers**: ASCII letters, digits, `_`, `-` (hyphens are allowed in identifiers, e.g. `grafana-admin`, `client-roles`).
+- **Strings**: `"..."` with `\"`, `\\`, `\n`, `\t`. Supports `${...}` interpolation inside HCL expressions (e.g. `"https://${var.domain}/callback"`).
+- **Booleans / Null / None**: `true`, `false`, `none` (used for `theme = none`, `pkce = none`, `all_group = none`).
+- **Integers**: `6`, `30`, `587`, `1000`.
+- **Durations**: `<int><unit>` where unit is `s` (seconds), `m` (minutes), `h` (hours), `d` (days). Automatically converted to Keycloak's Go-style duration string (`14d` -> `"336h0m0s"`, `5m` -> `"5m0s"`) or seconds where Keycloak expects an integer (`otp_policy.period`, `brute_force.*`, `events.expiration`).
+- **Lists & Maps**: `["a", "b"]`, `{ key = "value", other = "x" }`.
+- **Expressions**: `var.<name>`, `var.<name>["key"]`, `!expr`, `a && b`, `a || b`, `a == b`, `a != b`.
+- **Assignment operators**:
+  - `=` replaces the attribute value (overrides template/mixin/archetype defaults).
+  - `+=` appends to list attributes inherited from an archetype or mixin (e.g. `redirect += [...]`, `default_scopes += [...]`, `optional_scopes += [...]`, `origins += [...]`).
+
+### Reference Path Conventions
+
+| Prefix | Meaning | Example |
+|---|---|---|
+| `var.<name>` | OpenTofu input variable declared via `var "<name>"` | `var.client_secrets["app"]` |
+| `role.<name>` | Realm role in current realm | `role.admin` |
+| `client.<id>` | Client in current realm | `client.grafana` |
+| `client.<id>.role.<name>` | Client-scoped role in current realm | `client.api.role.writer` |
+| `group.<path>` | Group in current realm (nested groups use `.`) | `group.admins`, `group.apps.grafana` |
+| `flow.<alias>` | Authentication flow in current realm | `flow.browser-mfa` |
+| `builtin.<client>.<role>` | Built-in Keycloak role (auto-emits `data` lookups) | `builtin.realm-management.realm-admin` |
+| `realm.<name>` | Another realm declared in the workspace | `realm.core` |
+| `realm.<name>.group.<path>` | Group in another realm (used by cross-realm IdPs) | `realm.core.group.admins` |
+| `auth.<name>` / `cond.<name>` | Built-in Keycloak authenticator/condition in flows | `auth.cookie`, `cond.user_role` |
+
+---
+
+## 3. Top-Level Declarations
+
+All top-level items can live in any `.realm` file in the project directory:
+
+```realmspec
+provider keycloak {
+  required_version = ">= 1.11"
+  version          = "~> 5.10"
+  backend_local    = "secrets/terraform.tfstate"
+  url              = var.keycloak_url
+  realm            = "master"
+  client_id        = "admin-cli"
+  username         = var.keycloak_admin_user
+  password         = var.keycloak_admin_password
+}
+
+var "keycloak_url" {
+  type        = string
+  description = "Base URL of the Keycloak server"
+}
+
+var "keycloak_admin_user" {
+  type    = string
+  default = "admin"
+}
+
+var "keycloak_admin_password" {
+  type      = string
+  sensitive = true
+}
+
+var "client_secrets" {
+  type      = "map(string)"
+  sensitive = true
+  default   = {}
+}
+
+# Reusable realm template (applied via `realm "name" : standard { ... }`)
+template realm standard {
+  enabled          = true
+  registration     = false
+  reset_password   = true
+  login_with_email = true
+  remember_me      = true
+  ssl              = external
+  signature        = RS256
+
+  tokens {
+    access       = 5m
+    session_idle = 14d
+    session_max  = 60d
+  }
+}
+
+# Reusable client mixin (applied via `client "id" : spa, local_dev { ... }`)
+mixin client local_dev {
+  redirect += ["http://localhost:3000/*"]
+}
+
+# Reusable parameterized flow template
+flow template role_gate(role_ref, error_msg) {
+  required auth.cookie
+  alternative subflow "forms" {
+    required auth.username_password
+    conditional subflow "require-role" {
+      required cond.user_role(role = role_ref, negate = true)
+      required auth.deny(message = error_msg)
+    }
+  }
+}
+
+realm "demo" : standard {
+  display_name = "Demo"
+}
+```
+
+> **Note on `var` types**: Simple HCL types (`string`, `bool`, `number`) can be unquoted identifiers; complex types like `"map(string)"` or `"list(string)"` must be quoted strings.
+
+---
+
+## 4. Realms, Roles & Groups
+
+```realmspec
+realm "acme" {
+  display_name     = "Acme Corp"
+  enabled          = true
+  registration     = false
+  reset_password   = true
+  login_with_email = true
+  duplicate_emails = false
+  remember_me      = true
+  verify_email     = false
+  edit_username    = false
+  ssl              = external   # external | all | none
+  signature        = RS256
+  theme            = none       # or string; sets login + account + email together
+
+  # Or override themes individually:
+  themes {
+    login   = "keycloak.v2"
+    account = "keycloak.v2"
+    email   = "base"
+  }
+
+  tokens {
+    access       = 5m
+    session_idle = 14d
+    session_max  = 60d
+  }
+
+  roles {
+    reader "Read-only access"
+    writer "Write access"
+    admin  "Full access" {
+      composite = [role.reader, role.writer]
+    }
+  }
+
+  default_roles  = [role.reader]
+  default_groups = [group.members]
+
+  group "members" {
+    roles = [role.reader]
+  }
+
+  group "admins" {
+    roles = [role.admin, builtin.realm-management.realm-admin]
+
+    group "ops" {
+      roles = [role.writer]
+    }
+  }
+}
+```
+
+**Important**:
+- In `roles { ... }`, each entry is `<name> ["optional description"] [{ composite = [...] }]`. No `=` sign.
+- Nested `group` blocks are referenced with dots: `group.admins.ops`.
+- Referencing `builtin.<client>.<role>` (e.g. `builtin.realm-management.realm-admin`) automatically emits `data "keycloak_openid_client"` and `data "keycloak_role"`. Never manually declare `builtin.*` roles.
+
+---
+
+## 5. Clients (OIDC & SAML), Scopes & Protocol Mappers
+
+### Client Archetypes (`client "<id>" : <archetype> [, <mixin>...]`)
+
+| Archetype | Public | Standard Flow | Service Accounts | PKCE | Typical Use |
+|---|---|---|---|---|---|
+| `web` | `false` | `true` | `false` | `S256` | Confidential server-side web app (requires `secret`) |
+| `spa` | `true` | `true` | `false` | `S256` | Browser SPA / mobile / CLI (never set `secret` -> `W202`) |
+| `service` | `false` | `false` | `true` | `none` | Machine-to-machine `client_credentials` backend |
+| `broker` | `false` | `true` | `false` | `S256` | Cross-realm broker client |
+| `saml` | — | — | — | — | SAML 2.0 Service Provider (`keycloak_saml_client`) |
+
+### Automatic Client Behaviors
+1. **`web_origins` auto-derivation**: If `origins` is omitted, RealmSpec extracts unique `scheme://host[:port]` origins from `redirect` (ignoring wildcards like `urn:*`). Set `origins = [...]` or `origins += [...]` to override/extend.
+2. **Scope conflict prevention (`E201`)**: A scope cannot appear in both `default_scopes` and `optional_scopes`.
+3. **Scope validation (`E206`)**: Every scope name must be either a built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `web-origins`, `acr`, `basic`, `microprofile-jwt`, `address`, `phone`, `offline_access`, `organization`, `service_account`) or declared via `client_scope "<name>"` in the same realm.
+
+### Complete OIDC Client, `client_scope`, Mappers & Authorization (UMA)
+
+```realmspec
+var "api_secret" {
+  type      = string
+  sensitive = true
+}
+
+realm "apps" {
+  roles {
+    api-admin "API administrator"
+    api-user  "API user"
+  }
+
+  client_scope "tenant" {
+    description            = "Tenant claims"
+    include_in_token_scope = true
+    gui_order              = 10
+
+    map user_attribute "tenant_id" -> claim "tenant_id" (id, access, userinfo)
+    map hardcoded "acme"           -> claim "org"       (access)
+  }
+
+  client "api" : service {
+    name                  = "Backend API"
+    secret                = var.api_secret
+    service_account_roles = [role.api-admin]
+    full_scope_allowed    = false
+    scope_mappings        = [role.api-admin, role.api-user]
+
+    roles {
+      billing-write "Can mutate billing"
+    }
+
+    authorization {
+      policy_enforcement_mode = "ENFORCING"
+      decision_strategy       = "UNANIMOUS"
+      scopes                  = ["read", "write"]
+
+      resource "projects" {
+        uris   = ["/api/projects/*"]
+        scopes = ["read", "write"]
+      }
+
+      role_policy "admins-only" {
+        roles = [role.api-admin]
+      }
+
+      permission "projects-write" {
+        resources = ["projects"]
+        scopes    = ["write"]
+        policies  = ["admins-only"]
+      }
+    }
+  }
+
+  client "webapp" : spa {
+    name            = "Web Portal"
+    root_url        = "https://app.example.com"
+    redirect        = ["https://app.example.com/*"]
+    post_logout     = ["+"]
+    default_scopes  = ["profile", "email", "roles", "tenant"]
+    optional_scopes = ["offline_access"]
+    audience        = client.api
+
+    map realm_roles                -> claim "roles"  (id, access, userinfo)
+    map client_roles               -> claim "c_roles" (client = "api", access)
+    map groups                     -> claim "groups" (full_path = false, id, access)
+    map user_property "email"      -> claim "mail"   (id)
+  }
+
+  client "legacy-sp" : saml {
+    name                        = "Legacy SAML App"
+    root_url                    = "https://legacy.example.com"
+    redirect                    = ["https://legacy.example.com/acs"]
+    acs_url                     = "https://legacy.example.com/acs"
+    sign_documents              = true
+    sign_assertions             = true
+    name_id_format              = "email"
+  }
+}
+```
+
+**Mapper syntax**:
+- `map realm_roles -> claim "<name>" [(options...)]`
+- `map client_roles -> claim "<name>" [(client = "<id>", ...)]`
+- `map groups -> claim "<name>" [(full_path = true|false, ...)]`
+- `map user_attribute "<attr>" -> claim "<name>" [(multivalued = true|false, aggregate_attributes = true|false, type = "String", ...)]`
+- `map user_property "<prop>" -> claim "<name>" [(type = "String", ...)]`
+- `map hardcoded "<val>" -> claim "<name>" [(type = "String", ...)]`
+- Flags: `id`, `access`, `userinfo` (if none are given, all 3 default to `true`). Optional `name = "<custom mapper name>"`.
+
+---
+
+## 6. Authentication Flows, `flow_bindings` & `access_gate`
+
+```realmspec
+var "enforce_gates" {
+  type    = bool
+  default = true
+}
+
+flow template app_gate(role_ref, app_label) {
+  required auth.cookie
+  alternative subflow "login" {
+    required auth.username_password
+    conditional subflow "check-role" {
+      required cond.user_role(role = role_ref, negate = true)
+      required auth.deny(message = "Access denied for ${app_label}")
+    }
+  }
+}
+
+realm "gated" {
+  flow "custom-browser" {
+    required auth.cookie
+    alternative subflow "forms" {
+      required auth.username_password
+      required auth.otp_form
+    }
+  }
+
+  flow_bindings {
+    browser = flow.custom-browser
+  }
+
+  client "grafana" : spa {
+    redirect = ["https://grafana.example.com/*"]
+  }
+
+  access_gate {
+    enforced      = var.enforce_gates
+    group_prefix  = "apps"
+    all_group     = "all"
+    flow_template = app_gate
+
+    gate client.grafana as "grafana" label "Grafana"
+  }
+}
+```
+
+**Built-in authenticators & conditions** (run `realmspec schema` for the full live list):
+- `auth.cookie`, `auth.idp_redirector(default_provider = "...")`, `auth.username_password`, `auth.otp_form`, `auth.deny(message = "...")`
+- `cond.user_role(role = ..., negate = true|false)`, `cond.user_configured`, `cond.user_attribute(attribute = "...", value = "...", regex = true|false, negate = true|false)`
+- Any other Keycloak authenticator ID: `raw.<keycloak-authenticator-id>(...)`
+- Requirements: `required`, `alternative`, `conditional`, `disabled`.
+
+**What `access_gate` generates automatically** for each `gate client.<id> as "<app>"`:
+1. Realm role `access-<app>`,
+2. Group `<group_prefix>/<app>` holding `role.access-<app>` (and adds it to `<group_prefix>/<all_group>` unless `{ grouped = false }` or `all_group = none`),
+3. Authentication flow instantiated from `flow_template(role.access-<app>, label)`,
+4. Binds the client's `browser_flow` to that flow (conditionally via `enforced`, or always if `{ always = true }`).
+
+---
+
+## 7. Identity Providers (Intra-Instance, External OIDC, Social, SAML)
+
+```realmspec
+var "github_secret" {
+  type      = string
+  sensitive = true
+}
+
+var "ext_secret" {
+  type      = string
+  sensitive = true
+}
+
+realm "hub" {
+  group "tenant-admins" {}
+}
+
+realm "spoke" {
+  roles {
+    spoke-admin "Spoke admin"
+    contributor "GitHub contributor"
+  }
+
+  group "admins" {
+    roles = [role.spoke-admin, builtin.realm-management.realm-admin]
+  }
+
+  # 1. Intra-instance federation (auto-creates broker client in `hub`, wires secret & 6 OIDC URLs,
+  #    auto-enables `allowAdminRoleMapping = "true"` [I204] because `group.admins` has realm-management.*)
+  idp "hub" from realm.hub {
+    display_name             = "Hub SSO"
+    broker_client            = "spoke-broker"
+    sync                     = import
+    trust_email              = true
+    allow_from_source_groups = [realm.hub.group.tenant-admins]
+
+    map claim "groups" == realm.hub.group.tenant-admins -> group.admins (sync = force)
+  }
+
+  # 2. External OIDC IdP (`issuer` auto-derives authorization/token/userinfo/logout/jwks URLs)
+  idp "corp" : oidc {
+    display_name = "Corp OIDC"
+    issuer       = "https://idp.corp.example.com"
+    client_id    = "spoke-client"
+    secret       = var.ext_secret
+    sync         = force
+
+    map claim "role" == "admin" -> role.spoke-admin (sync = force)
+  }
+
+  # 3. Social IdP (: github | : google | : gitlab | : microsoft)
+  idp "github" : github {
+    display_name = "GitHub"
+    client_id    = "Iv1.abcdef"
+    secret       = var.github_secret
+    sync         = import
+
+    map claim "org" == "acme" -> role.contributor (sync = force)
+  }
+
+  # 4. SAML 2.0 IdP
+  idp "adfs" : saml {
+    display_name = "Corporate ADFS"
+    entity_id    = "https://adfs.corp.example.com/services/trust"
+    sso_url      = "https://adfs.corp.example.com/adfs/ls/"
+    sync         = import
+  }
+}
+```
+
+---
+
+## 8. Security Policies, SMTP, Events, User Profile, Localization & Directory
+
+```realmspec
+var "smtp_password" {
+  type      = string
+  sensitive = true
+}
+
+var "ldap_password" {
+  type      = string
+  sensitive = true
+}
+
+var "seed_password" {
+  type      = string
+  sensitive = true
+}
+
+realm "enterprise" {
+  verify_email = true
+
+  smtp {
+    host      = "smtp.example.com"
+    port      = 587
+    from      = "noreply@example.com"
+    from_name = "Enterprise Auth"
+    starttls  = true
+    username  = "keycloak"
+    password  = var.smtp_password
+  }
+
+  password_policy {
+    min_length    = 14
+    upper_case    = 1
+    lower_case    = 1
+    digits        = 1
+    special_chars = 1
+    not_username  = true
+    history       = 5
+  }
+
+  otp_policy {
+    type      = "totp"
+    algorithm = "HmacSHA256"
+    digits    = 6
+    period    = 30s
+  }
+
+  brute_force {
+    max_failures       = 5
+    wait_increment     = 1m
+    max_wait           = 15m
+    failure_reset_time = 12h
+  }
+
+  webauthn {
+    rp_entity_name = "Enterprise"
+    rp_id          = "auth.example.com"
+  }
+
+  webauthn_passwordless {
+    rp_entity_name       = "Enterprise"
+    rp_id                = "auth.example.com"
+    require_resident_key = "Yes"
+    user_verification    = "required"
+  }
+
+  events {
+    enabled             = true
+    expiration          = 30d
+    admin_events        = true
+    admin_details       = true
+    listeners           = ["jboss-logging"]
+    enabled_event_types = ["LOGIN", "LOGIN_ERROR", "LOGOUT"]
+  }
+
+  required_action "CONFIGURE_TOTP" {
+    name    = "Configure OTP"
+    enabled = true
+    default = true
+    priority = 10
+  }
+
+  user_profile {
+    unmanaged_attribute_policy = "ADMIN_EDIT"
+
+    attribute "department" {
+      display_name = "Department"
+      required_for = ["user"]
+      view_by      = ["user", "admin"]
+      edit_by      = ["admin"]
+    }
+  }
+
+  localization {
+    default_locale    = "fr"
+    supported_locales = ["fr", "en"]
+
+    locale "fr" {
+      loginTitle = "Connexion"
+    }
+  }
+
+  organization "partner-a" {
+    alias   = "partner-a"
+    domains = ["partner-a.example.com"]
+  }
+
+  ldap "corp-ad" {
+    connection_url  = "ldaps://ldap.example.com:636"
+    users_dn        = "ou=users,dc=example,dc=com"
+    bind_dn         = "cn=svc-kc,dc=example,dc=com"
+    bind_credential = var.ldap_password
+    vendor          = "ad"
+    edit_mode       = "READ_ONLY"
+
+    map_attr "department" -> "department"
+
+    sync_groups {
+      groups_dn = "ou=groups,dc=example,dc=com"
+      mode      = "READ_ONLY"
+    }
+  }
+
+  roles {
+    auditor "Audit viewer"
+  }
+
+  user "svc-audit" {
+    email            = "audit@example.com"
+    email_verified   = true
+    initial_password = var.seed_password
+    roles            = [role.auditor]
+  }
+}
+```
+
+---
+
+## 9. State Migrations (`moved` / `import`) & Raw HCL Escape Hatches
+
+```realmspec
+# Top-level migrations go into `migrations.gen.tf`
+moved {
+  from = keycloak_realm.old_demo
+  to   = keycloak_realm.demo
+}
+
+import {
+  to = keycloak_realm.demo
+  id = "demo"
+}
+
+# Top-level verbatim HCL goes into `raw.gen.tf`
+hcl {
+  locals {
+    managed_by = "realmspec"
+  }
+}
+
+realm "demo" {
+  # Verbatim HCL injected INSIDE `resource "keycloak_realm" "demo" { ... }`
+  hcl {
+    lifecycle {
+      prevent_destroy = true
+    }
+  }
+
+  # Verbatim sibling HCL resource emitted into `demo.gen.tf`
+  hcl_resource {
+    resource "keycloak_realm_keystore_rsa_generated" "demo_rsa" {
+      name     = "rsa-generated"
+      realm_id = keycloak_realm.demo.id
+    }
+  }
+
+  # Realm-scoped migration emitted into `demo.gen.tf`
+  moved {
+    from = keycloak_role.old_role
+    to   = keycloak_role.demo_admin
+  }
+}
+
+# External top-level HCL targeting a specific realm file (`demo.gen.tf`)
+hcl in realm.demo {
+  output "demo_realm_id" {
+    value = keycloak_realm.demo.id
+  }
+}
+```
+
+> **Rule**: Never use `<<-HCL` heredocs — RealmSpec uses **balanced braces** `hcl { ... }` / `hcl_resource { ... }` everywhere.
+
+---
+
+## 10. Static Diagnostics & Common Pitfalls
+
+| Code | Severity | Meaning & Fix |
+|---|---|---|
+| `E101` | error | Unknown template, mixin, flow template, or client archetype |
+| `E102` | error | Duplicate top-level declaration |
+| `E103` | error | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
+| `E104` | error | Unknown flow authenticator or unknown authenticator parameter |
+| `E111` | error | `smtp` block missing required `host` or `from` |
+| `E201` | error | Scope present in both `default_scopes` and `optional_scopes` — remove from one |
+| `E203` | error | Cross-realm IdP references an undeclared source realm |
+| `E205` | error | `audience = client.<id>` references an unknown client |
+| `E206` | error | Unknown OIDC scope (neither built-in nor declared via `client_scope`) |
+| `W101` | warning | Unknown attribute in a block (includes Levenshtein "did you mean ...?" hint) |
+| `W102` | warning | Unknown protocol mapper flag or option |
+| `W202` | warning | Public (`: spa`) client defines a `secret` — remove `secret` or switch to `: web` |
+| `W203` | warning | `service_account_roles` set while `service_accounts = false` — enable `service_accounts = true` or use `: service` |
+| `W204` | warning | IdP maps users to a group with `builtin.realm-management.*` while `allow_admin_role_mapping = false` |
+| `W205` | warning | Realm sets `verify_email = true` without an `smtp { ... }` block |
+| `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an intra-instance IdP |
+
+### Top Pitfalls to Avoid
+1. **Do NOT use `=` inside `roles { ... }`** — write `admin "Description"`, not `admin = "Description"`.
+2. **Do NOT put `offline_access` (or any scope) in both `default_scopes` and `optional_scopes`** (`E201`).
+3. **Do NOT set `secret` on `: spa` clients** (`W202`).
+4. **Do NOT declare `builtin.*` roles manually** — just reference `builtin.realm-management.realm-admin` directly.
+5. **Do NOT invent attribute names** — check `realmspec schema --block <name>` and run `realmspec check --deny-warnings` (any typo triggers `W101` with a suggestion).
+6. **Always quote complex `var` types** (`type = "map(string)"`), while `string`/`bool`/`number` work unquoted.

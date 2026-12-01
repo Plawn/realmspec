@@ -1,0 +1,13 @@
+[package]
+name = "realmspec-codegen-hcl"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+realmspec-hir.workspace = true
+realmspec-syntax.workspace = true
+
+[dev-dependencies]
+realmspec-source.workspace = true

@@ -1,0 +1,497 @@
+use std::collections::{BTreeMap, HashMap};
+
+use realmspec_source::Diagnostic;
+use realmspec_syntax::ast::*;
+
+use crate::attrs::{AccessGateAttr, GateOptionAttr};
+use crate::catalogue::lookup_authenticator;
+use crate::ids::*;
+use crate::lower::{LowerCtx, interpolate};
+use crate::model::*;
+
+impl LowerCtx {
+    pub(super) fn lower_flow(&mut self, realm_name: &str, decl: &FlowDecl) {
+        let alias = decl.alias.value.clone();
+        self.program.symbols.define(
+            SymbolKind::Flow,
+            format!("realm.{realm_name}.flow.{alias}"),
+            decl.alias.span,
+        );
+
+        let steps = if let Some(call) = &decl.from_template {
+            self.instantiate_flow_template(&alias, call)
+        } else {
+            self.lower_flow_steps(&alias, &decl.steps, &HashMap::new())
+        };
+
+        if let Some(realm) = self.program.realms.get_mut(realm_name) {
+            realm.flows.insert(
+                FlowAlias::from(alias.clone()),
+                Flow {
+                    alias: FlowAlias::from(alias),
+                    description: None,
+                    steps,
+                    span: decl.span,
+                },
+            );
+        }
+    }
+
+    fn instantiate_flow_template(
+        &mut self,
+        flow_alias: &str,
+        call: &FlowTemplateCall,
+    ) -> Vec<HirFlowStep> {
+        let Some(tpl) = self.flow_templates.get(&call.template.value).cloned() else {
+            self.diags.push(Diagnostic::error(
+                "E101",
+                format!("unknown flow template `{}`", call.template.value),
+                call.template.span,
+            ));
+            return Vec::new();
+        };
+        self.program.symbols.record_ref(
+            &format!("flow.template.{}", call.template.value),
+            call.template.span,
+        );
+
+        let mut env: HashMap<String, String> = HashMap::new();
+        for (idx, arg) in call.args.iter().enumerate() {
+            let param_name = if let Some(n) = &arg.name {
+                n.value.clone()
+            } else if let Some(p) = tpl.params.get(idx) {
+                p.value.clone()
+            } else {
+                self.diags.push(Diagnostic::error(
+                    "E109",
+                    format!("too many arguments for flow template `{}`", tpl.name.value),
+                    arg.span,
+                ));
+                continue;
+            };
+            if let Some(s) = self.eval_template_arg_str(&arg.value, &HashMap::new()) {
+                env.insert(param_name, s);
+            }
+        }
+        self.lower_flow_steps(flow_alias, &tpl.steps, &env)
+    }
+
+    fn lower_flow_steps(
+        &mut self,
+        flow_prefix: &str,
+        steps: &[FlowStep],
+        env: &HashMap<String, String>,
+    ) -> Vec<HirFlowStep> {
+        let mut out = Vec::new();
+        for (idx, step) in steps.iter().enumerate() {
+            match step {
+                FlowStep::Subflow {
+                    requirement,
+                    name,
+                    steps: children,
+                    ..
+                } => {
+                    let sub_alias = format!("{flow_prefix} {}", interpolate(&name.value, env));
+                    let lowered_children = self.lower_flow_steps(flow_prefix, children, env);
+                    out.push(HirFlowStep::Subflow {
+                        requirement: requirement.value,
+                        alias: sub_alias,
+                        steps: lowered_children,
+                    });
+                }
+                FlowStep::Execution {
+                    requirement,
+                    authenticator,
+                    args,
+                    ..
+                } => {
+                    let dsl_path = authenticator.as_dotted();
+                    let (auth_id, spec) = if let Some(raw_id) = dsl_path.strip_prefix("raw.") {
+                        (raw_id.to_string(), None)
+                    } else if let Some(spec) = lookup_authenticator(&dsl_path) {
+                        (spec.keycloak_id.to_string(), Some(spec))
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E104",
+                            format!("unknown authenticator `{dsl_path}`"),
+                            authenticator.span,
+                        )
+                        .with_help("use a known authenticator (`auth.cookie`, `auth.idp_redirector`, `auth.username_password`, `auth.otp_form`, `auth.deny`, `cond.user_configured`, `cond.user_role`, `cond.user_attribute`) or `raw.<keycloak-id>`"));
+                        continue;
+                    };
+
+                    let mut config = BTreeMap::new();
+                    let mut depends_on_client_roles = Vec::new();
+                    for arg in args {
+                        let Some(arg_name) = &arg.name else {
+                            self.diags.push(Diagnostic::error(
+                                "E110",
+                                "authenticator arguments must be named (`key = value`)",
+                                arg.span,
+                            ));
+                            continue;
+                        };
+                        let val_str = self
+                            .eval_template_arg_str(&arg.value, env)
+                            .unwrap_or_default();
+
+                        if let Some(spec) = spec {
+                            if let Some(param) =
+                                spec.params.iter().find(|p| p.dsl_name == arg_name.value)
+                            {
+                                if param.is_role_ref {
+                                    if let Some((cid, rname)) = val_str.split_once('.') {
+                                        depends_on_client_roles
+                                            .push((ClientId::from(cid), RoleName::from(rname)));
+                                    }
+                                }
+                                config.insert(param.keycloak_key.to_string(), val_str);
+                            } else {
+                                self.diags.push(Diagnostic::error(
+                                    "E104",
+                                    format!(
+                                        "unknown parameter `{}` for authenticator `{}`",
+                                        arg_name.value, spec.dsl_path
+                                    ),
+                                    arg_name.span,
+                                ));
+                            }
+                        } else {
+                            config.insert(arg_name.value.clone(), val_str);
+                        }
+                    }
+
+                    let config_alias = if config.is_empty() {
+                        None
+                    } else {
+                        Some(format!("{flow_prefix}-{}-{}", auth_id, idx + 1))
+                    };
+
+                    out.push(HirFlowStep::Execution {
+                        requirement: requirement.value,
+                        authenticator_id: auth_id,
+                        config_alias,
+                        config,
+                        depends_on_client_roles,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn lower_access_gates(&mut self, files: &[FileAst]) {
+        for file in files {
+            for item in &file.items {
+                if let TopItem::Realm(realm_decl) = &item.value {
+                    let realm_name = &realm_decl.name.value;
+                    for ritem in &realm_decl.items {
+                        if let RealmItem::AccessGate(gate_decl) = ritem {
+                            self.lower_access_gate(realm_name, gate_decl);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn lower_access_gate(&mut self, realm_name: &str, decl: &AccessGateDecl) {
+        let mut enforced_expr: Option<HclExpr> = None;
+        let mut group_prefix = "apps".to_string();
+        let mut all_group = Some("all".to_string());
+        let mut flow_template_name: Option<String> = None;
+
+        for attr in &decl.attrs {
+            match AccessGateAttr::from_path(&attr.path) {
+                Some(AccessGateAttr::Enforced) => {
+                    enforced_expr = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                }
+                Some(AccessGateAttr::GroupPrefix) => {
+                    if let Some(s) = self.expect_string_val(&attr.value) {
+                        group_prefix = s;
+                    }
+                }
+                Some(AccessGateAttr::AllGroup) => {
+                    all_group = match &attr.value.value {
+                        Expr::None => None,
+                        _ => self.expect_string_val(&attr.value),
+                    };
+                }
+                Some(AccessGateAttr::FlowTemplate) => {
+                    flow_template_name = self.expect_ident_or_string_val(&attr.value);
+                }
+                None => self.warn_unknown_attr(&attr.path, "access_gate", AccessGateAttr::SPECS),
+            }
+        }
+
+        // Ensure parent `apps` group exists
+        if let Some(realm) = self.program.realms.get_mut(realm_name) {
+            realm
+                .groups
+                .entry(GroupPath::from(group_prefix.clone()))
+                .or_insert_with(|| Group {
+                    path: GroupPath::from(group_prefix.clone()),
+                    name: group_prefix.clone(),
+                    parent_path: None,
+                    roles: Vec::new(),
+                    hcl_blocks: Vec::new(),
+                    span: decl.span,
+                });
+        }
+
+        let mut all_grouped_roles: Vec<RoleRef> = Vec::new();
+
+        for entry in &decl.entries {
+            let client_id =
+                if entry.client.segments.len() == 2 && entry.client.first() == Some("client") {
+                    entry.client.segments[1].value.clone()
+                } else {
+                    entry.client.as_dotted()
+                };
+
+            let client_exists = self
+                .program
+                .realms
+                .get(realm_name)
+                .is_some_and(|r| r.clients.contains_key(client_id.as_str()));
+            if !client_exists {
+                self.diags.push(Diagnostic::error(
+                    "E103",
+                    format!("`access_gate` references unknown client `{client_id}` in realm `{realm_name}`"),
+                    entry.client.span,
+                ));
+                continue;
+            }
+            self.program.symbols.record_ref(
+                &format!("realm.{realm_name}.client.{client_id}"),
+                entry.client.span,
+            );
+
+            let app_key = entry.app_key.value.clone();
+            let default_label = self
+                .program
+                .realms
+                .get(realm_name)
+                .and_then(|r| r.clients.get(client_id.as_str()))
+                .and_then(|c| c.name.clone())
+                .unwrap_or_else(|| app_key.clone());
+            let label = entry
+                .label
+                .as_ref()
+                .map(|l| l.value.clone())
+                .unwrap_or(default_label);
+
+            let mut always = false;
+            let mut grouped = true;
+            for opt in &entry.options {
+                match GateOptionAttr::from_path(&opt.path) {
+                    Some(GateOptionAttr::Always) => {
+                        if let Some(b) = self.expect_bool_val(&opt.value) {
+                            always = b;
+                        }
+                    }
+                    Some(GateOptionAttr::Grouped) => {
+                        if let Some(b) = self.expect_bool_val(&opt.value) {
+                            grouped = b;
+                        }
+                    }
+                    None => self.warn_unknown_attr(&opt.path, "gate", GateOptionAttr::SPECS),
+                }
+            }
+
+            let flow_alias = format!("gated-{app_key}");
+            let required_role = format!("{client_id}.access");
+
+            // 1. Add client role `access`
+            if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                if let Some(client) = realm.clients.get_mut(client_id.as_str()) {
+                    client
+                        .roles
+                        .entry(RoleName::from("access"))
+                        .or_insert_with(|| Role {
+                            name: RoleName::from("access"),
+                            description: Some(format!("Autorisé à se connecter à {label}")),
+                            composite_roles: Vec::new(),
+                            span: entry.span,
+                        });
+                    client.browser_flow_override = Some(FlowOverride {
+                        flow_alias: FlowAlias::from(flow_alias.clone()),
+                        condition: if always { None } else { enforced_expr.clone() },
+                    });
+                }
+            }
+
+            // 2. Add group `apps/<app>` if grouped
+            if grouped {
+                let role_ref = RoleRef::ClientRole {
+                    realm: RealmName::from(realm_name),
+                    client_id: ClientId::from(client_id.clone()),
+                    name: RoleName::from("access"),
+                };
+                all_grouped_roles.push(role_ref.clone());
+                let gpath = GroupPath::from(format!("{group_prefix}/{app_key}"));
+                if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                    let grp = realm.groups.entry(gpath.clone()).or_insert_with(|| Group {
+                        path: gpath,
+                        name: app_key.clone(),
+                        parent_path: Some(GroupPath::from(group_prefix.clone())),
+                        roles: Vec::new(),
+                        hcl_blocks: Vec::new(),
+                        span: entry.span,
+                    });
+                    if !grp.roles.contains(&role_ref) {
+                        grp.roles.push(role_ref);
+                    }
+                }
+            }
+
+            // 3. Emit flow `gated-<app>` using specified flow_template or default gated flow
+            let steps = if let Some(tpl_name) = &flow_template_name {
+                if let Some(tpl) = self.flow_templates.get(tpl_name).cloned() {
+                    let mut env = HashMap::new();
+                    if let Some(p0) = tpl.params.first() {
+                        env.insert(p0.value.clone(), required_role.clone());
+                    }
+                    if let Some(p1) = tpl.params.get(1) {
+                        env.insert(p1.value.clone(), label.clone());
+                    }
+                    self.lower_flow_steps(&flow_alias, &tpl.steps, &env)
+                } else {
+                    self.diags.push(Diagnostic::error(
+                        "E101",
+                        format!("unknown flow template `{tpl_name}` in `access_gate`"),
+                        decl.span,
+                    ));
+                    Vec::new()
+                }
+            } else {
+                default_gated_flow_steps(&flow_alias, &client_id, &label)
+            };
+
+            if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                realm.flows.insert(
+                    FlowAlias::from(flow_alias.clone()),
+                    Flow {
+                        alias: FlowAlias::from(flow_alias),
+                        description: Some(format!(
+                            "Login navigateur réservé au rôle {client_id}.access (géré par realmspec)"
+                        )),
+                        steps,
+                        span: entry.span,
+                    },
+                );
+            }
+        }
+
+        // 4. Add `apps/all` group holding all grouped access roles
+        if let Some(all_name) = all_group {
+            if !all_grouped_roles.is_empty() {
+                let gpath = GroupPath::from(format!("{group_prefix}/{all_name}"));
+                if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                    realm.groups.insert(
+                        gpath.clone(),
+                        Group {
+                            path: gpath,
+                            name: all_name,
+                            parent_path: Some(GroupPath::from(group_prefix)),
+                            roles: all_grouped_roles,
+                            hcl_blocks: Vec::new(),
+                            span: decl.span,
+                        },
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn default_gated_flow_steps(flow_alias: &str, client_id: &str, label: &str) -> Vec<HirFlowStep> {
+    let mut role_cfg = BTreeMap::new();
+    role_cfg.insert("condUserRole".to_string(), format!("{client_id}.access"));
+    role_cfg.insert("negate".to_string(), "true".to_string());
+
+    let mut deny_cfg = BTreeMap::new();
+    deny_cfg.insert(
+        "denyErrorMessage".to_string(),
+        format!("Ton compte n'a pas accès à {label}. Demande l'accès à l'administrateur."),
+    );
+
+    vec![
+        HirFlowStep::Subflow {
+            requirement: Requirement::Required,
+            alias: format!("{flow_alias} auth"),
+            steps: vec![
+                HirFlowStep::Execution {
+                    requirement: Requirement::Alternative,
+                    authenticator_id: "auth-cookie".to_string(),
+                    config_alias: None,
+                    config: BTreeMap::new(),
+                    depends_on_client_roles: Vec::new(),
+                },
+                HirFlowStep::Execution {
+                    requirement: Requirement::Alternative,
+                    authenticator_id: "identity-provider-redirector".to_string(),
+                    config_alias: None,
+                    config: BTreeMap::new(),
+                    depends_on_client_roles: Vec::new(),
+                },
+                HirFlowStep::Subflow {
+                    requirement: Requirement::Alternative,
+                    alias: format!("{flow_alias} forms"),
+                    steps: vec![
+                        HirFlowStep::Execution {
+                            requirement: Requirement::Required,
+                            authenticator_id: "auth-username-password-form".to_string(),
+                            config_alias: None,
+                            config: BTreeMap::new(),
+                            depends_on_client_roles: Vec::new(),
+                        },
+                        HirFlowStep::Subflow {
+                            requirement: Requirement::Conditional,
+                            alias: format!("{flow_alias} otp"),
+                            steps: vec![
+                                HirFlowStep::Execution {
+                                    requirement: Requirement::Required,
+                                    authenticator_id: "conditional-user-configured".to_string(),
+                                    config_alias: None,
+                                    config: BTreeMap::new(),
+                                    depends_on_client_roles: Vec::new(),
+                                },
+                                HirFlowStep::Execution {
+                                    requirement: Requirement::Required,
+                                    authenticator_id: "auth-otp-form".to_string(),
+                                    config_alias: None,
+                                    config: BTreeMap::new(),
+                                    depends_on_client_roles: Vec::new(),
+                                },
+                            ],
+                        },
+                    ],
+                },
+            ],
+        },
+        HirFlowStep::Subflow {
+            requirement: Requirement::Conditional,
+            alias: format!("{flow_alias} gate"),
+            steps: vec![
+                HirFlowStep::Execution {
+                    requirement: Requirement::Required,
+                    authenticator_id: "conditional-user-role".to_string(),
+                    config_alias: Some(format!("{flow_alias}-lacks-access")),
+                    config: role_cfg,
+                    depends_on_client_roles: vec![(
+                        ClientId::from(client_id),
+                        RoleName::from("access"),
+                    )],
+                },
+                HirFlowStep::Execution {
+                    requirement: Requirement::Required,
+                    authenticator_id: "deny-access-authenticator".to_string(),
+                    config_alias: Some(format!("{flow_alias}-deny")),
+                    config: deny_cfg,
+                    depends_on_client_roles: Vec::new(),
+                },
+            ],
+        },
+    ]
+}

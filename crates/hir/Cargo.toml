@@ -1,0 +1,10 @@
+[package]
+name = "realmspec-hir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+realmspec-source.workspace = true
+realmspec-syntax.workspace = true

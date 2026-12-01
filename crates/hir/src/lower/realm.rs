@@ -1,0 +1,632 @@
+use realmspec_source::Diagnostic;
+use realmspec_syntax::ast::*;
+
+use crate::attrs::{FlowBindingAttr, RealmAttr, ThemeAttr, TokenAttr};
+use crate::ids::*;
+use crate::lower::{LowerCtx, extract_group_path_from_ref};
+use crate::model::*;
+
+impl LowerCtx {
+    pub(super) fn lower_realms(&mut self, files: &[FileAst]) {
+        for file in files {
+            for item in &file.items {
+                if let TopItem::Realm(r) = &item.value {
+                    self.lower_realm_decl(r);
+                }
+            }
+        }
+        // Resolve deferred group roles & client flow bindings
+        let pending_roles = std::mem::take(&mut self.pending_group_roles);
+        for (realm_name, group_path, role_expr) in pending_roles {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                if let RoleRef::BuiltinClientRole {
+                    ref realm,
+                    ref client_id,
+                    ref name,
+                } = role_ref
+                {
+                    if let Some(r) = self.program.realms.get_mut(realm) {
+                        r.builtin_roles.insert((client_id.clone(), name.clone()));
+                    }
+                }
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    if let Some(g) = r.groups.get_mut(group_path.as_str()) {
+                        g.roles.push(role_ref);
+                    }
+                }
+            }
+        }
+
+        // Resolve deferred composite roles, default roles/groups, service account roles, scope mappings
+        let pending_composites = std::mem::take(&mut self.pending_composite_roles);
+        for (realm_name, opt_cid, role_name, child_expr) in pending_composites {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &child_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    let target_role = match opt_cid {
+                        Some(cid) => r
+                            .clients
+                            .get_mut(cid.as_str())
+                            .and_then(|c| c.roles.get_mut(role_name.as_str())),
+                        None => r.roles.get_mut(role_name.as_str()),
+                    };
+                    if let Some(role) = target_role {
+                        role.composite_roles.push(role_ref);
+                    }
+                }
+            }
+        }
+
+        let pending_def_roles = std::mem::take(&mut self.pending_default_roles);
+        for (realm_name, role_expr) in pending_def_roles {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    r.default_roles.push(role_ref);
+                }
+            }
+        }
+
+        let pending_def_groups = std::mem::take(&mut self.pending_default_groups);
+        for (realm_name, grp_expr) in pending_def_groups {
+            if let Expr::Path(p) = &grp_expr.value {
+                let gpath = extract_group_path_from_ref(p, &realm_name);
+                let exists = self
+                    .program
+                    .realms
+                    .get(realm_name.as_str())
+                    .is_some_and(|r| r.groups.contains_key(gpath.as_str()));
+                if !exists {
+                    self.diags.push(Diagnostic::error(
+                        "E103",
+                        format!(
+                            "unknown group `{gpath}` in `default_groups` of realm `{realm_name}`"
+                        ),
+                        p.span,
+                    ));
+                } else {
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{realm_name}.group.{gpath}"), p.span);
+                    if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                        r.default_groups.push(GroupPath::from(gpath));
+                    }
+                }
+            } else {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "`default_groups` entries must be group references (e.g. `group.users`)",
+                    grp_expr.span,
+                ));
+            }
+        }
+
+        let pending_sa = std::mem::take(&mut self.pending_sa_roles);
+        for (realm_name, client_id, role_expr) in pending_sa {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                        c.service_account_roles.push(role_ref);
+                    }
+                }
+            }
+        }
+
+        let pending_sm = std::mem::take(&mut self.pending_scope_mappings);
+        for (realm_name, client_id, role_expr) in pending_sm {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                        c.scope_mappings.push(role_ref);
+                    }
+                }
+            }
+        }
+
+        let pending_flows = std::mem::take(&mut self.pending_client_flows);
+        for (realm_name, client_id, flow_path) in pending_flows {
+            let flow_alias = if flow_path.segments.len() == 2 && flow_path.first() == Some("flow") {
+                flow_path.segments[1].value.clone()
+            } else {
+                flow_path.as_dotted()
+            };
+            let exists = self
+                .program
+                .realms
+                .get(realm_name.as_str())
+                .is_some_and(|r| r.flows.contains_key(flow_alias.as_str()));
+            if !exists {
+                self.diags.push(Diagnostic::error(
+                    "E103",
+                    format!("unknown flow `{flow_alias}` in realm `{realm_name}`"),
+                    flow_path.span,
+                ));
+            } else {
+                self.program.symbols.record_ref(
+                    &format!("realm.{realm_name}.flow.{flow_alias}"),
+                    flow_path.span,
+                );
+                if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                    if let Some(c) = r.clients.get_mut(client_id.as_str()) {
+                        c.browser_flow_override = Some(FlowOverride {
+                            flow_alias: FlowAlias::from(flow_alias),
+                            condition: None,
+                        });
+                    }
+                }
+            }
+        }
+
+        let pending_bindings = std::mem::take(&mut self.pending_realm_flow_bindings);
+        for (realm_name, slot, expr) in pending_bindings {
+            let target = match &expr.value {
+                Expr::String(s) => FlowBindingTarget::BuiltinAlias(s.clone()),
+                Expr::Path(p) => {
+                    let alias = if p.segments.len() == 2 && p.first() == Some("flow") {
+                        p.segments[1].value.clone()
+                    } else {
+                        p.as_dotted()
+                    };
+                    let exists = self
+                        .program
+                        .realms
+                        .get(realm_name.as_str())
+                        .is_some_and(|r| r.flows.contains_key(alias.as_str()));
+                    if !exists {
+                        self.diags.push(Diagnostic::error(
+                            "E103",
+                            format!(
+                                "unknown flow `{alias}` in `flow_bindings` of realm `{realm_name}`"
+                            ),
+                            p.span,
+                        ));
+                        continue;
+                    }
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{realm_name}.flow.{alias}"), p.span);
+                    FlowBindingTarget::DeclaredFlow(FlowAlias::from(alias))
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "flow binding must be `flow.<alias>` or a built-in flow alias string",
+                        expr.span,
+                    ));
+                    continue;
+                }
+            };
+            if let Some(r) = self.program.realms.get_mut(realm_name.as_str()) {
+                let fb = r.flow_bindings.get_or_insert_with(FlowBindings::default);
+                match FlowBindingAttr::parse(&slot) {
+                    Some(FlowBindingAttr::Browser) => fb.browser_flow = Some(target),
+                    Some(FlowBindingAttr::Registration) => fb.registration_flow = Some(target),
+                    Some(FlowBindingAttr::DirectGrant) => fb.direct_grant_flow = Some(target),
+                    Some(FlowBindingAttr::ResetCredentials) => {
+                        fb.reset_credentials_flow = Some(target)
+                    }
+                    Some(FlowBindingAttr::ClientAuth) => {
+                        fb.client_authentication_flow = Some(target)
+                    }
+                    Some(FlowBindingAttr::DockerAuth) => {
+                        fb.docker_authentication_flow = Some(target)
+                    }
+                    Some(FlowBindingAttr::FirstBrokerLogin) => {
+                        fb.first_broker_login_flow = Some(target)
+                    }
+                    None => {
+                        self.diags.push(Diagnostic::warning(
+                            "W101",
+                            format!("unknown flow binding `{slot}`"),
+                            expr.span,
+                        ));
+                    }
+                }
+            }
+        }
+        let pending_user_roles = std::mem::take(&mut self.pending_user_roles);
+        for (realm_name, username, role_expr) in pending_user_roles {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(u) = self
+                    .program
+                    .realms
+                    .get_mut(realm_name.as_str())
+                    .and_then(|r| r.users.get_mut(&username))
+                {
+                    u.roles.push(role_ref);
+                }
+            }
+        }
+
+        let pending_user_groups = std::mem::take(&mut self.pending_user_groups);
+        for (realm_name, username, grp_expr) in pending_user_groups {
+            if let Expr::Path(p) = &grp_expr.value {
+                let gpath = extract_group_path_from_ref(p, &realm_name);
+                let exists = self
+                    .program
+                    .realms
+                    .get(realm_name.as_str())
+                    .is_some_and(|r| r.groups.contains_key(gpath.as_str()));
+                if !exists {
+                    self.diags.push(Diagnostic::error(
+                        "E103",
+                        format!(
+                            "unknown group `{gpath}` on user `{username}` in realm `{realm_name}`"
+                        ),
+                        p.span,
+                    ));
+                } else {
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{realm_name}.group.{gpath}"), p.span);
+                    if let Some(u) = self
+                        .program
+                        .realms
+                        .get_mut(realm_name.as_str())
+                        .and_then(|r| r.users.get_mut(&username))
+                    {
+                        u.groups.push(GroupPath::from(gpath));
+                    }
+                }
+            }
+        }
+
+        let pending_authz = std::mem::take(&mut self.pending_authz_policy_roles);
+        for (realm_name, client_id, pol_idx, role_expr) in pending_authz {
+            if let Some(role_ref) = self.resolve_role_ref(&realm_name, &role_expr) {
+                self.register_builtin_if_needed(&role_ref);
+                if let Some(pol) = self
+                    .program
+                    .realms
+                    .get_mut(realm_name.as_str())
+                    .and_then(|r| r.clients.get_mut(client_id.as_str()))
+                    .and_then(|c| c.authorization.as_mut())
+                    .and_then(|a| a.role_policies.get_mut(pol_idx))
+                {
+                    pol.roles.push(role_ref);
+                }
+            }
+        }
+    }
+
+    fn lower_realm_decl(&mut self, decl: &RealmDecl) {
+        let name = decl.name.value.clone();
+        let is_new = !self.program.realms.contains_key(name.as_str());
+        if is_new {
+            self.program
+                .symbols
+                .define(SymbolKind::Realm, format!("realm.{name}"), decl.name.span);
+            self.program.realms.insert(
+                RealmName::from(name.clone()),
+                Realm::new(name.clone(), decl.span),
+            );
+        }
+
+        // Apply templates first
+        for tpl_ref in &decl.templates {
+            if let Some(tpl) = self.realm_templates.get(&tpl_ref.value).cloned() {
+                self.program
+                    .symbols
+                    .record_ref(&format!("template.realm.{}", tpl_ref.value), tpl_ref.span);
+                for item in &tpl.items {
+                    self.apply_realm_item(&name, item);
+                }
+            } else {
+                self.diags.push(Diagnostic::error(
+                    "E101",
+                    format!("unknown realm template `{}`", tpl_ref.value),
+                    tpl_ref.span,
+                ));
+            }
+        }
+
+        for item in &decl.items {
+            self.apply_realm_item(&name, item);
+        }
+    }
+
+    fn apply_realm_item(&mut self, realm_name: &str, item: &RealmItem) {
+        match item {
+            RealmItem::Attr(attr) => self.apply_realm_attr(realm_name, attr),
+            RealmItem::Tokens(block) => {
+                for attr in &block.attrs {
+                    match TokenAttr::from_path(&attr.path) {
+                        Some(key) => {
+                            if let (Some(d), Some(realm)) = (
+                                self.expect_duration_str(&attr.value),
+                                self.program.realms.get_mut(realm_name),
+                            ) {
+                                match key {
+                                    TokenAttr::Access => realm.access_token_lifespan = Some(d),
+                                    TokenAttr::SessionIdle => {
+                                        realm.sso_session_idle_timeout = Some(d)
+                                    }
+                                    TokenAttr::SessionMax => {
+                                        realm.sso_session_max_lifespan = Some(d)
+                                    }
+                                }
+                            }
+                        }
+                        None => self.warn_unknown_attr(&attr.path, "tokens", TokenAttr::SPECS),
+                    }
+                }
+            }
+            RealmItem::Themes(block) => {
+                for attr in &block.attrs {
+                    match ThemeAttr::from_path(&attr.path) {
+                        Some(key) => {
+                            let val = match &attr.value.value {
+                                Expr::None => None,
+                                _ => self.expect_string_val(&attr.value),
+                            };
+                            if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                                match key {
+                                    ThemeAttr::Login => realm.login_theme = val,
+                                    ThemeAttr::Account => realm.account_theme = val,
+                                    ThemeAttr::Email => realm.email_theme = val,
+                                }
+                            }
+                        }
+                        None => self.warn_unknown_attr(&attr.path, "themes", ThemeAttr::SPECS),
+                    }
+                }
+            }
+            RealmItem::Roles(block) => {
+                for r in &block.roles {
+                    let role_name = r.name.value.clone();
+                    self.program.symbols.define_with_doc(
+                        SymbolKind::RealmRole,
+                        format!("realm.{realm_name}.role.{role_name}"),
+                        r.name.span,
+                        r.description.as_ref().map(|d| d.value.clone()),
+                    );
+                    if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                        realm.roles.insert(
+                            RoleName::from(role_name.clone()),
+                            Role {
+                                name: RoleName::from(role_name.clone()),
+                                description: r.description.as_ref().map(|d| d.value.clone()),
+                                composite_roles: Vec::new(),
+                                span: r.span,
+                            },
+                        );
+                    }
+                    for comp in &r.composite {
+                        self.pending_composite_roles.push((
+                            realm_name.to_string(),
+                            None,
+                            role_name.clone(),
+                            comp.clone(),
+                        ));
+                    }
+                }
+            }
+            RealmItem::Group(group) => self.lower_group(realm_name, None, group),
+            RealmItem::Client(client) => self.lower_client(realm_name, client),
+            RealmItem::ClientScope(scope) => self.lower_client_scope(realm_name, scope),
+            RealmItem::Flow(flow) => self.lower_flow(realm_name, flow),
+            RealmItem::FlowBindings(block) => {
+                for attr in &block.attrs {
+                    self.pending_realm_flow_bindings.push((
+                        realm_name.to_string(),
+                        attr.path.as_dotted(),
+                        attr.value.clone(),
+                    ));
+                }
+            }
+            RealmItem::RequiredAction(ra) => self.lower_required_action(realm_name, ra),
+            RealmItem::Smtp(block) => self.lower_smtp(realm_name, block),
+            RealmItem::PasswordPolicy(block) => self.lower_password_policy(realm_name, block),
+            RealmItem::OtpPolicy(block) => self.lower_otp_policy(realm_name, block),
+            RealmItem::BruteForce(block) => self.lower_brute_force(realm_name, block),
+            RealmItem::WebAuthn {
+                passwordless,
+                block,
+            } => self.lower_webauthn(realm_name, *passwordless, block),
+            RealmItem::Events(block) => self.lower_events(realm_name, block),
+            RealmItem::UserProfile(up) => self.lower_user_profile(realm_name, up),
+            RealmItem::Localization(loc) => self.lower_localization(realm_name, loc),
+            RealmItem::Organization(org) => self.lower_organization(realm_name, org),
+            RealmItem::Ldap(ldap) => self.lower_ldap(realm_name, ldap),
+            RealmItem::User(u) => self.lower_user(realm_name, u),
+            // AccessGate and Idp are lowered in second pass after all realms/clients/groups exist
+            RealmItem::AccessGate(_) | RealmItem::Idp(_) => {}
+            RealmItem::Moved(m) => {
+                if let Some(mb) = self.lower_moved_block(m) {
+                    if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                        realm.moved_blocks.push(mb);
+                    }
+                }
+            }
+            RealmItem::Import(m) => {
+                if let Some(ib) = self.lower_import_block(m) {
+                    if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                        realm.import_blocks.push(ib);
+                    }
+                }
+            }
+            RealmItem::Hcl(snippet) => {
+                if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                    realm.hcl_blocks.push(snippet.value.clone());
+                }
+            }
+            RealmItem::HclResource(body) => {
+                if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                    realm.hcl_resources.push(body.value.clone());
+                }
+            }
+        }
+    }
+
+    fn apply_realm_attr(&mut self, realm_name: &str, attr: &Attr) {
+        match RealmAttr::from_path(&attr.path) {
+            Some(RealmAttr::DisplayName) => {
+                if let Some(s) = self.expect_string_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.display_name = Some(s);
+                    }
+                }
+            }
+            Some(RealmAttr::Enabled) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.enabled = b;
+                    }
+                }
+            }
+            Some(RealmAttr::Registration) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.registration_allowed = b;
+                    }
+                }
+            }
+            Some(RealmAttr::ResetPassword) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.reset_password_allowed = b;
+                    }
+                }
+            }
+            Some(RealmAttr::LoginWithEmail) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.login_with_email_allowed = b;
+                    }
+                }
+            }
+            Some(RealmAttr::DuplicateEmails) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.duplicate_emails_allowed = b;
+                    }
+                }
+            }
+            Some(RealmAttr::RememberMe) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.remember_me = b;
+                    }
+                }
+            }
+            Some(RealmAttr::VerifyEmail) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.verify_email = b;
+                    }
+                }
+            }
+            Some(RealmAttr::EditUsername) => {
+                if let Some(b) = self.expect_bool_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.edit_username_allowed = b;
+                    }
+                }
+            }
+            Some(RealmAttr::Ssl) => {
+                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                    if !matches!(s.as_str(), "external" | "all" | "none") {
+                        self.diags.push(Diagnostic::error(
+                            "E107",
+                            format!(
+                                "invalid `ssl` value `{s}`; expected `external`, `all`, or `none`"
+                            ),
+                            attr.value.span,
+                        ));
+                    } else if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.ssl_required = s;
+                    }
+                }
+            }
+            Some(RealmAttr::Signature) => {
+                if let Some(s) = self.expect_ident_or_string_val(&attr.value) {
+                    if let Some(r) = self.program.realms.get_mut(realm_name) {
+                        r.default_signature_algorithm = Some(s);
+                    }
+                }
+            }
+            Some(RealmAttr::Theme) => {
+                let theme = match &attr.value.value {
+                    Expr::None => None,
+                    _ => self.expect_string_val(&attr.value),
+                };
+                if let Some(r) = self.program.realms.get_mut(realm_name) {
+                    r.login_theme = theme.clone();
+                    r.account_theme = theme.clone();
+                    r.email_theme = theme;
+                }
+            }
+            Some(RealmAttr::DefaultRoles) => {
+                if let Expr::List(items) = &attr.value.value {
+                    for it in items {
+                        self.pending_default_roles
+                            .push((realm_name.to_string(), it.clone()));
+                    }
+                } else {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`default_roles` must be a list of role references",
+                        attr.value.span,
+                    ));
+                }
+            }
+            Some(RealmAttr::DefaultGroups) => {
+                if let Expr::List(items) = &attr.value.value {
+                    for it in items {
+                        self.pending_default_groups
+                            .push((realm_name.to_string(), it.clone()));
+                    }
+                } else {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`default_groups` must be a list of group references",
+                        attr.value.span,
+                    ));
+                }
+            }
+            None => self.warn_unknown_attr(
+                &attr.path,
+                &format!("realm `{realm_name}`"),
+                RealmAttr::SPECS,
+            ),
+        }
+    }
+
+    fn lower_group(&mut self, realm_name: &str, parent_path: Option<&str>, decl: &GroupDecl) {
+        let path = match parent_path {
+            Some(p) => format!("{p}/{}", decl.name.value),
+            None => decl.name.value.clone(),
+        };
+        self.program.symbols.define(
+            SymbolKind::Group,
+            format!("realm.{realm_name}.group.{path}"),
+            decl.name.span,
+        );
+        if let Some(realm) = self.program.realms.get_mut(realm_name) {
+            realm.groups.insert(
+                GroupPath::from(path.clone()),
+                Group {
+                    path: GroupPath::from(path.clone()),
+                    name: decl.name.value.clone(),
+                    parent_path: parent_path.map(GroupPath::from),
+                    roles: Vec::new(),
+                    hcl_blocks: decl.hcl_blocks.iter().map(|s| s.value.clone()).collect(),
+                    span: decl.span,
+                },
+            );
+        }
+        for role_expr in &decl.roles {
+            self.pending_group_roles.push((
+                realm_name.to_string(),
+                path.clone(),
+                role_expr.clone(),
+            ));
+        }
+        for child in &decl.children {
+            self.lower_group(realm_name, Some(&path), child);
+        }
+    }
+}

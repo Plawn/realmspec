@@ -1,0 +1,99 @@
+{
+  "name": "realmspec-vscode",
+  "displayName": "RealmSpec (Keycloak DSL)",
+  "description": "Syntax highlighting and LSP support (diagnostics, go-to-definition, hover, completions, outline) for RealmSpec (.realm) Keycloak DSL files.",
+  "version": "0.1.0",
+  "publisher": "plawn",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Plawn/realmspec.git"
+  },
+  "keywords": [
+    "keycloak",
+    "opentofu",
+    "terraform",
+    "dsl",
+    "lsp",
+    "iam"
+  ],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "activationEvents": [
+    "onLanguage:realmspec"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "realmspec",
+        "aliases": [
+          "RealmSpec",
+          "realmspec"
+        ],
+        "extensions": [
+          ".realm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "realmspec",
+        "scopeName": "source.realmspec",
+        "path": "./syntaxes/realmspec.tmLanguage.json",
+        "embeddedLanguages": {
+          "meta.embedded.block.hcl": "hcl"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "realmspec.restartServer",
+        "title": "RealmSpec: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "RealmSpec",
+      "properties": {
+        "realmspec.serverPath": {
+          "type": "string",
+          "default": "realmspec",
+          "description": "Path to the `realmspec` binary (defaults to `realmspec` in PATH)."
+        },
+        "realmspec.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces the communication between VS Code and `realmspec lsp`."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npm run build && npx --yes @vscode/vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,459 @@
+//! In-memory source file database, byte-offset spans, line/column indexing,
+//! and LSP-compatible structured diagnostics.
+//!
+//! Keeping all file access behind [`SourceDb`] guarantees that the compiler
+//! core has zero direct filesystem coupling: the CLI loads `.realm` files from
+//! disk, while a future LSP server (`tower-lsp`) feeds open editor buffers
+//! directly into the same database.
+
+use std::fmt;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+/// Opaque handle to a source file in a [`SourceDb`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FileId(pub u32);
+
+/// Byte-offset span inside a specific [`FileId`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Span {
+    pub file: FileId,
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Span {
+    pub const fn new(file: FileId, start: usize, end: usize) -> Self {
+        Self { file, start, end }
+    }
+
+    pub const fn dummy() -> Self {
+        Self {
+            file: FileId(u32::MAX),
+            start: 0,
+            end: 0,
+        }
+    }
+
+    pub const fn is_dummy(self) -> bool {
+        self.file.0 == u32::MAX
+    }
+
+    pub const fn range(self) -> Range<usize> {
+        self.start..self.end
+    }
+
+    pub const fn contains(self, file: FileId, offset: usize) -> bool {
+        !self.is_dummy() && self.file.0 == file.0 && offset >= self.start && offset <= self.end
+    }
+
+    /// Merge two spans from the same file into their minimal covering span.
+    pub const fn merge(self, other: Self) -> Self {
+        if self.is_dummy() {
+            return other;
+        }
+        if other.is_dummy() {
+            return self;
+        }
+        let start = if self.start < other.start {
+            self.start
+        } else {
+            other.start
+        };
+        let end = if self.end > other.end {
+            self.end
+        } else {
+            other.end
+        };
+        Self {
+            file: self.file,
+            start,
+            end,
+        }
+    }
+}
+
+/// Any syntax/semantic value paired with its exact source [`Span`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spanned<T> {
+    pub value: T,
+    pub span: Span,
+}
+
+impl<T> Spanned<T> {
+    pub const fn new(value: T, span: Span) -> Self {
+        Self { value, span }
+    }
+
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Spanned<U> {
+        Spanned {
+            value: f(self.value),
+            span: self.span,
+        }
+    }
+}
+
+/// 0-based line and UTF-8 byte column (1-based for display).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineCol {
+    pub line: usize,
+    pub col: usize,
+}
+
+/// Precomputed line start byte offsets for fast offset <-> line/col lookups.
+#[derive(Debug, Clone)]
+pub struct LineIndex {
+    line_starts: Vec<usize>,
+}
+
+impl LineIndex {
+    pub fn new(text: &str) -> Self {
+        let mut line_starts = vec![0];
+        for (idx, b) in text.bytes().enumerate() {
+            if b == b'\n' {
+                line_starts.push(idx + 1);
+            }
+        }
+        Self { line_starts }
+    }
+
+    pub fn line_col(&self, offset: usize) -> LineCol {
+        let line = match self.line_starts.binary_search(&offset) {
+            Ok(i) => i,
+            Err(i) => i.saturating_sub(1),
+        };
+        let col = offset.saturating_sub(self.line_starts[line]);
+        LineCol { line, col }
+    }
+
+    pub fn line_range(&self, line: usize, total_len: usize) -> Range<usize> {
+        let start = self.line_starts.get(line).copied().unwrap_or(total_len);
+        let end = self.line_starts.get(line + 1).copied().unwrap_or(total_len);
+        start..end
+    }
+
+    /// Convert a byte offset into LSP 0-based `(line, utf16_character)`.
+    pub fn utf16_line_col(&self, offset: usize, text: &str) -> (u32, u32) {
+        let clamped = offset.min(text.len());
+        let lc = self.line_col(clamped);
+        let line_start = self.line_starts.get(lc.line).copied().unwrap_or(0);
+        let slice = text.get(line_start..clamped).unwrap_or("");
+        let utf16_col: usize = slice.chars().map(char::len_utf16).sum();
+        (lc.line as u32, utf16_col as u32)
+    }
+
+    /// Convert an LSP 0-based `(line, utf16_character)` into a byte offset.
+    pub fn offset_of_utf16(&self, line: u32, utf16_col: u32, text: &str) -> usize {
+        let range = self.line_range(line as usize, text.len());
+        let slice = text.get(range.clone()).unwrap_or("");
+        let mut units = 0u32;
+        for (byte_idx, ch) in slice.char_indices() {
+            if units >= utf16_col {
+                return range.start + byte_idx;
+            }
+            units += ch.len_utf16() as u32;
+        }
+        range.end
+    }
+}
+
+/// A loaded source file.
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    pub id: FileId,
+    pub path: PathBuf,
+    pub text: String,
+    pub lines: LineIndex,
+}
+
+impl SourceFile {
+    pub fn line_slice(&self, line: usize) -> &str {
+        let range = self.lines.line_range(line, self.text.len());
+        self.text[range].trim_end_matches(&['\r', '\n'][..])
+    }
+}
+
+/// Collection of source files addressable by [`FileId`].
+#[derive(Debug, Default, Clone)]
+pub struct SourceDb {
+    files: Vec<SourceFile>,
+}
+
+impl SourceDb {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_file(&mut self, path: impl Into<PathBuf>, text: impl Into<String>) -> FileId {
+        let id = FileId(self.files.len() as u32);
+        let text = text.into();
+        let lines = LineIndex::new(&text);
+        self.files.push(SourceFile {
+            id,
+            path: path.into(),
+            text,
+            lines,
+        });
+        id
+    }
+
+    pub fn get(&self, id: FileId) -> Option<&SourceFile> {
+        self.files.get(id.0 as usize)
+    }
+
+    pub fn files(&self) -> &[SourceFile] {
+        &self.files
+    }
+
+    pub fn path(&self, id: FileId) -> &Path {
+        self.get(id)
+            .map(|f| f.path.as_path())
+            .unwrap_or_else(|| Path::new("<unknown>"))
+    }
+}
+
+/// Diagnostic severity level (maps 1:1 to LSP DiagnosticSeverity).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+    Info,
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Severity::Error => write!(f, "error"),
+            Severity::Warning => write!(f, "warning"),
+            Severity::Info => write!(f, "info"),
+        }
+    }
+}
+
+/// Secondary span label attached to a [`Diagnostic`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    pub span: Span,
+    pub message: String,
+    pub is_primary: bool,
+}
+
+/// Structured compiler diagnostic shared by CLI and future LSP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub severity: Severity,
+    pub code: &'static str,
+    pub message: String,
+    pub primary_span: Span,
+    pub labels: Vec<Label>,
+    pub help: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn error(code: &'static str, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            severity: Severity::Error,
+            code,
+            message: message.into(),
+            primary_span: span,
+            labels: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn warning(code: &'static str, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            severity: Severity::Warning,
+            code,
+            message: message.into(),
+            primary_span: span,
+            labels: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn info(code: &'static str, message: impl Into<String>, span: Span) -> Self {
+        Self {
+            severity: Severity::Info,
+            code,
+            message: message.into(),
+            primary_span: span,
+            labels: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn with_label(mut self, span: Span, message: impl Into<String>) -> Self {
+        self.labels.push(Label {
+            span,
+            message: message.into(),
+            is_primary: false,
+        });
+        self
+    }
+
+    pub fn with_primary_label(mut self, message: impl Into<String>) -> Self {
+        self.labels.push(Label {
+            span: self.primary_span,
+            message: message.into(),
+            is_primary: true,
+        });
+        self
+    }
+
+    pub fn with_help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+}
+
+/// Accumulator for diagnostics across compilation phases.
+#[derive(Debug, Default, Clone)]
+pub struct DiagnosticBag {
+    items: Vec<Diagnostic>,
+}
+
+impl DiagnosticBag {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, diag: Diagnostic) {
+        self.items.push(diag);
+    }
+
+    pub fn extend(&mut self, other: impl IntoIterator<Item = Diagnostic>) {
+        self.items.extend(other);
+    }
+
+    pub fn items(&self) -> &[Diagnostic] {
+        &self.items
+    }
+
+    pub fn has_errors(&self) -> bool {
+        self.items.iter().any(|d| d.severity == Severity::Error)
+    }
+
+    pub fn error_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .count()
+    }
+
+    pub fn warning_count(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|d| d.severity == Severity::Warning)
+            .count()
+    }
+}
+
+/// Render a diagnostic in a rustc-like format (optional ANSI color).
+pub fn render_diagnostic(db: &SourceDb, diag: &Diagnostic, color: bool) -> String {
+    let (sev_color, reset, bold, cyan, dim) = if color {
+        let sc = match diag.severity {
+            Severity::Error => "\x1b[1;31m",
+            Severity::Warning => "\x1b[1;33m",
+            Severity::Info => "\x1b[1;36m",
+        };
+        (sc, "\x1b[0m", "\x1b[1m", "\x1b[36m", "\x1b[2m")
+    } else {
+        ("", "", "", "", "")
+    };
+
+    let mut out = String::new();
+    out.push_str(&format!(
+        "{sev_color}{}[{}]{reset}: {bold}{}{reset}\n",
+        diag.severity, diag.code, diag.message
+    ));
+
+    let mut spans_to_show: Vec<(Span, Option<&str>, bool)> = Vec::new();
+    let has_primary_label = diag.labels.iter().any(|l| l.is_primary);
+    if !has_primary_label && !diag.primary_span.is_dummy() {
+        spans_to_show.push((diag.primary_span, None, true));
+    }
+    for label in &diag.labels {
+        if !label.span.is_dummy() {
+            spans_to_show.push((label.span, Some(label.message.as_str()), label.is_primary));
+        }
+    }
+
+    for (span, label_msg, is_primary) in spans_to_show {
+        if let Some(file) = db.get(span.file) {
+            let start_lc = file.lines.line_col(span.start);
+            let line_num = start_lc.line + 1;
+            let col_num = start_lc.col + 1;
+            let gutter = line_num.to_string();
+            let pad = " ".repeat(gutter.len());
+            let line_text = file.line_slice(start_lc.line);
+
+            let line_range = file.lines.line_range(start_lc.line, file.text.len());
+            let highlight_end = span.end.min(line_range.end).max(span.start);
+            let width = highlight_end.saturating_sub(span.start).max(1);
+            let marker_char = if is_primary { '^' } else { '-' };
+            let marker = marker_char.to_string().repeat(width);
+            let marker_color = if is_primary { sev_color } else { cyan };
+
+            out.push_str(&format!(
+                "{pad} {cyan}-->{reset} {}:{}:{}\n",
+                file.path.display(),
+                line_num,
+                col_num
+            ));
+            out.push_str(&format!("{pad} {cyan}|{reset}\n"));
+            out.push_str(&format!("{cyan}{gutter} |{reset} {line_text}\n"));
+            out.push_str(&format!(
+                "{pad} {cyan}|{reset} {}{marker_color}{marker}{reset}",
+                " ".repeat(start_lc.col)
+            ));
+            if let Some(msg) = label_msg {
+                out.push_str(&format!(" {marker_color}{msg}{reset}"));
+            }
+            out.push('\n');
+        }
+    }
+
+    if let Some(help) = &diag.help {
+        out.push_str(&format!("  {dim}={reset} {bold}help{reset}: {help}\n"));
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_index_computes_line_col() {
+        let mut db = SourceDb::new();
+        let id = db.add_file("test.realm", "realm \"core\" {\n  enabled = true\n}\n");
+        let file = db.get(id).unwrap();
+        assert_eq!(file.lines.line_col(0), LineCol { line: 0, col: 0 });
+        assert_eq!(file.lines.line_col(15), LineCol { line: 1, col: 0 });
+        assert_eq!(file.lines.line_col(17), LineCol { line: 1, col: 2 });
+        assert_eq!(file.line_slice(1), "  enabled = true");
+    }
+
+    #[test]
+    fn diagnostic_renders_cleanly() {
+        let mut db = SourceDb::new();
+        let id = db.add_file(
+            "core.realm",
+            "client \"boards\" : spa {\n  optional_scopes = [\"offline_access\"]\n}\n",
+        );
+        let diag = Diagnostic::error(
+            "E201",
+            "scope `offline_access` cannot be both default and optional",
+            Span::new(id, 43, 59),
+        )
+        .with_primary_label("declared optional here")
+        .with_help("remove `offline_access` from `default_scopes`");
+        let rendered = render_diagnostic(&db, &diag, false);
+        assert!(rendered.contains("error[E201]"));
+        assert!(rendered.contains("core.realm:2:20"));
+        assert!(rendered.contains("declared optional here"));
+        assert!(rendered.contains("help: remove"));
+    }
+}

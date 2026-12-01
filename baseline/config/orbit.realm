@@ -1,0 +1,45 @@
+# Realm `orbit` — fédéré avec `core` (intra-instance) et `partner` (externe)
+
+realm "orbit" : standard {
+  display_name = "Orbit"
+
+  roles {
+    admin "Platform admin orbit (tous les workspaces, routes de flotte)"
+  }
+
+  group "orbit-admins" {
+    roles = [role.admin]
+  }
+
+  client "orbit" : spa, mcp_callbacks {
+    name                       = "Orbit"
+    backchannel_logout_session = false
+    redirect += [
+      "https://orbit-dashboard.acme.example/auth/callback",
+      "https://orbit-mcp.acme.example/oauth/callback",
+    ]
+    post_logout += [
+      "https://orbit-dashboard.acme.example",
+      "https://orbit-dashboard.acme.example/",
+    ]
+    audience = self
+  }
+
+  idp "core" from realm.core {
+    display_name  = "acme.example"
+    broker_client = "orbit-broker"
+    sync          = import
+    trust_email   = true
+  }
+
+  idp "partner" : keycloak_oidc {
+    when         = var.partner_client_secret != ""
+    display_name = "Partner"
+    issuer       = "https://identity.partner.example/realms/internal"
+    client_id    = var.partner_client_id
+    secret       = var.partner_client_secret
+    pkce         = S256
+    sync         = import
+    trust_email  = true
+  }
+}

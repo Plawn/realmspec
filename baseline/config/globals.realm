@@ -1,0 +1,109 @@
+# Provider, variables OpenTofu, templates et mixins partagés (baseline acme.example)
+
+provider keycloak {
+  required_version = ">= 1.11"
+  version          = "~> 5.10"
+  backend_local    = "secrets/terraform.tfstate"
+  url              = var.keycloak_url
+  realm            = "master"
+  client_id        = "admin-cli"
+  username         = var.admin_username
+  password         = var.admin_password
+}
+
+var "keycloak_url" {
+  type    = string
+  default = "https://auth.acme.example"
+}
+
+var "admin_username" {
+  description = "Admin du realm master (= KC_BOOTSTRAP_ADMIN_USERNAME)"
+  type        = string
+}
+
+var "admin_password" {
+  type      = string
+  sensitive = true
+}
+
+var "client_secrets" {
+  description = "clientId => secret, pour chaque client confidentiel"
+  type        = "map(string)"
+  sensitive   = true
+}
+
+var "partner_client_id" {
+  description = "Client confidentiel déclaré dans identity.partner.example (realm internal) pour le broker"
+  type        = string
+  default     = "core-broker"
+}
+
+var "partner_client_secret" {
+  description = "Secret de ce client ; vide = IdP partner non créé"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+var "access_gate_enforced" {
+  description = "Attache les flows gated-<app> aux clients. Remplir les groupes apps/* AVANT de passer à true."
+  type        = bool
+  default     = false
+}
+
+# ── Templates & Mixins ───────────────────────────────────────────────────────
+
+template realm standard {
+  enabled          = true
+  registration     = false
+  reset_password   = false
+  login_with_email = true
+  duplicate_emails = false
+  remember_me      = true
+  verify_email     = false
+  edit_username    = false
+  ssl              = external
+  signature        = RS256
+
+  tokens {
+    access       = 5m
+    session_idle = 14d
+    session_max  = 60d
+  }
+
+  theme = "acme-theme"
+}
+
+mixin client mcp_callbacks {
+  redirect += [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://claude.com/api/mcp/auth_callback",
+  ]
+  origins += [
+    "https://claude.ai",
+    "https://claude.com",
+  ]
+}
+
+flow template gated(required_role, label) {
+  required subflow "auth" {
+    alternative auth.cookie
+    alternative auth.idp_redirector
+    alternative subflow "forms" {
+      required auth.username_password
+      conditional subflow "otp" {
+        required cond.user_configured
+        required auth.otp_form
+      }
+    }
+  }
+
+  conditional subflow "gate" {
+    required cond.user_role(role = required_role, negate = true)
+    required auth.deny(
+      message = "Ton compte n'a pas accès à ${label}. Demande l'accès à l'administrateur."
+    )
+  }
+}

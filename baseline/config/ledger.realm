@@ -1,0 +1,30 @@
+# Realm `ledger` — administré par des comptes core via fédération + mappers FORCE
+
+realm "ledger" : standard {
+  display_name = "Ledger"
+  theme        = none
+
+  roles {
+    admin "Administrateur ledger (porté par ledger-admins)"
+    user  "Utilisateur ledger (porté par ledger-users)"
+  }
+
+  group "ledger-admins" {
+    roles = [role.admin, builtin.realm-management.realm-admin]
+  }
+
+  group "ledger-users" {
+    roles = [role.user]
+  }
+
+  idp "core" from realm.core {
+    display_name             = "acme.example"
+    broker_client            = "ledger-broker"
+    sync                     = import
+    trust_email              = true
+    allow_from_source_groups = [realm.core.group.ledger-admin, realm.core.group.ledger-user]
+
+    map claim "groups" == realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
+    map claim "groups" == realm.core.group.ledger-user  -> group.ledger-users  (sync = force)
+  }
+}

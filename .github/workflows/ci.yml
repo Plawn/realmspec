@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Format check (Rust)
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test workspace
+        run: cargo test --workspace
+
+      - name: Check baseline `.realm` (lints + format + verify)
+        run: |
+          cargo run -- check baseline/config --deny-warnings
+          cargo run -- fmt --check baseline/config
+          cargo run -- verify baseline/config --deny-warnings --skip-if-missing
+
+  vscode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate VS Code extension manifests
+        run: |
+          python3 -c 'import json, glob; [json.load(open(p)) for p in glob.glob("editors/vscode/**/*.json", recursive=True)]'
