@@ -65,6 +65,7 @@
             rust-analyzer
             opentofu
             bun
+            mdbook
             just
           ];
         };

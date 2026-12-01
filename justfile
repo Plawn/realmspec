@@ -26,3 +26,9 @@ vscode-package:
 
 vscode-install: vscode-package
   code --install-extension editors/vscode/realmspec-vscode-*.vsix --force
+
+book:
+  mdbook build book
+
+book-serve:
+  mdbook serve book --open

@@ -221,9 +221,7 @@ mod tests {
     use realmspec_source::{DiagnosticBag, SourceDb};
     use realmspec_syntax::parse_file;
 
-    #[test]
-    fn language_doc_examples_compile_with_zero_errors_and_zero_warnings() {
-        let doc = include_str!("../../../docs/LANGUAGE.md");
+    fn assert_markdown_snippets_compile(label: &str, doc: &str, min_snippets: usize) {
         let mut snippets: Vec<(usize, String)> = Vec::new();
         let mut in_block = false;
         let mut start_line = 0;
@@ -246,14 +244,14 @@ mod tests {
         }
 
         assert!(
-            snippets.len() >= 6,
-            "expected >= 6 runnable realmspec snippets in docs/LANGUAGE.md, found {}",
+            snippets.len() >= min_snippets,
+            "expected >= {min_snippets} runnable realmspec snippets in {label}, found {}",
             snippets.len()
         );
 
         for (line_no, src) in snippets {
             let mut db = SourceDb::new();
-            let fid = db.add_file(format!("docs/LANGUAGE.md:{line_no}"), &src);
+            let fid = db.add_file(format!("{label}:{line_no}"), &src);
             let parsed = parse_file(&db, fid).expect("file exists");
             let mut diags = DiagnosticBag::new();
             diags.extend(parsed.diagnostics);
@@ -263,20 +261,60 @@ mod tests {
             assert_eq!(
                 diags.error_count(),
                 0,
-                "docs/LANGUAGE.md snippet at line {line_no} had errors: {:#?}",
+                "{label} snippet at line {line_no} had errors: {:#?}",
                 diags.items()
             );
             assert_eq!(
                 diags.warning_count(),
                 0,
-                "docs/LANGUAGE.md snippet at line {line_no} had warnings: {:#?}",
+                "{label} snippet at line {line_no} had warnings: {:#?}",
                 diags.items()
             );
             let generated = emit(&lowered.program);
             assert!(
                 !generated.files.is_empty(),
-                "docs/LANGUAGE.md snippet at line {line_no} emitted no files"
+                "{label} snippet at line {line_no} emitted no files"
             );
         }
+    }
+
+    #[test]
+    fn language_doc_examples_compile_with_zero_errors_and_zero_warnings() {
+        assert_markdown_snippets_compile(
+            "docs/LANGUAGE.md",
+            include_str!("../../../docs/LANGUAGE.md"),
+            6,
+        );
+        assert_markdown_snippets_compile("README.md", include_str!("../../../README.md"), 1);
+        assert_markdown_snippets_compile(
+            "book/src/getting-started.md",
+            include_str!("../../../book/src/getting-started.md"),
+            1,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/concepts.md",
+            include_str!("../../../book/src/concepts.md"),
+            1,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/realms-and-clients.md",
+            include_str!("../../../book/src/realms-and-clients.md"),
+            2,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/flows-and-access-gates.md",
+            include_str!("../../../book/src/flows-and-access-gates.md"),
+            3,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/federation.md",
+            include_str!("../../../book/src/federation.md"),
+            3,
+        );
+        assert_markdown_snippets_compile(
+            "book/src/security-and-ops.md",
+            include_str!("../../../book/src/security-and-ops.md"),
+            3,
+        );
     }
 }

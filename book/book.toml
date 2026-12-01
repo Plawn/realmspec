@@ -1,0 +1,15 @@
+[book]
+title = "The RealmSpec Book"
+authors = ["Plawn"]
+language = "en"
+src = "src"
+
+[build]
+build-dir = "dist"
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "ayu"
+git-repository-url = "https://github.com/Plawn/realmspec"
+edit-url-template = "https://github.com/Plawn/realmspec/edit/master/book/{path}"
+site-url = "/realmspec/"
