@@ -404,7 +404,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
         "expected W101 typo quick fix: {actions:?}"
     );
 
-    // 15. Ctrl+Click on broker client in `access_gate`, hover on `gate.always`, and Ctrl+Click on `client_scope`
+    // 15. Ctrl+Click on broker client in `access_gate` & `idp`, hover on `gate.always`, and Ctrl+Click on `client_scope`
     let gate_uri = "file:///tmp/realmspec_lsp_gate_scope.realm";
     let gate_src = r#"realm "core" {
   client "web" : spa {
@@ -414,6 +414,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
   client_scope "tenant" {
     description = "Tenant scope"
   }
+  client "ledger-broker" : broker {}
   access_gate {
     gate client.ledger-broker as "ledger" {
       always  = true
@@ -423,7 +424,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
 }
 realm "ledger" {
   idp "core" from realm.core {
-    broker_client = "ledger-broker"
+    broker_client = realm.core.client.ledger-broker
   }
 }
 "#;
@@ -450,16 +451,28 @@ realm "ledger" {
     }));
     assert_eq!(scope_def[0]["result"]["range"]["start"]["line"], 5);
 
+    // Both `gate client.ledger-broker` and `broker_client = realm.core.client.ledger-broker` jump to `client "ledger-broker" : broker {}` (line 8)
     let broker_def = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 18,
         "method": "textDocument/definition",
         "params": {
             "textDocument": { "uri": gate_uri },
-            "position": { "line": 9, "character": 18 }
+            "position": { "line": 10, "character": 18 }
         }
     }));
-    assert_eq!(broker_def[0]["result"]["range"]["start"]["line"], 17);
+    assert_eq!(broker_def[0]["result"]["range"]["start"]["line"], 8);
+
+    let idp_broker_def = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 180,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": gate_uri },
+            "position": { "line": 18, "character": 38 }
+        }
+    }));
+    assert_eq!(idp_broker_def[0]["result"]["range"]["start"]["line"], 8);
 
     let always_hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
@@ -467,7 +480,7 @@ realm "ledger" {
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": gate_uri },
-            "position": { "line": 10, "character": 8 }
+            "position": { "line": 11, "character": 8 }
         }
     }));
     let always_md = always_hover[0]["result"]["contents"]["value"]

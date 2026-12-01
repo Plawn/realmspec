@@ -200,10 +200,13 @@ fn collect_lexer_tokens(
 
     let mut in_var_type = false;
     let mut var_type_paren_depth: usize = 0;
+    let mut bracket_depth: usize = 0;
 
     for (i, tok) in tokens.iter().enumerate() {
         let block = blocks.get(i).and_then(|b| b.as_deref());
         match &tok.kind {
+            TokenKind::LBracket => bracket_depth += 1,
+            TokenKind::RBracket => bracket_depth = bracket_depth.saturating_sub(1),
             TokenKind::Colon
                 if i >= 2 && matches!(&tokens[i - 2].kind, TokenKind::Ident(kw) if kw == "var") =>
             {
@@ -303,19 +306,25 @@ fn collect_lexer_tokens(
                         )
                         && (CLIENT_ARCHETYPES.iter().any(|(a, _)| a == ident)
                             || lookup_idp_kind(ident).is_some());
-                    let is_builtin_scope_sym =
-                        matches!(block, Some("client" | "template_client" | "idp"))
-                            && is_builtin_scope(ident)
-                            && !matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Dot))
-                            && !matches!(
-                                tokens.get(i + 1).map(|t| &t.kind),
-                                Some(
-                                    TokenKind::Dot
-                                        | TokenKind::Eq
-                                        | TokenKind::PlusEq
-                                        | TokenKind::MinusEq
-                                )
-                            );
+                    let is_claim_sym = i >= 1
+                        && matches!(
+                            tokens.get(i - 1).map(|t| &t.kind),
+                            Some(TokenKind::Ident(k)) if k == "claim"
+                        );
+                    let is_builtin_scope_sym = bracket_depth > 0
+                        && matches!(block, Some("client" | "template_client" | "idp"))
+                        && is_builtin_scope(ident)
+                        && !matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Dot))
+                        && !matches!(
+                            tokens.get(i + 1).map(|t| &t.kind),
+                            Some(
+                                TokenKind::Dot
+                                    | TokenKind::LBrace
+                                    | TokenKind::Eq
+                                    | TokenKind::PlusEq
+                                    | TokenKind::MinusEq
+                            )
+                        );
                     if is_claim_type_val || is_base_type {
                         push_span_token(
                             out,
@@ -323,6 +332,16 @@ fn collect_lexer_tokens(
                             text,
                             tok.span,
                             TOK_TYPE,
+                            MOD_DEFAULT_LIBRARY,
+                            1,
+                        );
+                    } else if is_claim_sym {
+                        push_span_token(
+                            out,
+                            lines,
+                            text,
+                            tok.span,
+                            TOK_PROPERTY,
                             MOD_DEFAULT_LIBRARY,
                             1,
                         );

@@ -1564,4 +1564,32 @@ realm "r" {
                 .contains("api")
         );
     }
+
+    #[test]
+    fn broker_client_requires_typed_symbol_in_source_realm() {
+        let bad = r#"
+realm "core" {}
+realm "other" {
+  client "wrong-broker" : broker {}
+}
+realm "spoke" {
+  idp "a" from realm.core {
+    broker_client = "raw-string"
+  }
+  idp "b" from realm.core {
+    broker_client = realm.core.client.missing-broker
+  }
+  idp "c" from realm.core {
+    broker_client = realm.other.client.wrong-broker
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), bad);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
+        assert!(codes.contains(&"E103"), "expected E103 in {codes:?}");
+        assert!(codes.contains(&"E108"), "expected E108 in {codes:?}");
+    }
 }

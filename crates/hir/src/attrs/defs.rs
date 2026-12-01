@@ -323,7 +323,7 @@ define_attrs! {
         DisplayName("display_name") => "Button label shown on Keycloak login screen",
         Enabled("enabled") => "Enable/disable this Identity Provider (bool)",
         When("when") => "Conditional Terraform `count` expression",
-        BrokerClient("broker_client") => "Broker client ID created in the source realm",
+        BrokerClient("broker_client") => "Reference to a `: broker` client declared in the source realm (`realm.<src>.client.<id>`)",
         BrokerName("broker_name") => "Display name of the broker client in the source realm",
         Issuer("issuer") => "External OIDC issuer URL (auto-derives all 5 endpoints)",
         ClientId("client_id") => "External IdP client ID",

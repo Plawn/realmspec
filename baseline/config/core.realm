@@ -138,6 +138,11 @@ realm "core" : standard {
     audience       = "voyage-api"
   }
 
+  # ── Clients brokers (fédération intra-instance) ────────────────────────────
+
+  client "orbit-broker" : broker {}
+  client "ledger-broker" : broker {}
+
   # ── Gardes d'accès par app ─────────────────────────────────────────────────
 
   access_gate {

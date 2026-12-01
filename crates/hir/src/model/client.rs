@@ -11,6 +11,8 @@ pub struct Client {
     pub name: Option<String>,
     pub enabled: bool,
     pub public: bool,
+    /// True when declared via the `: broker` archetype (or auto-created for intra-instance IdP).
+    pub is_broker: bool,
     pub secret: Option<HclExpr>,
     pub standard_flow: bool,
     pub implicit_flow: bool,
@@ -52,6 +54,7 @@ impl Client {
             name: None,
             enabled: true,
             public: false,
+            is_broker: false,
             secret: None,
             standard_flow: true,
             implicit_flow: false,

@@ -490,8 +490,9 @@ impl LowerCtx {
             }
         }
 
-        // W310: confidential client missing secret (excluding auto-generated broker clients)
-        let is_auto_broker = auto_brokers.contains(&(realm_name.clone(), client_id.clone()));
+        // W310: confidential client missing secret (excluding broker clients)
+        let is_auto_broker =
+            client.is_broker || auto_brokers.contains(&(realm_name.clone(), client_id.clone()));
         if !client.public
             && !is_auto_broker
             && !client.span.is_dummy()

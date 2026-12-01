@@ -12,6 +12,8 @@ struct IdpDraft {
     display_name: Option<String>,
     enabled: bool,
     when: Option<HclExpr>,
+    /// Explicit `broker_client = realm.<src>.client.<id>` reference when provided.
+    broker_client_ref: Option<(String, ClientId, Span)>,
     broker_client_id: ClientId,
     broker_client_span: Span,
     broker_client_name: Option<String>,
@@ -43,6 +45,7 @@ impl IdpDraft {
             display_name: None,
             enabled: true,
             when: None,
+            broker_client_ref: None,
             broker_client_id: ClientId::from(format!("{realm_name}-broker")),
             broker_client_span: alias_span,
             broker_client_name: Some(format!("Realm {realm_name} (broker)")),
@@ -161,12 +164,40 @@ impl LowerCtx {
             Some(IdpAttr::When) => {
                 draft.when = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
             }
-            Some(IdpAttr::BrokerClient) => {
-                if let Some(s) = self.expect_string_val(&attr.value) {
-                    draft.broker_client_id = ClientId::from(s);
-                    draft.broker_client_span = attr.value.span;
+            Some(IdpAttr::BrokerClient) => match &attr.value.value {
+                Expr::Path(p)
+                    if p.segments.len() == 4
+                        && p.segments[0].value == "realm"
+                        && p.segments[2].value == "client" =>
+                {
+                    let ref_realm = p.segments[1].value.clone();
+                    let ref_cid = ClientId::from(p.segments[3].value.clone());
+                    draft.broker_client_id = ref_cid.clone();
+                    draft.broker_client_span = p.span;
+                    draft.broker_client_ref = Some((ref_realm, ref_cid, p.span));
                 }
-            }
+                Expr::String(s) => {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "`broker_client` must be a client symbol (`realm.<src>.client.{s}`), not a string literal"
+                            ),
+                            attr.value.span,
+                        )
+                        .with_help(format!(
+                            "declare `client \"{s}\" : broker {{}}` in the source realm and reference `broker_client = realm.<src>.client.{s}`"
+                        )),
+                    );
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`broker_client` must reference a declared `: broker` client in the source realm (e.g. `realm.core.client.ledger-broker`)",
+                        attr.value.span,
+                    ));
+                }
+            },
             Some(IdpAttr::BrokerName) => {
                 draft.broker_client_name = self.expect_string_val(&attr.value)
             }
@@ -562,7 +593,45 @@ impl LowerCtx {
 
         let base_url = self.provider_base_url_template();
         let broker_redirect = format!("{base_url}/realms/{realm_name}/broker/{alias}/endpoint");
-        let broker_client_id = draft.broker_client_id.clone();
+
+        let broker_client_id = if let Some((ref_realm, ref_cid, ref_span)) =
+            &draft.broker_client_ref
+        {
+            if ref_realm != &source_realm {
+                self.diags.push(Diagnostic::error(
+                    "E108",
+                    format!(
+                        "`broker_client` references realm `{ref_realm}`, which does not match IdP source `from realm.{source_realm}`"
+                    ),
+                    *ref_span,
+                ));
+                return None;
+            }
+            let exists = self
+                .program
+                .realms
+                .get(source_realm.as_str())
+                .is_some_and(|r| r.clients.contains_key(ref_cid));
+            if !exists {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E103",
+                        format!("unknown broker client `realm.{source_realm}.client.{ref_cid}`"),
+                        *ref_span,
+                    )
+                    .with_help(format!(
+                        "declare `client \"{ref_cid}\" : broker {{}}` in realm `{source_realm}`"
+                    )),
+                );
+                return None;
+            }
+            self.program
+                .symbols
+                .record_ref(&format!("realm.{source_realm}.client.{ref_cid}"), *ref_span);
+            ref_cid.clone()
+        } else {
+            draft.broker_client_id.clone()
+        };
 
         if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
             let broker = src
@@ -570,6 +639,7 @@ impl LowerCtx {
                 .entry(broker_client_id.clone())
                 .or_insert_with(|| {
                     let mut c = Client::new(broker_client_id.as_str(), decl_span);
+                    c.is_broker = true;
                     c.name = draft.broker_client_name.clone();
                     c.public = false;
                     c.standard_flow = true;
@@ -578,6 +648,10 @@ impl LowerCtx {
                     c.web_origins_explicit = true;
                     c
                 });
+            broker.is_broker = true;
+            if broker.name.is_none() {
+                broker.name = draft.broker_client_name.clone();
+            }
             if !broker.redirect_uris.contains(&broker_redirect) {
                 broker.redirect_uris.push(broker_redirect);
             }

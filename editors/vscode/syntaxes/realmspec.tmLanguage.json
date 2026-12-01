@@ -164,7 +164,7 @@
         },
         {
           "name": "keyword.control.realmspec",
-          "match": "\\b(realm|template|extern|scope|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
+          "match": "\\b(realm|template|extern|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
         }
       ]
     },

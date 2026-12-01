@@ -13,6 +13,8 @@ When one realm (`ledger`) trusts identities from another realm (`core`) on the s
 realm "core" {
   group "ledger-admin" {}
   group "ledger-user" {}
+
+  client "ledger-broker" : broker {}
 }
 
 realm "ledger" {
@@ -31,7 +33,7 @@ realm "ledger" {
 
   idp "core" from realm.core {
     display_name             = "Acme SSO"
-    broker_client            = "ledger-broker"
+    broker_client            = realm.core.client.ledger-broker
     sync                     = import
     trust_email              = true
     allow_from_source_groups = [realm.core.group.ledger-admin, realm.core.group.ledger-user]

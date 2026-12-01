@@ -296,6 +296,7 @@ impl LowerCtx {
             if let Some(realm) = self.program.realms.get_mut(&realm_name) {
                 for client in realm.clients.values_mut() {
                     if !client.public
+                        && !client.is_broker
                         && client.secret.is_none()
                         && (client.standard_flow || client.service_accounts)
                     {

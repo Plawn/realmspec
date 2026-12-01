@@ -51,6 +51,7 @@ Key properties of RealmSpec:
 | `flow.<alias>` | Authentication flow in current realm | `flow.browser-mfa` |
 | `builtin.<client>.<role>` | Built-in Keycloak role (auto-emits `data` lookups) | `builtin.realm-management.realm-admin` |
 | `realm.<name>` | Another realm declared in the workspace | `realm.core` |
+| `realm.<name>.client.<id>` | Client in another realm (used by `broker_client`) | `realm.core.client.ledger-broker` |
 | `realm.<name>.group.<path>` | Group in another realm (used by cross-realm IdPs) | `realm.core.group.admins` |
 | `auth.<name>` / `cond.<name>` | Built-in Keycloak authenticator/condition in flows | `auth.cookie`, `cond.user_role` |
 
@@ -367,6 +368,7 @@ var ext_secret: secret
 
 realm "hub" {
   group "tenant-admins" {}
+  client "spoke-broker" : broker {}
 }
 
 realm "spoke" {
@@ -379,11 +381,11 @@ realm "spoke" {
     roles = [role.spoke-admin, builtin.realm-management.realm-admin]
   }
 
-  # 1. Intra-instance federation (auto-creates broker client in `hub`, wires secret & 6 OIDC URLs,
+  # 1. Intra-instance federation (wires broker client's secret & 6 OIDC URLs,
   #    auto-enables `allowAdminRoleMapping = "true"` [I204] because `group.admins` has realm-management.*)
   idp "hub" from realm.hub {
     display_name             = "Hub SSO"
-    broker_client            = "spoke-broker"
+    broker_client            = realm.hub.client.spoke-broker
     sync                     = import
     trust_email              = true
     allow_from_source_groups = [realm.hub.group.tenant-admins]

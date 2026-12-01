@@ -250,6 +250,7 @@ impl LowerCtx {
                 ]);
             }
             "broker" => {
+                client.is_broker = true;
                 client.public = false;
                 client.standard_flow = true;
                 client.implicit_flow = false;

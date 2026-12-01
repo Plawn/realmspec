@@ -114,6 +114,66 @@ impl LspServer {
             return items;
         }
 
+        // Cross-realm paths: `realm.<name>.`, `realm.<name>.client.`, `realm.<name>.group.`
+        if let Some(after_realm) = prefix.rsplit("realm.").next() {
+            let parts: Vec<&str> = after_realm.split('.').collect();
+            if parts.len() == 2 && parts[1].is_empty() {
+                if snap.program.realms.contains_key(parts[0]) {
+                    items.push(CompletionItem {
+                        label: "client".to_string(),
+                        kind: CompletionItemKind::Keyword,
+                        detail: Some(format!("clients in realm `{}`", parts[0])),
+                        documentation: None,
+                    });
+                    items.push(CompletionItem {
+                        label: "group".to_string(),
+                        kind: CompletionItemKind::Keyword,
+                        detail: Some(format!("groups in realm `{}`", parts[0])),
+                        documentation: None,
+                    });
+                    return items;
+                }
+            } else if parts.len() == 3 && parts[2].is_empty() {
+                if let Some(r) = snap.program.realms.get(parts[0]) {
+                    match parts[1] {
+                        "client" => {
+                            for c in r.clients.values() {
+                                items.push(CompletionItem {
+                                    label: c.id.as_str().to_string(),
+                                    kind: CompletionItemKind::Class,
+                                    detail: Some(format!(
+                                        "{} client in `{}`",
+                                        if c.is_broker {
+                                            "broker"
+                                        } else if c.public {
+                                            "public"
+                                        } else {
+                                            "confidential"
+                                        },
+                                        r.name
+                                    )),
+                                    documentation: c.name.clone(),
+                                });
+                            }
+                            return items;
+                        }
+                        "group" => {
+                            for g in r.groups.values() {
+                                items.push(CompletionItem {
+                                    label: g.path.replace('/', "."),
+                                    kind: CompletionItemKind::Struct,
+                                    detail: Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                                    documentation: None,
+                                });
+                            }
+                            return items;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
         // Scope realm-local symbol completions (`role.`, `client.`, `group.`, `flow.`) to the
         // enclosing realm when inside one, falling back to all realms otherwise.
         let target_realms: Vec<&Realm> = match enclosing_realm

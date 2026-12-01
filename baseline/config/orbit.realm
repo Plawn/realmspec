@@ -27,7 +27,7 @@ realm "orbit" : standard {
 
   idp "core" from realm.core {
     display_name  = "acme.example"
-    broker_client = "orbit-broker"
+    broker_client = realm.core.client.orbit-broker
     sync          = import
     trust_email   = true
   }
