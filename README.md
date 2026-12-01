@@ -125,20 +125,33 @@ This emits `providers.gen.tf`, `variables.gen.tf`, and one `<realm>.gen.tf` file
 
 ## Installation
 
-### CLI + LSP binary
+### Prebuilt Binary (Linux & macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Plawn/realmspec/master/install.sh | sh
+```
+
+Prebuilt archives (Linux `x86_64` gnu/musl & `aarch64`, macOS `arm64`/`x86_64`, Windows `x86_64`) + `SHA256SUMS.txt` are published on [GitHub Releases](https://github.com/Plawn/realmspec/releases).
+
+### Cargo / Nix
 
 ```bash
 # From GitHub via Cargo (Rust 1.85+ / edition 2024)
 cargo install --git https://github.com/Plawn/realmspec.git realmspec-cli
-
-# Or from a local checkout
-cargo install --path crates/cli --force
 
 # Or via Nix Flakes
 nix profile install github:Plawn/realmspec
 ```
 
 ### VS Code Extension
+
+Download `realmspec-vscode-<version>.vsix` from [GitHub Releases](https://github.com/Plawn/realmspec/releases) and install it:
+
+```bash
+code --install-extension realmspec-vscode-*.vsix --force
+```
+
+Or build from source with Bun:
 
 ```bash
 cd editors/vscode

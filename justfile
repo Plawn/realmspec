@@ -32,3 +32,8 @@ book:
 
 book-serve:
   mdbook serve book --open
+
+# Tag and push a new release (e.g. `just release 0.1.0`) to trigger GitHub Release binaries + VSIX
+release version:
+  git tag -a "v{{version}}" -m "Release v{{version}}"
+  git push origin "v{{version}}"

@@ -2,6 +2,14 @@
 
 ## 1. Install `realmspec`
 
+### Prebuilt Binary (Linux & macOS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Plawn/realmspec/master/install.sh | sh
+```
+
+Or download an archive directly (including Windows `.zip` and the VS Code `.vsix`) from [GitHub Releases](https://github.com/Plawn/realmspec/releases).
+
 ### With Cargo (Rust 1.85+ / edition 2024)
 
 ```bash
