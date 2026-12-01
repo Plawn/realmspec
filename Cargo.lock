@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "realmspec-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "realmspec-codegen-hcl",
@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "realmspec-codegen-hcl"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "realmspec-hir",
  "realmspec-source",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "realmspec-hir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "realmspec-source",
  "realmspec-syntax",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "realmspec-lsp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "realmspec-hir",
  "realmspec-source",
@@ -337,11 +337,11 @@ dependencies = [
 
 [[package]]
 name = "realmspec-source"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "realmspec-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "realmspec-source",
 ]
