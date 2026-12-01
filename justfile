@@ -22,7 +22,7 @@ install:
   cargo install --path crates/cli --force
 
 vscode-package:
-  cd editors/vscode && npm install && npm run package
+  cd editors/vscode && bun install && bun run package
 
 vscode-install: vscode-package
   code --install-extension editors/vscode/realmspec-vscode-*.vsix --force

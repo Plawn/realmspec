@@ -6,3 +6,5 @@ tsconfig.json
 **/*.map
 **/*.ts
 !dist/**
+node_modules/**
+bun.lock*
