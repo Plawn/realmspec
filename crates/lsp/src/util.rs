@@ -468,9 +468,9 @@ mod tests {
             "expected archetype type token: {tuples:?}"
         );
 
-        // 13. Hover & semantic tokens on var types (`string`, `"map(string)"`) and IdP kind (`keycloak_oidc`)
+        // 13. Hover & semantic tokens on var types (`string`, `map(string)`) and IdP kind (`keycloak_oidc`)
         let types_uri = "file:///tmp/realmspec_lsp_types.realm";
-        let types_src = "var \"url\" {\n  type = string\n}\nvar \"secrets\" {\n  type = \"map(string)\"\n}\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
+        let types_src = "var \"url\" {\n  type = string\n}\nvar \"secrets\" {\n  type = map(string)\n}\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
         server.handle_message(&json!({
             "jsonrpc": "2.0",
             "method": "textDocument/didOpen",

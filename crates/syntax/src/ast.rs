@@ -410,6 +410,10 @@ pub enum Expr {
     None,
     SelfRef,
     Path(Path),
+    Call {
+        callee: Path,
+        args: Vec<Spanned<Expr>>,
+    },
     Index {
         target: Box<Spanned<Expr>>,
         index: Box<Spanned<Expr>>,

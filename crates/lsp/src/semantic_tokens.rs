@@ -258,16 +258,19 @@ fn collect_lexer_tokens(
                         }
                     }
                 }
-                // Type values (`type = string`), client archetypes (`: spa`), and IdP kinds (`: oidc`)
+                // Type values (`type = string`, `type = map(string)`, `type = list(map(string))`),
+                // client archetypes (`: spa`), and IdP kinds (`: oidc`)
                 else {
-                    let is_type_attr_val = i >= 2
+                    let in_var_block =
+                        enclosing_block_kind(text, tok.span.start).as_deref() == Some("var");
+                    let is_var_type_ident = in_var_block && lookup_var_type(ident).is_some();
+                    let is_claim_type_val = i >= 2
                         && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
                         && matches!(
                             tokens.get(i - 2).map(|t| &t.kind),
                             Some(TokenKind::Ident(k)) if k == "type" || k == "claim_value_type"
                         )
-                        && (lookup_var_type(ident).is_some()
-                            || lookup_claim_value_type(ident).is_some());
+                        && lookup_claim_value_type(ident).is_some();
                     let is_base_type = i >= 1
                         && matches!(
                             tokens.get(i - 1).map(|t| &t.kind),
@@ -275,7 +278,7 @@ fn collect_lexer_tokens(
                         )
                         && (CLIENT_ARCHETYPES.iter().any(|(a, _)| a == ident)
                             || lookup_idp_kind(ident).is_some());
-                    if is_type_attr_val || is_base_type {
+                    if is_var_type_ident || is_claim_type_val || is_base_type {
                         push_span_token(
                             out,
                             lines,

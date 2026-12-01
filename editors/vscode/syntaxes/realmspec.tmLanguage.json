@@ -114,8 +114,16 @@
       }
     },
     "types": {
-      "name": "support.type.primitive.realmspec",
-      "match": "\\b(string|bool|number|any|String|long|int|boolean|JSON)\\b"
+      "patterns": [
+        {
+          "name": "support.type.primitive.realmspec",
+          "match": "\\b(string|bool|number|any|String|long|int|boolean|JSON)\\b"
+        },
+        {
+          "name": "support.type.collection.realmspec",
+          "match": "\\b(map|list|set|object|tuple)(?=\\s*\\()"
+        }
+      ]
     },
     "keywords": {
       "name": "keyword.control.realmspec",

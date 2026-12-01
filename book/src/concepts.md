@@ -58,4 +58,4 @@ realm "dev" {
 - **Identifiers**: letters, digits, `_`, and `-` (hyphens work cleanly: `grafana-admin`, `wg-portal`)
 - **Special literal**: `none` (clears `theme = none`, disables `pkce = none`, or skips `all_group = none`)
 - **HCL expressions**: `var.client_secrets["grafana"]`, `var.partner_secret != ""`, `!a && b`
-- **Complex variable types**: quote HCL type expressions with parentheses (`type = "map(string)"`), while primitives (`string`, `bool`, `number`) work unquoted.
+- **Variable types**: native HCL type expressions work unquoted — `string`, `bool`, `number`, `any`, `map(string)`, `list(string)`, `set(string)`, `object({ host = string, port = number })`.

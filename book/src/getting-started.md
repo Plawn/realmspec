@@ -58,7 +58,7 @@ var "admin_password" {
 }
 
 var "client_secrets" {
-  type      = "map(string)"
+  type      = map(string)
   sensitive = true
 }
 

@@ -250,23 +250,23 @@ pub const VAR_TYPES: &[(&str, &str)] = &[
     ("any", "OpenTofu/Terraform unconstrained dynamic type."),
     (
         "map",
-        "OpenTofu/Terraform map collection type — quote complex types, e.g. `type = \"map(string)\"`.",
+        "OpenTofu/Terraform map collection type, e.g. `type = map(string)`.",
     ),
     (
         "list",
-        "OpenTofu/Terraform ordered list type — quote complex types, e.g. `type = \"list(string)\"`.",
+        "OpenTofu/Terraform ordered list type, e.g. `type = list(string)`.",
     ),
     (
         "set",
-        "OpenTofu/Terraform unordered unique set type — quote complex types, e.g. `type = \"set(string)\"`.",
+        "OpenTofu/Terraform unordered unique set type, e.g. `type = set(string)`.",
     ),
     (
         "object",
-        "OpenTofu/Terraform structural object type — quote complex types, e.g. `type = \"object({ ... })\"`.",
+        "OpenTofu/Terraform structural object type, e.g. `type = object({ host = string, port = number })`.",
     ),
     (
         "tuple",
-        "OpenTofu/Terraform fixed-length tuple type — quote complex types, e.g. `type = \"tuple([string, number])\"`.",
+        "OpenTofu/Terraform fixed-length tuple type, e.g. `type = tuple([string, number])`.",
     ),
 ];
 

@@ -162,13 +162,12 @@ impl LowerCtx {
         for attr in &decl.attrs {
             match VarAttr::from_path(&attr.path) {
                 Some(VarAttr::Type) => {
-                    var_type = match &attr.value.value {
-                        Expr::String(s) => s.clone(),
-                        Expr::Path(p) => p.as_dotted(),
-                        _ => {
+                    var_type = match format_hcl_type_expr(&attr.value) {
+                        Some(ty) => ty,
+                        None => {
                             self.diags.push(Diagnostic::error(
                                 "E105",
-                                "variable `type` must be a string or type identifier (e.g. `string`, `bool`, `\"map(string)\"`)",
+                                "variable `type` must be an HCL type expression (e.g. `string`, `bool`, `map(string)`, `list(string)`)",
                                 attr.value.span,
                             ));
                             "string".to_string()
@@ -504,6 +503,15 @@ impl LowerCtx {
                     HclExpr::String(p.as_dotted())
                 }
             }
+            Expr::Call { callee, args } => {
+                let rendered_args: Vec<String> =
+                    args.iter().filter_map(format_hcl_type_expr).collect();
+                HclExpr::Raw(format!(
+                    "{}({})",
+                    callee.as_dotted(),
+                    rendered_args.join(", ")
+                ))
+            }
             Expr::Index { target, index } => {
                 if let Expr::Path(p) = &target.value {
                     if p.segments.len() == 2 && p.first() == Some("var") {
@@ -674,6 +682,35 @@ pub(super) fn interpolate(input: &str, env: &HashMap<String, String>) -> String 
         out = out.replace(&pat, v);
     }
     out
+}
+
+fn format_hcl_type_expr(expr: &Spanned<Expr>) -> Option<String> {
+    match &expr.value {
+        Expr::String(s) => Some(s.clone()),
+        Expr::Path(p) => Some(p.as_dotted()),
+        Expr::Call { callee, args } => {
+            let mut rendered = Vec::with_capacity(args.len());
+            for a in args {
+                rendered.push(format_hcl_type_expr(a)?);
+            }
+            Some(format!("{}({})", callee.as_dotted(), rendered.join(", ")))
+        }
+        Expr::List(items) => {
+            let mut rendered = Vec::with_capacity(items.len());
+            for it in items {
+                rendered.push(format_hcl_type_expr(it)?);
+            }
+            Some(format!("[{}]", rendered.join(", ")))
+        }
+        Expr::Map(entries) => {
+            let mut rendered = Vec::with_capacity(entries.len());
+            for (k, v) in entries {
+                rendered.push(format!("{} = {}", k.value, format_hcl_type_expr(v)?));
+            }
+            Some(format!("{{ {} }}", rendered.join(", ")))
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn extract_group_path_from_ref(path: &Path, expected_realm: &str) -> String {

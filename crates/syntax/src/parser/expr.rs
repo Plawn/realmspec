@@ -182,8 +182,26 @@ impl Parser {
             }
             TokenKind::Ident(_) => {
                 let path = self.parse_path()?;
-                let span = path.span;
-                Some(Spanned::new(Expr::Path(path), span))
+                let start = path.span;
+                if self.eat(&TokenKind::LParen).is_some() {
+                    let mut args = Vec::new();
+                    while !self.at(&TokenKind::RParen) && !self.is_eof() {
+                        if let Some(arg) = self.parse_expr() {
+                            args.push(arg);
+                        } else {
+                            break;
+                        }
+                        if self.eat(&TokenKind::Comma).is_none() {
+                            break;
+                        }
+                    }
+                    let end = self.expect(&TokenKind::RParen).unwrap_or(self.cur().span);
+                    return Some(Spanned::new(
+                        Expr::Call { callee: path, args },
+                        start.merge(end),
+                    ));
+                }
+                Some(Spanned::new(Expr::Path(path), start))
             }
             TokenKind::LBracket => {
                 let start = self.bump().span;

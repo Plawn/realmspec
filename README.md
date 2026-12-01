@@ -27,7 +27,7 @@ Managing Keycloak directly in raw Terraform/OpenTofu HCL gets painful fast:
 
 ```realmspec
 var "client_secrets" {
-  type      = "map(string)"
+  type      = map(string)
   sensitive = true
 }
 

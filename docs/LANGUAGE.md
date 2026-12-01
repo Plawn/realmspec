@@ -87,7 +87,7 @@ var "keycloak_admin_password" {
 }
 
 var "client_secrets" {
-  type      = "map(string)"
+  type      = map(string)
   sensitive = true
   default   = {}
 }
@@ -131,7 +131,7 @@ realm "demo" : standard {
 }
 ```
 
-> **Note on `var` types**: Simple HCL types (`string`, `bool`, `number`) can be unquoted identifiers; complex types like `"map(string)"` or `"list(string)"` must be quoted strings.
+> **Note on `var` types**: Both primitive types (`string`, `bool`, `number`, `any`) and collection/structural types (`map(string)`, `list(string)`, `set(string)`, `object({ host = string, port = number })`, `tuple([string, bool])`) are written unquoted. (Quoted strings like `"map(string)"` remain accepted for backwards compatibility.)
 
 ---
 
@@ -663,4 +663,4 @@ hcl in realm.demo {
 3. **Do NOT set `secret` on `: spa` clients** (`W202`).
 4. **Do NOT declare `builtin.*` roles manually** — just reference `builtin.realm-management.realm-admin` directly.
 5. **Do NOT invent attribute names** — check `realmspec schema --block <name>` and run `realmspec check --deny-warnings` (any typo triggers `W101` with a suggestion).
-6. **Always quote complex `var` types** (`type = "map(string)"`), while `string`/`bool`/`number` work unquoted.
+6. **Use native HCL type expressions in `var`** (`type = string`, `type = map(string)`, `type = list(string)`).

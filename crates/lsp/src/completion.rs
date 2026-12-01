@@ -165,10 +165,11 @@ impl LspServer {
             && prefix.contains('=')
         {
             for (ty, doc) in VAR_TYPES {
-                let insert = if matches!(*ty, "map" | "list" | "set" | "object" | "tuple") {
-                    format!("\"{ty}(string)\"")
-                } else {
-                    (*ty).to_string()
+                let insert = match *ty {
+                    "map" | "list" | "set" => format!("{ty}(string)"),
+                    "object" => "object({ key = string })".to_string(),
+                    "tuple" => "tuple([string, number])".to_string(),
+                    _ => (*ty).to_string(),
                 };
                 items.push(json!({
                     "label": insert,

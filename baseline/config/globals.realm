@@ -28,7 +28,7 @@ var "admin_password" {
 
 var "client_secrets" {
   description = "clientId => secret, pour chaque client confidentiel"
-  type        = "map(string)"
+  type        = map(string)
   sensitive   = true
 }
 

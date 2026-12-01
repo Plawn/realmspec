@@ -2,7 +2,7 @@ use crate::define_attrs;
 
 define_attrs! {
     pub enum VarAttr {
-        Type("type") => "OpenTofu variable type (`string`, `bool`, `\"map(string)\"`)",
+        Type("type") => "OpenTofu variable type (`string`, `bool`, `number`, `map(string)`, `list(string)`)",
         Description("description") => "Human-readable description of the variable",
         Sensitive("sensitive") => "Mark variable as sensitive in OpenTofu plans (bool)",
         Default("default") => "Default value when omitted from `.tfvars`",
