@@ -304,6 +304,12 @@ impl LspServer {
                 "range": range,
                 "severity": severity,
                 "code": diag.code,
+                "codeDescription": {
+                    "href": format!(
+                        "https://plawn.github.io/realmspec/diagnostics.html#{}",
+                        diag.code.to_ascii_lowercase()
+                    )
+                },
                 "source": "realmspec",
                 "message": message
             });

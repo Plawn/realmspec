@@ -10,11 +10,11 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand, ValueEnum};
 use realmspec_codegen_hcl::emit;
 use realmspec_hir::{Program, lower};
-use realmspec_source::{DiagnosticBag, SourceDb, render_diagnostic};
+use realmspec_source::{DiagnosticBag, Severity, SourceDb, render_diagnostic};
 use realmspec_syntax::{FileAst, format_source, parse_file};
 use serde_json::json;
 
-use crate::schema::{build_schema_json, render_schema_markdown};
+use crate::schema::{LINTS, build_schema_json, render_schema_markdown};
 use crate::verify::{VerifyEngine, VerifyOptions, cmd_verify};
 
 /// Keycloak-native DSL compiler targeting OpenTofu / Terraform HCL (`keycloak/keycloak ~> 5.x`).
@@ -58,7 +58,7 @@ enum Command {
         #[arg(long)]
         deny_warnings: bool,
 
-        /// Output format (`text` for terminal, `json` for CI/LLMs)
+        /// Output format (`text` for terminal, `json` for CI/LLMs, `sarif` for SARIF 2.1.0 / GitHub Code Scanning)
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
         format: OutputFormat,
     },
@@ -141,6 +141,7 @@ enum InspectStage {
 enum OutputFormat {
     Text,
     Json,
+    Sarif,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -363,6 +364,7 @@ fn cmd_check(input: &Path, deny_warnings: bool, format: OutputFormat, use_color:
             match format {
                 OutputFormat::Text => eprintln!("error: {msg}"),
                 OutputFormat::Json => println!("{}", json!({ "ok": false, "error": msg })),
+                OutputFormat::Sarif => eprintln!("error: {msg}"),
             }
             return ExitCode::FAILURE;
         }
@@ -428,6 +430,79 @@ fn cmd_check(input: &Path, deny_warnings: bool, format: OutputFormat, use_color:
                 "diagnostics": items
             });
             println!("{}", serde_json::to_string_pretty(&payload).unwrap());
+        }
+        OutputFormat::Sarif => {
+            let rules: Vec<_> = LINTS
+                .iter()
+                .map(|(code, sev, desc)| {
+                    let level = match *sev {
+                        "error" => "error",
+                        "warning" => "warning",
+                        _ => "note",
+                    };
+                    json!({
+                        "id": code,
+                        "shortDescription": { "text": desc },
+                        "helpUri": format!(
+                            "https://plawn.github.io/realmspec/diagnostics.html#{}",
+                            code.to_ascii_lowercase()
+                        ),
+                        "defaultConfiguration": { "level": level }
+                    })
+                })
+                .collect();
+            let results: Vec<_> = diags
+                .items()
+                .iter()
+                .map(|d| {
+                    let level = match d.severity {
+                        Severity::Error => "error",
+                        Severity::Warning => "warning",
+                        Severity::Info => "note",
+                    };
+                    let mut text = d.message.clone();
+                    if let Some(help) = &d.help {
+                        text.push_str(&format!("\nhelp: {help}"));
+                    }
+                    let mut entry = json!({
+                        "ruleId": d.code,
+                        "level": level,
+                        "message": { "text": text }
+                    });
+                    if let Some(f) = db.get(d.primary_span.file) {
+                        let start = f.lines.line_col(d.primary_span.start);
+                        let end = f.lines.line_col(d.primary_span.end);
+                        entry["locations"] = json!([{
+                            "physicalLocation": {
+                                "artifactLocation": { "uri": f.path.display().to_string() },
+                                "region": {
+                                    "startLine": start.line + 1,
+                                    "startColumn": start.col + 1,
+                                    "endLine": end.line + 1,
+                                    "endColumn": end.col + 1
+                                }
+                            }
+                        }]);
+                    }
+                    entry
+                })
+                .collect();
+            let sarif = json!({
+                "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+                "version": "2.1.0",
+                "runs": [{
+                    "tool": {
+                        "driver": {
+                            "name": "realmspec",
+                            "version": env!("CARGO_PKG_VERSION"),
+                            "informationUri": "https://github.com/Plawn/realmspec",
+                            "rules": rules
+                        }
+                    },
+                    "results": results
+                }]
+            });
+            println!("{}", serde_json::to_string_pretty(&sarif).unwrap());
         }
     }
 

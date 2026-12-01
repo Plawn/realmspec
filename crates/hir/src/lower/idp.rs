@@ -361,24 +361,27 @@ impl LowerCtx {
                     Diagnostic::warning(
                         "W204",
                         format!(
-                            "IdP `{alias}` maps users into a group holding `realm-management.*`, but `allow_admin_role_mapping = false`"
+                            "IdP `{realm_name}/{alias}` maps users into a group holding `realm-management.*` admin roles, but `allow_admin_role_mapping = false`"
                         ),
                         decl.span,
                     )
-                    .with_help("Keycloak silently ignores admin role mappings unless `allowAdminRoleMapping = \"true\"` is enabled on the IdP"),
+                    .with_help("Keycloak 26+ silently drops `realm-management.*` admin role mappings from IdPs unless `allow_admin_role_mapping = true` (or omitted for auto)"),
                 );
                 false
             }
             Some(b) => b,
             None => {
                 if grants_admin_role {
-                    self.diags.push(Diagnostic::info(
-                        "I204",
-                        format!(
-                            "auto-enabling `allowAdminRoleMapping = \"true\"` on IdP `{realm_name}/{alias}` (mapped group holds `realm-management.*`)"
-                        ),
-                        decl.alias.span,
-                    ));
+                    self.diags.push(
+                        Diagnostic::info(
+                            "I204",
+                            format!(
+                                "IdP `{realm_name}/{alias}` grants `realm-management.*` admin roles via a mapped group — RealmSpec automatically enabled `extra_config.allowAdminRoleMapping = \"true\"` (Keycloak 26+ otherwise blocks admin role mapping from IdPs)"
+                            ),
+                            decl.alias.span,
+                        )
+                        .with_help("add `allow_admin_role_mapping = true` in this `idp` block to acknowledge explicitly, or `false` to disable"),
+                    );
                     true
                 } else {
                     false

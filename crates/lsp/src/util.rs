@@ -528,7 +528,55 @@ mod tests {
             .count();
         assert!(
             type_tokens >= 3,
-            "expected >= 3 type semantic tokens (`string`, `\"map(string)\"`, `keycloak_oidc`), got {type_tokens}"
+            "expected >= 3 type semantic tokens (`string`, `map(string)`, `keycloak_oidc`), got {type_tokens}"
+        );
+
+        // 14. W101 typo diagnostic includes `codeDescription.href` & offers a preferred quick fix
+        let typo_uri = "file:///tmp/realmspec_lsp_typo.realm";
+        let typo_src = "realm \"r\" {\n  smtp {\n    host = \"mail.example\"\n    from = \"a@b.c\"\n    strttls = true\n  }\n}\n";
+        let typo_notifs = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": typo_uri,
+                    "languageId": "realmspec",
+                    "version": 1,
+                    "text": typo_src
+                }
+            }
+        }));
+        let typo_diag = typo_notifs
+            .iter()
+            .find(|m| {
+                m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == typo_uri
+            })
+            .unwrap()["params"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["code"] == "W101")
+            .cloned()
+            .expect("expected W101 diagnostic");
+        assert_eq!(
+            typo_diag["codeDescription"]["href"],
+            "https://plawn.github.io/realmspec/diagnostics.html#w101"
+        );
+        let qf = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": typo_uri },
+                "context": { "diagnostics": [typo_diag] }
+            }
+        }));
+        let actions = qf[0]["result"].as_array().unwrap();
+        assert!(
+            actions
+                .iter()
+                .any(|a| a["title"] == "Replace with `starttls`" && a["isPreferred"] == true),
+            "expected W101 typo quick fix: {actions:?}"
         );
     }
 }

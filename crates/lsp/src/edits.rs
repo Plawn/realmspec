@@ -109,10 +109,71 @@ impl LspServer {
             let msg = d.get("message").and_then(Value::as_str).unwrap_or("");
 
             match (code, start_line) {
+                ("W101", Some(_)) => {
+                    // Extract suggestion from `help: did you mean `<name>`?`
+                    if let Some(after) = msg.split("did you mean `").nth(1) {
+                        if let Some(suggestion) = after.split('`').next() {
+                            if let Some(range) = d.get("range") {
+                                actions.push(json!({
+                                    "title": format!("Replace with `{suggestion}`"),
+                                    "kind": "quickfix",
+                                    "isPreferred": true,
+                                    "diagnostics": [d],
+                                    "edit": {
+                                        "changes": {
+                                            uri: [{
+                                                "range": range,
+                                                "newText": suggestion
+                                            }]
+                                        }
+                                    }
+                                }));
+                            }
+                        }
+                    }
+                }
+                ("I204", Some(line)) => {
+                    actions.push(json!({
+                        "title": "Explicitly acknowledge with `allow_admin_role_mapping = true`",
+                        "kind": "quickfix",
+                        "isPreferred": true,
+                        "diagnostics": [d],
+                        "edit": {
+                            "changes": {
+                                uri: [{
+                                    "range": {
+                                        "start": { "line": line + 1, "character": 0 },
+                                        "end": { "line": line + 1, "character": 0 }
+                                    },
+                                    "newText": "    allow_admin_role_mapping = true\n"
+                                }]
+                            }
+                        }
+                    }));
+                }
+                ("W202", Some(line)) => {
+                    actions.push(json!({
+                        "title": "Make client confidential (`public = false`)",
+                        "kind": "quickfix",
+                        "diagnostics": [d],
+                        "edit": {
+                            "changes": {
+                                uri: [{
+                                    "range": {
+                                        "start": { "line": line + 1, "character": 0 },
+                                        "end": { "line": line + 1, "character": 0 }
+                                    },
+                                    "newText": "    public = false\n"
+                                }]
+                            }
+                        }
+                    }));
+                }
                 ("W203", Some(line)) => {
                     actions.push(json!({
                         "title": "Enable `service_accounts = true` on this client",
                         "kind": "quickfix",
+                        "isPreferred": true,
                         "diagnostics": [d],
                         "edit": {
                             "changes": {
@@ -131,6 +192,7 @@ impl LspServer {
                     actions.push(json!({
                         "title": "Insert `smtp { ... }` block in this realm",
                         "kind": "quickfix",
+                        "isPreferred": true,
                         "diagnostics": [d],
                         "edit": {
                             "changes": {
@@ -150,6 +212,7 @@ impl LspServer {
                         actions.push(json!({
                             "title": format!("Create `client_scope \"{scope}\"` in this realm"),
                             "kind": "quickfix",
+                            "isPreferred": true,
                             "diagnostics": [d],
                             "edit": {
                                 "changes": {

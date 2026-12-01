@@ -14,11 +14,11 @@ impl LowerCtx {
                     Diagnostic::warning(
                         "W205",
                         format!(
-                            "realm `{realm_name}` enables `verify_email = true` without an `smtp` block"
+                            "realm `{realm_name}` enables `verify_email = true` without an `smtp` block — Keycloak cannot send verification emails"
                         ),
                         realm.span,
                     )
-                    .with_help("configure `smtp { host = ..., from = ... }` so Keycloak can send verification emails"),
+                    .with_help("add `smtp { host = ..., from = ... }` to this realm, or set `verify_email = false`"),
                 );
             }
 
@@ -69,13 +69,16 @@ impl LowerCtx {
 
                 // W202: public client should not have a client_secret
                 if client.public && client.secret.is_some() {
-                    self.diags.push(Diagnostic::warning(
-                        "W202",
-                        format!(
-                            "public client `{realm_name}/{client_id}` defines a `secret`, which Keycloak ignores"
-                        ),
-                        client.span,
-                    ));
+                    self.diags.push(
+                        Diagnostic::warning(
+                            "W202",
+                            format!(
+                                "public client `{realm_name}/{client_id}` defines a `secret`, which Keycloak ignores for public clients"
+                            ),
+                            client.span,
+                        )
+                        .with_help("remove `secret` for a public SPA/CLI client, or use the `: web` archetype (or `public = false`) for a confidential client"),
+                    );
                 }
 
                 // W203: service_account_roles requires service_accounts = true
@@ -84,11 +87,11 @@ impl LowerCtx {
                         Diagnostic::warning(
                             "W203",
                             format!(
-                                "client `{realm_name}/{client_id}` sets `service_account_roles` but `service_accounts` is false"
+                                "client `{realm_name}/{client_id}` sets `service_account_roles` while `service_accounts = false` — Keycloak only grants service account roles when `client_credentials` is enabled"
                             ),
                             client.span,
                         )
-                        .with_help("use `: service` archetype or set `service_accounts = true`"),
+                        .with_help("use the `: service` archetype or set `service_accounts = true`"),
                     );
                 }
 
@@ -96,14 +99,19 @@ impl LowerCtx {
                 for aud in &client.audience_mappers {
                     if let Some(target_cid) = &aud.included_client_audience {
                         if !realm.clients.contains_key(target_cid) {
-                            self.diags.push(Diagnostic::error(
-                                "E205",
-                                format!(
-                                    "audience mapper `{}` on `{realm_name}/{client_id}` references unknown client `{target_cid}`",
-                                    aud.name
-                                ),
-                                client.span,
-                            ));
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "E205",
+                                    format!(
+                                        "audience mapper `{}` on `{realm_name}/{client_id}` references unknown client `{target_cid}`",
+                                        aud.name
+                                    ),
+                                    client.span,
+                                )
+                                .with_help(format!(
+                                    "declare `client \"{target_cid}\" : ...` in realm `{realm_name}` or use a literal string audience"
+                                )),
+                            );
                         }
                     }
                 }
