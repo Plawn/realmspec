@@ -193,6 +193,20 @@ impl LowerCtx {
                     let expected_val = match &m.expected.value {
                         Expr::String(s) => s.clone(),
                         Expr::Path(p) => {
+                            if p.segments.len() >= 4
+                                && p.first() == Some("realm")
+                                && p.segments[2].value == "group"
+                            {
+                                let r = &p.segments[1].value;
+                                let gp = p.segments[3..]
+                                    .iter()
+                                    .map(|s| s.value.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join("/");
+                                self.program
+                                    .symbols
+                                    .record_ref(&format!("realm.{r}.group.{gp}"), p.span);
+                            }
                             // Allow `realm.core.group.ledger-admin` -> group leaf name `"ledger-admin"`
                             p.segments
                                 .last()
@@ -477,6 +491,19 @@ impl LowerCtx {
                 // Wire `allow_from_source_groups` in source realm (grant `<broker>.access`)
                 for gpath in &allow_from_source_groups {
                     let gname = extract_group_path_from_ref(gpath, &source_realm);
+                    let gqn = format!("realm.{source_realm}.group.{gname}");
+                    if self.program.symbols.lookup(&gqn).is_none() {
+                        self.program.symbols.define_with_doc(
+                            SymbolKind::Group,
+                            gqn,
+                            gpath.span,
+                            Some(format!(
+                                "Source group in `{source_realm}` granted `{broker_client_id}.access`"
+                            )),
+                        );
+                    } else {
+                        self.program.symbols.record_ref(&gqn, gpath.span);
+                    }
                     let gp = GroupPath::from(gname);
                     if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
                         let grp = src.groups.entry(gp.clone()).or_insert_with(|| Group {

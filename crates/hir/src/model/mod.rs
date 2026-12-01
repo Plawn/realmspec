@@ -123,6 +123,12 @@ impl SymbolTable {
         self.by_name.get(qualified_name).map(|&i| &self.symbols[i])
     }
 
+    /// Any references recorded via `record_ref` that were never matched by a `define` call.
+    /// On a valid program with zero errors, this should always be empty.
+    pub fn unresolved_refs(&self) -> &BTreeMap<String, Vec<Span>> {
+        &self.pending_refs
+    }
+
     /// Find the symbol whose definition or reference span covers `(file, offset)`.
     pub fn symbol_at(&self, file: FileId, offset: usize) -> Option<&Symbol> {
         self.symbols.iter().find(|s| {

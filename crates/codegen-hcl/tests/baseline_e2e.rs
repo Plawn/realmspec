@@ -51,6 +51,11 @@ fn baseline_config_compiles_cleanly_and_matches_committed_artifacts() {
     );
     assert_eq!(lowered.diagnostics.warning_count(), 0);
     assert!(
+        lowered.program.symbols.unresolved_refs().is_empty(),
+        "dangling symbol refs in baseline: {:?}",
+        lowered.program.symbols.unresolved_refs()
+    );
+    assert!(
         lowered.diagnostics.items().iter().any(|d| d.code == "I204"),
         "expected I204 info diagnostic for auto-enabled allowAdminRoleMapping"
     );

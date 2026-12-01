@@ -4,7 +4,7 @@ use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{ClientAttr, ClientScopeAttr};
-use crate::catalogue::extract_origin;
+use crate::catalogue::{extract_origin, is_builtin_scope};
 use crate::ids::*;
 use crate::lower::LowerCtx;
 use crate::model::*;
@@ -431,10 +431,12 @@ impl LowerCtx {
                     if let Expr::List(items) = &attr.value.value {
                         for it in items {
                             if let Expr::String(s) = &it.value {
-                                self.program.symbols.record_ref(
-                                    &format!("realm.{realm_name}.client_scope.{s}"),
-                                    it.span,
-                                );
+                                if !is_builtin_scope(s) {
+                                    self.program.symbols.record_ref(
+                                        &format!("realm.{realm_name}.client_scope.{s}"),
+                                        it.span,
+                                    );
+                                }
                             }
                         }
                     }
@@ -457,10 +459,12 @@ impl LowerCtx {
                     if let Expr::List(items) = &attr.value.value {
                         for it in items {
                             if let Expr::String(s) = &it.value {
-                                self.program.symbols.record_ref(
-                                    &format!("realm.{realm_name}.client_scope.{s}"),
-                                    it.span,
-                                );
+                                if !is_builtin_scope(s) {
+                                    self.program.symbols.record_ref(
+                                        &format!("realm.{realm_name}.client_scope.{s}"),
+                                        it.span,
+                                    );
+                                }
                             }
                         }
                     }
