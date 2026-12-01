@@ -1,4 +1,6 @@
-use realmspec_hir::catalogue::{AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES};
+use realmspec_hir::catalogue::{
+    AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS, VAR_TYPES,
+};
 use realmspec_hir::{SymbolKind, specs_for_block};
 use serde_json::{Value, json};
 
@@ -118,10 +120,21 @@ impl LspServer {
         }
 
         if prefix.trim_end().ends_with(':') {
+            if prefix.trim_start().starts_with("idp ") {
+                for (kind, doc) in IDP_PROVIDER_KINDS {
+                    items.push(json!({
+                        "label": kind,
+                        "kind": 25, // TypeParameter
+                        "detail": "Identity Provider kind",
+                        "documentation": doc
+                    }));
+                }
+                return Value::Array(items);
+            }
             for (arch, doc) in CLIENT_ARCHETYPES {
                 items.push(json!({
                     "label": arch,
-                    "kind": 14, // Keyword
+                    "kind": 25, // TypeParameter
                     "detail": "client archetype",
                     "documentation": doc
                 }));
@@ -142,6 +155,27 @@ impl LspServer {
                         "detail": format!("{:?}", sym.kind)
                     }));
                 }
+            }
+            return Value::Array(items);
+        }
+
+        // Inside `var "..." { type = <cursor> }` -> offer OpenTofu variable types
+        if enclosing_block_kind(&file.text, offset).as_deref() == Some("var")
+            && prefix.trim_start().starts_with("type")
+            && prefix.contains('=')
+        {
+            for (ty, doc) in VAR_TYPES {
+                let insert = if matches!(*ty, "map" | "list" | "set" | "object" | "tuple") {
+                    format!("\"{ty}(string)\"")
+                } else {
+                    (*ty).to_string()
+                };
+                items.push(json!({
+                    "label": insert,
+                    "kind": 25, // TypeParameter
+                    "detail": "OpenTofu variable type",
+                    "documentation": doc
+                }));
             }
             return Value::Array(items);
         }

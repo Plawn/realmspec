@@ -9,6 +9,7 @@
     { "include": "#declarations" },
     { "include": "#flow-requirements" },
     { "include": "#archetypes" },
+    { "include": "#types" },
     { "include": "#keywords" },
     { "include": "#namespaces" },
     { "include": "#constants" },
@@ -106,8 +107,15 @@
       "match": "\\b(required|alternative|conditional|disabled)\\b"
     },
     "archetypes": {
-      "name": "support.type.archetype.realmspec",
-      "match": "(?<=:\\s*|,)\\s*\\b(web|spa|service|broker|saml|keycloak_oidc|oidc|github|google|gitlab|microsoft)\\b"
+      "match": "(:|,)\\s*\\b(web|spa|service|broker|saml|keycloak_oidc|oidc|github|google|gitlab|microsoft)\\b",
+      "captures": {
+        "1": { "name": "punctuation.separator.realmspec" },
+        "2": { "name": "support.type.archetype.realmspec" }
+      }
+    },
+    "types": {
+      "name": "support.type.primitive.realmspec",
+      "match": "\\b(string|bool|number|any|String|long|int|boolean|JSON)\\b"
     },
     "keywords": {
       "name": "keyword.control.realmspec",

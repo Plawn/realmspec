@@ -201,6 +201,111 @@ pub const CLIENT_ARCHETYPES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Built-in Identity Provider kinds recognized after `idp "<alias>" : <kind>`.
+pub const IDP_PROVIDER_KINDS: &[(&str, &str)] = &[
+    (
+        "oidc",
+        "External OpenID Connect Identity Provider (`keycloak_oidc_identity_provider`). Setting `issuer` auto-derives all 5 OIDC endpoints.",
+    ),
+    (
+        "keycloak_oidc",
+        "External Keycloak OIDC Identity Provider (`keycloak_oidc_identity_provider` with `provider_id = \"keycloak-oidc\"`).",
+    ),
+    (
+        "github",
+        "GitHub OAuth/OIDC Social Identity Provider (`keycloak_oidc_github_identity_provider`).",
+    ),
+    (
+        "google",
+        "Google OIDC Social Identity Provider (`keycloak_oidc_google_identity_provider`).",
+    ),
+    (
+        "gitlab",
+        "GitLab OIDC Social Identity Provider (`keycloak_oidc_identity_provider` with `provider_id = \"gitlab\"`).",
+    ),
+    (
+        "microsoft",
+        "Microsoft Entra ID / Azure AD Identity Provider (`keycloak_oidc_identity_provider` with `provider_id = \"microsoft\"`).",
+    ),
+    (
+        "saml",
+        "SAML 2.0 Identity Provider (`keycloak_saml_identity_provider`).",
+    ),
+];
+
+/// OpenTofu / Terraform variable types recognized in `var "<name>" { type = ... }`.
+pub const VAR_TYPES: &[(&str, &str)] = &[
+    (
+        "string",
+        "OpenTofu/Terraform UTF-8 string type (`type = string`).",
+    ),
+    (
+        "bool",
+        "OpenTofu/Terraform boolean type (`true` or `false`).",
+    ),
+    (
+        "number",
+        "OpenTofu/Terraform numeric type (integer or float).",
+    ),
+    ("any", "OpenTofu/Terraform unconstrained dynamic type."),
+    (
+        "map",
+        "OpenTofu/Terraform map collection type — quote complex types, e.g. `type = \"map(string)\"`.",
+    ),
+    (
+        "list",
+        "OpenTofu/Terraform ordered list type — quote complex types, e.g. `type = \"list(string)\"`.",
+    ),
+    (
+        "set",
+        "OpenTofu/Terraform unordered unique set type — quote complex types, e.g. `type = \"set(string)\"`.",
+    ),
+    (
+        "object",
+        "OpenTofu/Terraform structural object type — quote complex types, e.g. `type = \"object({ ... })\"`.",
+    ),
+    (
+        "tuple",
+        "OpenTofu/Terraform fixed-length tuple type — quote complex types, e.g. `type = \"tuple([string, number])\"`.",
+    ),
+];
+
+/// Keycloak OIDC protocol mapper `claim_value_type` values (`type = ...`).
+pub const CLAIM_VALUE_TYPES: &[(&str, &str)] = &[
+    (
+        "String",
+        "Keycloak OIDC claim value type: JSON string (default).",
+    ),
+    ("long", "Keycloak OIDC claim value type: 64-bit integer."),
+    ("int", "Keycloak OIDC claim value type: 32-bit integer."),
+    (
+        "boolean",
+        "Keycloak OIDC claim value type: JSON boolean (`true`/`false`).",
+    ),
+    (
+        "JSON",
+        "Keycloak OIDC claim value type: raw JSON object or array.",
+    ),
+];
+
+pub fn lookup_var_type(name: &str) -> Option<&'static str> {
+    VAR_TYPES.iter().find(|(k, _)| *k == name).map(|(_, d)| *d)
+}
+
+pub fn lookup_idp_kind(name: &str) -> Option<&'static str> {
+    IDP_PROVIDER_KINDS
+        .iter()
+        .find(|(k, _)| *k == name)
+        .map(|(_, d)| *d)
+}
+
+pub fn lookup_claim_value_type(name: &str) -> Option<&'static str> {
+    CLAIM_VALUE_TYPES
+        .iter()
+        .find(|(k, _)| *k == name)
+        .map(|(_, d)| *d)
+}
+
 /// Format seconds into Go/Keycloak Terraform duration format (e.g. `14d` -> `"336h0m0s"`, `5m` -> `"5m0s"`).
 pub fn format_keycloak_duration(total_seconds: u64) -> String {
     let hours = total_seconds / 3600;

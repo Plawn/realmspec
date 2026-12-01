@@ -1,5 +1,6 @@
 use realmspec_hir::catalogue::{
     BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, format_keycloak_duration, lookup_authenticator,
+    lookup_claim_value_type, lookup_idp_kind, lookup_var_type,
 };
 use realmspec_hir::{Symbol, SymbolKind, lookup_attr_doc};
 use realmspec_source::SourceDb;
@@ -122,11 +123,52 @@ impl LspServer {
             });
         }
 
+        let line_prefix = extract_prefix_before_cursor(&file.text, offset);
+        let is_idp_line = line_prefix.trim_start().starts_with("idp ");
+
+        if is_idp_line {
+            if let Some(doc) = lookup_idp_kind(&word) {
+                return json!({
+                    "contents": {
+                        "kind": "markdown",
+                        "value": format!("**Identity Provider kind** `{word}`\n\n{doc}")
+                    }
+                });
+            }
+        }
+
         if let Some((_, doc)) = CLIENT_ARCHETYPES.iter().find(|(a, _)| *a == word) {
             return json!({
                 "contents": {
                     "kind": "markdown",
                     "value": format!("**Client archetype** `{word}`\n\n{doc}")
+                }
+            });
+        }
+
+        if let Some(doc) = lookup_idp_kind(&word) {
+            return json!({
+                "contents": {
+                    "kind": "markdown",
+                    "value": format!("**Identity Provider kind** `{word}`\n\n{doc}")
+                }
+            });
+        }
+
+        if let Some(doc) = lookup_var_type(&word) {
+            return json!({
+                "contents": {
+                    "kind": "markdown",
+                    "value": format!("**Type** `{word}`\n\n{doc}")
+                }
+            });
+        }
+
+        if let Some(doc) = lookup_claim_value_type(&word) {
+            return json!({
+                "contents": {
+                    "kind": "markdown",
+                    "value": format!("**Claim value type** `{word}`\n\n{doc}")
                 }
             });
         }

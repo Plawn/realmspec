@@ -462,5 +462,73 @@ mod tests {
             tuples.iter().any(|t| t[3] == 7),
             "expected duration number token: {tuples:?}"
         );
+        // Includes client archetype `spa` (tokenType 1 = type, modifier defaultLibrary = 8)
+        assert!(
+            tuples.iter().any(|t| t[3] == 1 && (t[4] & 8) == 8),
+            "expected archetype type token: {tuples:?}"
+        );
+
+        // 13. Hover & semantic tokens on var types (`string`, `"map(string)"`) and IdP kind (`keycloak_oidc`)
+        let types_uri = "file:///tmp/realmspec_lsp_types.realm";
+        let types_src = "var \"url\" {\n  type = string\n}\nvar \"secrets\" {\n  type = \"map(string)\"\n}\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
+        server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": {
+                    "uri": types_uri,
+                    "languageId": "realmspec",
+                    "version": 1,
+                    "text": types_src
+                }
+            }
+        }));
+        let var_type_hover = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": types_uri },
+                "position": { "line": 1, "character": 10 }
+            }
+        }));
+        let vt_md = var_type_hover[0]["result"]["contents"]["value"]
+            .as_str()
+            .unwrap();
+        assert!(
+            vt_md.contains("Type") && vt_md.contains("string"),
+            "{vt_md}"
+        );
+
+        let idp_kind_hover = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": types_uri },
+                "position": { "line": 7, "character": 16 }
+            }
+        }));
+        let ik_md = idp_kind_hover[0]["result"]["contents"]["value"]
+            .as_str()
+            .unwrap();
+        assert!(ik_md.contains("keycloak_oidc"), "{ik_md}");
+
+        let types_sem = server.handle_message(&json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "textDocument/semanticTokens/full",
+            "params": { "textDocument": { "uri": types_uri } }
+        }));
+        let type_tokens = types_sem[0]["result"]["data"]
+            .as_array()
+            .unwrap()
+            .chunks(5)
+            .filter(|c| c[3].as_u64() == Some(1))
+            .count();
+        assert!(
+            type_tokens >= 3,
+            "expected >= 3 type semantic tokens (`string`, `\"map(string)\"`, `keycloak_oidc`), got {type_tokens}"
+        );
     }
 }

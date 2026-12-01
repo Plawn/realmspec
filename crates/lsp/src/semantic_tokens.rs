@@ -1,4 +1,7 @@
-use realmspec_hir::catalogue::lookup_authenticator;
+use realmspec_hir::catalogue::{
+    CLIENT_ARCHETYPES, lookup_authenticator, lookup_claim_value_type, lookup_idp_kind,
+    lookup_var_type,
+};
 use realmspec_hir::{SymbolKind, lookup_attr_doc};
 use realmspec_source::{FileId, Span};
 use realmspec_syntax::token::{TokenKind, lex};
@@ -195,6 +198,19 @@ fn collect_lexer_tokens(
             TokenKind::Duration { .. } => {
                 push_span_token(out, lines, text, tok.span, TOK_NUMBER, 0, 1);
             }
+            TokenKind::String(_) => {
+                // Quoted HCL type expression in `var "..." { type = "map(string)" }`
+                if i >= 2
+                    && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
+                    && matches!(
+                        tokens.get(i - 2).map(|t| &t.kind),
+                        Some(TokenKind::Ident(k)) if k == "type"
+                    )
+                    && enclosing_block_kind(text, tok.span.start).as_deref() == Some("var")
+                {
+                    push_span_token(out, lines, text, tok.span, TOK_TYPE, MOD_DEFAULT_LIBRARY, 1);
+                }
+            }
             TokenKind::Ident(ident) => {
                 // `builtin.*` reference prefix
                 if ident == "builtin"
@@ -240,6 +256,35 @@ fn collect_lexer_tokens(
                         if lookup_attr_doc(&block, ident).is_some() {
                             push_span_token(out, lines, text, tok.span, TOK_PROPERTY, 0, 1);
                         }
+                    }
+                }
+                // Type values (`type = string`), client archetypes (`: spa`), and IdP kinds (`: oidc`)
+                else {
+                    let is_type_attr_val = i >= 2
+                        && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
+                        && matches!(
+                            tokens.get(i - 2).map(|t| &t.kind),
+                            Some(TokenKind::Ident(k)) if k == "type" || k == "claim_value_type"
+                        )
+                        && (lookup_var_type(ident).is_some()
+                            || lookup_claim_value_type(ident).is_some());
+                    let is_base_type = i >= 1
+                        && matches!(
+                            tokens.get(i - 1).map(|t| &t.kind),
+                            Some(TokenKind::Colon | TokenKind::Comma)
+                        )
+                        && (CLIENT_ARCHETYPES.iter().any(|(a, _)| a == ident)
+                            || lookup_idp_kind(ident).is_some());
+                    if is_type_attr_val || is_base_type {
+                        push_span_token(
+                            out,
+                            lines,
+                            text,
+                            tok.span,
+                            TOK_TYPE,
+                            MOD_DEFAULT_LIBRARY,
+                            1,
+                        );
                     }
                 }
             }
