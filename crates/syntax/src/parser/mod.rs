@@ -274,6 +274,7 @@ impl Parser {
                                 | "template"
                                 | "extern"
                                 | "var"
+                                | "let"
                                 | "provider"
                                 | "hcl"
                                 | "moved"
@@ -345,6 +346,10 @@ impl Parser {
             let v = self.parse_var_decl(doc)?;
             let span = v.span;
             Some(Spanned::new(TopItem::Var(v), span))
+        } else if self.at_kw("let") {
+            let l = self.parse_let_decl(doc)?;
+            let span = l.span;
+            Some(Spanned::new(TopItem::Let(l), span))
         } else if self.at_kw("provider") {
             let p = self.parse_provider_decl()?;
             let span = p.span;
@@ -383,13 +388,27 @@ impl Parser {
             self.diags.push(Diagnostic::error(
                 "E014",
                 format!(
-                    "expected top-level declaration (`realm`, `template`, `extern`, `var`, `provider`, `hcl`, `moved`, or `import`), found {}{hint}",
+                    "expected top-level declaration (`realm`, `template`, `extern`, `var`, `let`, `provider`, `hcl`, `moved`, or `import`), found {}{hint}",
                     cur.kind.display_name()
                 ),
                 cur.span,
             ));
             None
         }
+    }
+
+    pub(super) fn parse_let_decl(&mut self, doc: Option<String>) -> Option<LetDecl> {
+        let start = self.expect_kw("let")?;
+        let name = self.expect_ident()?;
+        self.expect(&TokenKind::Eq)?;
+        let value = self.parse_expr()?;
+        let span = start.merge(value.span);
+        Some(LetDecl {
+            name,
+            value,
+            doc,
+            span,
+        })
     }
 
     fn parse_top_extern(&mut self, doc: Option<String>) -> Option<Spanned<TopItem>> {

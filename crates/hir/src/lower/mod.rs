@@ -2,6 +2,7 @@ mod client;
 mod directory;
 mod flow;
 mod idp;
+mod lets;
 mod lints;
 mod mappers;
 mod policies;
@@ -25,11 +26,12 @@ pub struct LowerResult {
 
 pub fn lower(files: &[FileAst]) -> LowerResult {
     let mut ctx = LowerCtx::default();
-    ctx.collect_globals(files);
-    ctx.lower_realms(files);
-    ctx.lower_cross_realm_idps(files);
-    ctx.lower_access_gates(files);
-    ctx.lower_top_raw_hcl(files);
+    let expanded = ctx.expand_files_with_lets(files);
+    ctx.collect_globals(&expanded);
+    ctx.lower_realms(&expanded);
+    ctx.lower_cross_realm_idps(&expanded);
+    ctx.lower_access_gates(&expanded);
+    ctx.lower_top_raw_hcl(&expanded);
     ctx.validate_program();
     LowerResult {
         program: ctx.program,
@@ -41,6 +43,9 @@ pub fn lower(files: &[FileAst]) -> LowerResult {
 pub(super) struct LowerCtx {
     pub(super) program: Program,
     pub(super) diags: DiagnosticBag,
+    global_lets: lets::LetScope,
+    realm_lets: HashMap<String, lets::LetScope>,
+    realm_local_lets: HashMap<String, BTreeMap<String, LetBinding>>,
     pub(super) realm_templates: HashMap<String, RealmTemplateDecl>,
     pub(super) client_templates: HashMap<String, ClientTemplateDecl>,
     pub(super) flow_templates: HashMap<String, FlowTemplateDecl>,
@@ -88,6 +93,7 @@ impl LowerCtx {
             for item in &file.items {
                 match &item.value {
                     TopItem::Var(_)
+                    | TopItem::Let(_)
                     | TopItem::ExternScope(_)
                     | TopItem::ExternClaim(_)
                     | TopItem::ExternIdp(_)

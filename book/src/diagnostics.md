@@ -38,7 +38,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | `E010`–`E021` | error | — | Syntax errors (with error recovery) |
 | [`E101`](#e101) | error | — | Unknown template (`realm`, `client`, `flow`) or client archetype |
 | [`E102`](#e102) | error | — | Duplicate top-level declaration |
-| [`E103`](#e103) | error | — | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
+| [`E103`](#e103) | error | — | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`, `let.*`) |
 | [`E104`](#e104) | error | — | Unknown flow authenticator or unknown parameter |
 | [`E105`](#e105) | error | — | Invalid value type for attribute, variable default, or expression |
 | [`E106`](#e106) | error | — | Unsupported provider or block construct in this context |
@@ -47,7 +47,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | [`E109`](#e109) | error | — | Too many arguments passed to flow template |
 | [`E110`](#e110) | error | — | Authenticator arguments must be named (`key = value`) |
 | [`E111`](#e111) | error | — | Missing required attribute on block (`smtp`, `idp`, `moved`, `import`) |
-| [`E112`](#e112) | error | — | Cyclic template inheritance (`template realm` or `template client`) |
+| [`E112`](#e112) | error | — | Cyclic template inheritance or `let` binding |
 | [`E201`](#e201) | error | — | Scope listed in both `default_scopes` and `optional_scopes` |
 | [`E203`](#e203) | error | — | Cross-realm IdP references an undeclared source realm |
 | [`E205`](#e205) | error | — | `audience = client.<id>` references an unknown client |
@@ -70,7 +70,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | [`W309`](#w309) | warning | — | Self-registration enabled (`registration = true`) without `verify_email = true` |
 | [`W310`](#w310) | warning | — | Confidential client omits `secret` |
 | [`W401`](#w401) | warning | — | Variable `var` declared but never referenced |
-| [`W402`](#w402) | warning | — | `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
+| [`W402`](#w402) | warning | — | `let`, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
 | [`I204`](#i204) | info | Yes | Auto-enabled `allowAdminRoleMapping = "true"` on an IdP granting admin roles |
 
 ---
@@ -159,7 +159,7 @@ Arguments passed to an authentication flow execution must use `key = value` synt
 A block is missing one or more required attributes (`smtp` requires `host` and `from`; external/social `idp` requires `client_id`, `secret`, and `issuer`; `moved` requires `from` and `to`; `import` requires `to` and `id`).
 
 ### E112
-Circular template inheritance (`template realm a : b` and `template realm b : a`, or `template client` cycle). Break the inheritance cycle.
+Circular template inheritance (`template realm a : b` and `template realm b : a`, or `template client` cycle) or cyclic compile-time `let` binding (`let a = let.b`, `let b = let.a`). Break the cycle.
 
 ### E201
 Keycloak rejects attaching the same OIDC scope (commonly `offline_access`) to both `default_scopes` and `optional_scopes` on a client. Remove it from one of the two lists.
@@ -233,7 +233,7 @@ A confidential client omits `secret`. Keycloak will auto-generate a secret store
 A `var` is declared but never referenced in any attribute, expression, or `hcl {}` block.
 
 ### W402
-A `client_scope`, `flow`, `extern scope`, or `extern claim` is declared but never referenced.
+A `let` binding, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` is declared but never referenced.
 
 ### I204
 Informational notice: an Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles (such as `builtin.realm-management.realm-admin`). Because **Keycloak 26+** blocks IdP mappers from granting admin roles by default, RealmSpec automatically emitted `extra_config.allowAdminRoleMapping = "true"` on the IdP.

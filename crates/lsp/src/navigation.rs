@@ -222,6 +222,7 @@ fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
     let kind = match sym.kind {
         SymbolKind::Realm => LspSymbolKind::Module,
         SymbolKind::Var => LspSymbolKind::Variable,
+        SymbolKind::Let => LspSymbolKind::Constant,
         SymbolKind::ExternScope => LspSymbolKind::Struct,
         SymbolKind::ExternClaim => LspSymbolKind::Field,
         SymbolKind::ExternClaimValue => LspSymbolKind::EnumMember,

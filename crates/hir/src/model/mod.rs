@@ -48,11 +48,23 @@ pub struct ExternIdp {
     pub span: Span,
 }
 
+/// Compile-time local constant declared via `let <name> = <expr>`.
+#[derive(Debug, Clone)]
+pub struct LetBinding {
+    pub name: String,
+    /// Human-readable preview of the resolved compile-time value (for LSP hover & completion).
+    pub value_preview: String,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
 /// Fully resolved, validated Intermediate Representation ready for HCL codegen and LSP queries.
 #[derive(Debug, Clone, Default)]
 pub struct Program {
     pub provider: Option<ProviderConfig>,
     pub variables: BTreeMap<VarName, TfVar>,
+    /// Top-level compile-time `let <name> = <expr>` bindings.
+    pub lets: BTreeMap<String, LetBinding>,
     /// Global `extern scope <alias> [= "<wire>"]` declarations.
     pub extern_scopes: BTreeMap<ScopeName, ExternSymbol>,
     /// Global `extern claim <alias> [= "<wire>"]` declarations.
@@ -84,6 +96,7 @@ pub struct ImportBlock {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolKind {
     Var,
+    Let,
     ExternScope,
     ExternClaim,
     ExternClaimValue,
@@ -163,12 +176,18 @@ impl SymbolTable {
 
     pub fn record_ref(&mut self, qualified_name: &str, span: Span) {
         if let Some(&idx) = self.by_name.get(qualified_name) {
-            self.symbols[idx].references.push(span);
+            let refs = &mut self.symbols[idx].references;
+            if !refs.contains(&span) {
+                refs.push(span);
+            }
         } else {
-            self.pending_refs
+            let refs = self
+                .pending_refs
                 .entry(qualified_name.to_string())
-                .or_default()
-                .push(span);
+                .or_default();
+            if !refs.contains(&span) {
+                refs.push(span);
+            }
         }
     }
 

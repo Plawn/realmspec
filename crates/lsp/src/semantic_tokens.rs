@@ -149,7 +149,7 @@ impl LspServer {
 fn symbol_kind_token(kind: SymbolKind) -> (u32, u32) {
     match kind {
         SymbolKind::Realm | SymbolKind::Group => (TOK_NAMESPACE, 0),
-        SymbolKind::Var => (TOK_VARIABLE, MOD_READONLY),
+        SymbolKind::Var | SymbolKind::Let => (TOK_VARIABLE, MOD_READONLY),
         SymbolKind::ExternScope => (TOK_CLASS, MOD_READONLY),
         SymbolKind::ExternClaim => (TOK_PROPERTY, MOD_READONLY),
         SymbolKind::ExternClaimValue => (TOK_ENUM_MEMBER, MOD_READONLY),

@@ -595,6 +595,12 @@ fn child_keywords_for_block(
         )],
         Some("realm" | "template_realm" | "template") => &[
             (
+                "let",
+                "declaration",
+                "Declare a realm-scoped compile-time constant (`let name = value`)",
+                "let ${1:name} = ${2:\"value\"}",
+            ),
+            (
                 "client",
                 "block",
                 "Declare an OIDC or SAML client",
@@ -769,6 +775,12 @@ fn child_keywords_for_block(
                 "declaration",
                 "Declare a typed input variable (`var name: type [= default]`)",
                 "var ${1:name}: ${2|string,secret,url,email,duration,bool,number,map(secret)|}",
+            ),
+            (
+                "let",
+                "declaration",
+                "Declare a compile-time constant (`let name = value`)",
+                "let ${1:name} = ${2:\"value\"}",
             ),
             (
                 "template",

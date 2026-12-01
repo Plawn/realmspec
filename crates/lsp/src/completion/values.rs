@@ -4,7 +4,7 @@ use realmspec_hir::catalogue::BUILTIN_OIDC_SCOPES;
 use realmspec_hir::{SymbolKind, VarType};
 
 use super::cursor::AssignRhsContext;
-use super::paths::client_kind_label;
+use super::paths::{client_kind_label, complete_let_names, complete_var_names};
 use super::schema_meta::{duration_presets_for_attr, enum_values_for_attr, is_bool_attr};
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
@@ -62,6 +62,37 @@ const KEYCLOAK_EVENT_TYPES: &[&str] = &[
 
 /// Targeted completions inside quoted strings (returns nothing for free-form strings like `host = "..."`).
 pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut CompletionList) {
+    // 0. String interpolation `${let.<name>}` / `${var.<name>}`
+    if let Some(interp) = active_string_interpolation(&env.ctx.line_prefix) {
+        if interp.starts_with("let.") {
+            complete_let_names(env, out);
+        } else if interp.starts_with("var.") {
+            complete_var_names(env, out);
+        } else if !interp.contains('.') {
+            if !env.program.lets.is_empty()
+                || env.current_realm().is_some_and(|r| !r.lets.is_empty())
+            {
+                out.simple(
+                    "let.",
+                    CompletionItemKind::Constant,
+                    0,
+                    Some("compile-time `let` constant".into()),
+                    None,
+                );
+            }
+            if !env.program.variables.is_empty() {
+                out.simple(
+                    "var.",
+                    CompletionItemKind::Variable,
+                    1,
+                    Some("OpenTofu input variable".into()),
+                    None,
+                );
+            }
+        }
+        return;
+    }
+
     let trimmed = env.ctx.line_prefix.trim_start();
 
     if is_in_required_action_name(trimmed) {
@@ -728,6 +759,40 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut
                 v.description.clone(),
             );
         }
+    }
+
+    // Also suggest in-scope `let.<name>` compile-time constants
+    if let Some(realm) = env.current_realm() {
+        for b in realm.lets.values() {
+            out.simple(
+                format!("let.{}", b.name),
+                CompletionItemKind::Constant,
+                2,
+                Some(format!("= {} (realm)", b.value_preview)),
+                b.doc.clone(),
+            );
+        }
+    }
+    for b in env.program.lets.values() {
+        out.simple(
+            format!("let.{}", b.name),
+            CompletionItemKind::Constant,
+            2,
+            Some(format!("= {}", b.value_preview)),
+            b.doc.clone(),
+        );
+    }
+}
+
+/// If the cursor is inside an unclosed `${...` interpolation within a string literal,
+/// return the trimmed text after `${`.
+fn active_string_interpolation(line_prefix: &str) -> Option<&str> {
+    let open = line_prefix.rfind("${")?;
+    let after = &line_prefix[open + 2..];
+    if after.contains('}') {
+        None
+    } else {
+        Some(after.trim_start())
     }
 }
 

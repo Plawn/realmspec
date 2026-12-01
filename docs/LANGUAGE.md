@@ -28,12 +28,12 @@ Key properties of RealmSpec:
 
 - **Comments**: `// line comment` and `/// doc comment` (attached to `var` / `extern` declarations; compiles to `description` on OpenTofu variables).
 - **Identifiers**: ASCII letters, digits, `_`, `-` (hyphens are allowed in identifiers, e.g. `grafana-admin`, `client-roles`).
-- **Strings**: `"..."` with `\"`, `\\`, `\n`, `\t`. Supports `${...}` interpolation inside HCL expressions (e.g. `"https://${var.domain}/callback"`).
+- **Strings**: `"..."` with `\"`, `\\`, `\n`, `\t`. Supports compile-time `${let.<name>}` interpolation (e.g. `"https://app.${let.domain}/callback"`) as well as runtime HCL `${var.<name>}` interpolation.
 - **Booleans / Null / None**: `true`, `false`, `none` (used for `theme = none`, `pkce = none`, `all_group = none`).
 - **Integers**: `6`, `30`, `587`, `1000`.
 - **Durations**: `<int><unit>` where unit is `s` (seconds), `m` (minutes), `h` (hours), `d` (days). Automatically converted to Keycloak's Go-style duration string (`14d` -> `"336h0m0s"`, `5m` -> `"5m0s"`) or seconds where Keycloak expects an integer (`otp_policy.period`, `brute_force.*`, `events.expiration`).
 - **Lists & Maps**: `["a", "b"]`, `{ key = "value", other = "x" }`.
-- **Expressions**: `var.<name>`, `var.<map>.<key>` (or `var.<map>["key"]`), `!expr`, `a && b`, `a || b`, `a == b`, `a != b`.
+- **Expressions**: `var.<name>`, `var.<map>.<key>` (or `var.<map>["key"]`), `let.<name>`, `let.<map>.<key>` (or `let.<list>[0]`), `!expr`, `a && b`, `a || b`, `a == b`, `a != b`.
 - **Assignment operators**:
   - `=` replaces the attribute value (overrides template/archetype defaults).
   - `+=` appends to list attributes inherited from an archetype or template (e.g. `redirect += [...]`, `default_scopes += [...]`, `optional_scopes += [...]`, `origins += [...]`).
@@ -44,6 +44,7 @@ Key properties of RealmSpec:
 | Prefix | Meaning | Example |
 |---|---|---|
 | `var.<name>` | Strongly-typed input variable (`var <name>: <type>`) | `var.client_secrets.app` |
+| `let.<name>` | Compile-time constant (`let <name> = <expr>`, top-level or realm-scoped) | `let.domain`, `"https://app.${let.domain}"` |
 | `role.<name>` | Realm role in current realm | `role.admin` |
 | `client.<id>` | Client in current realm | `client.grafana` |
 | `client.<id>.role.<name>` | Client-scoped role in current realm | `client.api.role.writer` |
@@ -78,6 +79,10 @@ var keycloak_url: url
 var keycloak_admin_user: string = "admin"
 var keycloak_admin_password: secret
 
+/// Compile-time constants (inlined before lints/codegen; never emit TF variables or locals)
+let domain = "acme.example"
+let local_dev_redirects = ["http://localhost:3000/*"]
+
 // realmspec:allow(W401)
 var client_secrets: map(secret)
 
@@ -106,7 +111,7 @@ template realm standard {
 
 // Reusable client template (applied via `client "id" : spa, local_dev { ... }` or `: local_spa`)
 template client local_dev {
-  redirect += ["http://localhost:3000/*"]
+  redirect += let.local_dev_redirects
 }
 
 // Reusable parameterized flow template
@@ -122,7 +127,12 @@ template flow role_gate(role_ref, error_msg) {
 }
 
 realm "demo" : standard {
-  display_name = "Demo"
+  let title    = "Demo (${let.domain})"
+  display_name = let.title
+
+  client "web" : spa, local_dev {
+    redirect += ["https://demo.${let.domain}/*"]
+  }
 }
 ```
 
@@ -636,11 +646,11 @@ realm "demo" {
 |---|---|---|
 | `E101` | error | Unknown template (`realm`, `client`, `flow`) or client archetype |
 | `E102` | error | Duplicate top-level declaration |
-| `E103` | error | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
+| `E103` | error | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`, `let.*`) |
 | `E104` | error | Unknown flow authenticator or unknown authenticator parameter |
 | `E105` | error | Invalid value type (e.g. non-`secret` var in secret field, invalid `url` default, string in `default_scopes`) |
 | `E111` | error | `smtp` block missing required `host` or `from` |
-| `E112` | error | Cyclic template inheritance (`template realm` or `template client`) |
+| `E112` | error | Cyclic template inheritance or `let` binding |
 | `E201` | error | Scope present in both `default_scopes` and `optional_scopes` — remove from one |
 | `E203` | error | Cross-realm IdP references an undeclared source realm |
 | `E205` | error | `audience = client.<id>` references an unknown client |
@@ -663,7 +673,7 @@ realm "demo" {
 | `W309` | warning | Self-registration (`registration = true`) without `verify_email = true` |
 | `W310` | warning | Confidential client omits `secret` (or realm `client_secrets`) |
 | `W401` | warning | Variable `var` declared but never referenced |
-| `W402` | warning | `client_scope`, `flow`, `extern scope`, or `extern claim` declared but never referenced |
+| `W402` | warning | `let`, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
 | `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an IdP granting `realm-management.*` |
 
 > **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `// realmspec:allow(W305)` above a declaration (or `// realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.

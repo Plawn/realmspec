@@ -93,6 +93,11 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
+        ["let"] => {
+            complete_let_names(env, out);
+            true
+        }
+
         ["var", vname] => {
             let Some(v) = env.program.variables.get(*vname) else {
                 return false;
@@ -518,8 +523,32 @@ pub(crate) fn complete_dotted_path(
     }
 }
 
+/// Suggest in-scope `let.<name>` compile-time constants (realm-local first, then global).
+pub(crate) fn complete_let_names(env: &CompletionEnv<'_>, out: &mut CompletionList) {
+    if let Some(realm) = env.current_realm() {
+        for b in realm.lets.values() {
+            out.simple(
+                b.name.as_str(),
+                CompletionItemKind::Constant,
+                0,
+                Some(format!("= {} (realm)", b.value_preview)),
+                b.doc.clone(),
+            );
+        }
+    }
+    for b in env.program.lets.values() {
+        out.simple(
+            b.name.as_str(),
+            CompletionItemKind::Constant,
+            1,
+            Some(format!("= {}", b.value_preview)),
+            b.doc.clone(),
+        );
+    }
+}
+
 /// Suggest `var.<name>` members, prioritizing variables whose type matches the enclosing RHS attribute.
-fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionList) {
+pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     let expected = env
         .ctx
         .assign_rhs

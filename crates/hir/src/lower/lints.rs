@@ -30,7 +30,7 @@ impl LowerCtx {
     fn check_unused_externs(&mut self) {
         for sym in &self.program.symbols.symbols {
             let is_top_or_realm_extern = match sym.kind {
-                SymbolKind::ExternIdp => true,
+                SymbolKind::ExternIdp | SymbolKind::Let => true,
                 SymbolKind::ExternScope | SymbolKind::ExternClaim => {
                     !sym.qualified_name.starts_with("extern.idp.")
                 }
@@ -41,6 +41,7 @@ impl LowerCtx {
                     SymbolKind::ExternScope => "extern scope",
                     SymbolKind::ExternClaim => "extern claim",
                     SymbolKind::ExternIdp => "extern idp",
+                    SymbolKind::Let => "let binding",
                     _ => unreachable!(),
                 };
                 let short = sym
@@ -48,6 +49,11 @@ impl LowerCtx {
                     .rsplit('.')
                     .next()
                     .unwrap_or(&sym.qualified_name);
+                let ref_hint = if sym.kind == SymbolKind::Let {
+                    format!("let.{short}")
+                } else {
+                    short.to_string()
+                };
                 self.diags.push(
                     Diagnostic::warning(
                         "W402",
@@ -55,7 +61,7 @@ impl LowerCtx {
                         sym.def_span,
                     )
                     .with_help(format!(
-                        "reference `{short}`, remove the unused `{label}`, or suppress with `# realmspec:allow(W402)`"
+                        "reference `{ref_hint}`, remove the unused `{label}`, or suppress with `// realmspec:allow(W402)`"
                     )),
                 );
             }

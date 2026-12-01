@@ -95,6 +95,14 @@
           }
         },
         {
+          "match": "\\b(let)\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)\\s*(=)",
+          "captures": {
+            "1": { "name": "storage.type.declaration.realmspec" },
+            "2": { "name": "variable.other.constant.realmspec" },
+            "3": { "name": "keyword.operator.realmspec" }
+          }
+        },
+        {
           "match": "\\b(extern\\s+(?:scope|claim|idp))\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)",
           "captures": {
             "1": { "name": "storage.type.declaration.realmspec" },
@@ -165,12 +173,12 @@
         },
         {
           "name": "keyword.control.realmspec",
-          "match": "\\b(realm|template|extern|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
+          "match": "\\b(realm|template|extern|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|let|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
         }
       ]
     },
     "namespaces": {
-      "match": "\\b(var|role|group|client|realm|flow|builtin|auth|cond|raw)(\\.)([a-zA-Z_][a-zA-Z0-9_.-]*)",
+      "match": "\\b(var|let|role|group|client|realm|flow|builtin|auth|cond|raw)(\\.)([a-zA-Z_][a-zA-Z0-9_.-]*)",
       "captures": {
         "1": { "name": "support.variable.namespace.realmspec" },
         "2": { "name": "punctuation.accessor.realmspec" },

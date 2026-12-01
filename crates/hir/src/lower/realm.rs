@@ -323,10 +323,13 @@ impl LowerCtx {
             self.program
                 .symbols
                 .define(SymbolKind::Realm, format!("realm.{name}"), decl.name.span);
-            self.program.realms.insert(
-                RealmName::from(name.clone()),
-                Realm::new(name.clone(), decl.span),
-            );
+            let mut realm = Realm::new(name.clone(), decl.span);
+            if let Some(local_lets) = self.realm_local_lets.get(&name) {
+                realm.lets = local_lets.clone();
+            }
+            self.program
+                .realms
+                .insert(RealmName::from(name.clone()), realm);
         }
 
         // Apply templates first (recursively supporting `template realm foo : bar`)
@@ -372,7 +375,8 @@ impl LowerCtx {
         for base in &tpl.bases {
             self.apply_realm_template(realm_name, base, visited);
         }
-        for item in &tpl.items {
+        let expanded_items = self.expand_realm_items_for_realm(realm_name, &tpl.items);
+        for item in &expanded_items {
             self.apply_realm_item(realm_name, item);
         }
         visited.pop();
@@ -380,6 +384,7 @@ impl LowerCtx {
 
     fn apply_realm_item(&mut self, realm_name: &str, item: &RealmItem) {
         match item {
+            RealmItem::Let(_) => {}
             RealmItem::Attr(attr) => self.apply_realm_attr(realm_name, attr),
             RealmItem::Tokens(block) => {
                 for attr in &block.attrs {

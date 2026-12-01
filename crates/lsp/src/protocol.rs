@@ -463,6 +463,7 @@ pub enum LspSymbolKind {
     Interface = 11,
     Function = 12,
     Variable = 13,
+    Constant = 14,
     EnumMember = 22,
     Struct = 23,
 }

@@ -19,7 +19,7 @@ impl LowerCtx {
         );
 
         let steps = if let Some(call) = &decl.from_template {
-            self.instantiate_flow_template(&alias, call)
+            self.instantiate_flow_template(realm_name, &alias, call)
         } else {
             self.lower_flow_steps(&alias, &decl.steps, &HashMap::new())
         };
@@ -39,6 +39,7 @@ impl LowerCtx {
 
     fn instantiate_flow_template(
         &mut self,
+        realm_name: &str,
         flow_alias: &str,
         call: &FlowTemplateCall,
     ) -> Vec<HirFlowStep> {
@@ -73,7 +74,9 @@ impl LowerCtx {
                 env.insert(param_name, s);
             }
         }
-        self.lower_flow_steps(flow_alias, &tpl.steps, &env)
+        let param_names: Vec<String> = tpl.params.iter().map(|p| p.value.clone()).collect();
+        let expanded_steps = self.expand_flow_steps_for_realm(realm_name, &tpl.steps, &param_names);
+        self.lower_flow_steps(flow_alias, &expanded_steps, &env)
     }
 
     fn lower_flow_steps(
@@ -374,7 +377,11 @@ impl LowerCtx {
                     if let Some(p1) = tpl.params.get(1) {
                         env.insert(p1.value.clone(), label.clone());
                     }
-                    self.lower_flow_steps(&flow_alias, &tpl.steps, &env)
+                    let param_names: Vec<String> =
+                        tpl.params.iter().map(|p| p.value.clone()).collect();
+                    let expanded_steps =
+                        self.expand_flow_steps_for_realm(realm_name, &tpl.steps, &param_names);
+                    self.lower_flow_steps(&flow_alias, &expanded_steps, &env)
                 } else {
                     self.diags.push(Diagnostic::error(
                         "E101",

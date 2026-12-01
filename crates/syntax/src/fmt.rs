@@ -323,7 +323,12 @@ fn split_alignable_assign(line: &str) -> Option<(&str, &'static str, &str)> {
             {
                 let lhs = line[..i].trim();
                 let rhs = line[i + 1..].trim();
-                if !lhs.is_empty() && !lhs.contains(' ') && !rhs.is_empty() {
+                let alignable_lhs = !lhs.is_empty()
+                    && (!lhs.contains(' ')
+                        || lhs
+                            .strip_prefix("let ")
+                            .is_some_and(|rest| !rest.is_empty() && !rest.contains(' ')));
+                if alignable_lhs && !rhs.is_empty() {
                     return Some((lhs, "=", rhs));
                 }
                 return None;
@@ -441,5 +446,26 @@ reset_password = true
         assert!(
             once.contains("      lifecycle {\n        ignore_changes = [client_secret]\n      }")
         );
+    }
+
+    #[test]
+    fn formats_let_declarations_and_is_idempotent() {
+        let src = r#"
+let domain = "acme.example"
+let smtp_host = "smtp.acme.example"
+
+realm "core" {
+let base = "https://core.${let.domain}"
+let local_ports = [
+"http://localhost:5173/*",
+]
+}
+"#;
+        let once = format_source(src);
+        let twice = format_source(&once);
+        assert_eq!(once, twice);
+        assert!(once.contains("let domain    = \"acme.example\""));
+        assert!(once.contains("let smtp_host = \"smtp.acme.example\""));
+        assert!(once.contains("  let base = \"https://core.${let.domain}\""));
     }
 }

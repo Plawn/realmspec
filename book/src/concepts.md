@@ -4,7 +4,7 @@
 
 When you point `realmspec` at a directory, it recursively loads every `*.realm` file in sorted order into a **single workspace**. You don't need explicit `import` statements:
 
-- Put shared `provider`, `var`, `extern idp`/`extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
+- Put shared `provider`, `var`, `let`, `extern idp`/`extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
 - Put each realm in its own file (`core.realm`, `orbit.realm`, `ledger.realm`).
 - Cross-realm references like `idp from realm.core` resolve automatically across files.
 
@@ -15,6 +15,7 @@ Instead of stringly-typed Terraform resource addresses, RealmSpec uses semantic 
 | Path | Resolves to |
 |---|---|
 | `var.<name>` | Strongly-typed input variable (`var <name>: <type>`) |
+| `let.<name>` | Compile-time constant (`let <name> = <expr>`, top-level or realm-scoped) |
 | `role.<name>` | Realm role in the current realm |
 | `client.<id>` | Client in the current realm |
 | `client.<id>.role.<name>` | Client-scoped role in the current realm |
@@ -63,3 +64,35 @@ realm "dev" {
 - **Expressions**: `var.client_secrets.grafana`, `var.partner_secret != ""`, `!a && b`
 - **Strong variable types**: `secret`, `url`, `email`, `duration`, `string`, `bool`, `number`, `any`, `map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })` — statically checked and compiled to OpenTofu `sensitive` + `validation` blocks.
 - **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp from partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.
+
+## Compile-Time Constants (`let`)
+
+Factor out repeated domains, URLs, redirect lists, maps, or durations with `let` at top level (workspace-global) or inside a `realm` / `template realm` (realm-scoped, shadowing globals):
+
+```realmspec
+/// Primary base domain
+let domain = "acme.example"
+let local_ports = [
+  "http://localhost:5173/*",
+  "http://127.0.0.1:5173/*",
+]
+let hosts = {
+  portal = "https://portal.${let.domain}",
+}
+
+realm "core" {
+  let title    = "Acme (${let.domain})"
+  display_name = let.title
+
+  client "portal" : spa {
+    root_url = let.hosts.portal
+    redirect = ["${let.hosts.portal}/*"]
+    redirect += let.local_ports
+  }
+}
+```
+
+Because `let` bindings are evaluated purely at compile time:
+- They never pollute `variables.gen.tf` with spurious OpenTofu `variable` or `locals` blocks.
+- Automatic `web_origins` derivation and static security lints (`W301`, `W302`, `W308`) inspect the resolved values directly.
+- Unused `let` bindings trigger `W402`, cyclic `let` references trigger `E112`, and LSP navigation, hover, completion (`let.` / `${let.`), and rename work across expressions and string interpolations.

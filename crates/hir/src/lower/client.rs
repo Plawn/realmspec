@@ -274,7 +274,8 @@ impl LowerCtx {
                     for parent in &tpl.bases {
                         self.apply_client_base(realm_name, client, parent, visited);
                     }
-                    for item in &tpl.items {
+                    let expanded_items = self.expand_client_items_for_realm(realm_name, &tpl.items);
+                    for item in &expanded_items {
                         self.apply_client_item(realm_name, client, item);
                     }
                     visited.pop();

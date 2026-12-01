@@ -163,6 +163,21 @@ pub fn suggest_closest(unknown: &str, specs: &[AttrSpec]) -> Option<&'static str
     best.map(|(_, name)| name)
 }
 
+/// Find the closest matching identifier (Levenshtein distance <= 3) from a set of candidate names.
+pub fn suggest_closest_str<'a>(
+    unknown: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let mut best: Option<(usize, &'a str)> = None;
+    for candidate in candidates {
+        let d = levenshtein(unknown, candidate);
+        if d <= 3 && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, candidate));
+        }
+    }
+    best.map(|(_, name)| name)
+}
+
 /// Look up documentation for an attribute name within a specific enclosing block.
 pub fn lookup_attr_doc(block: &str, attr_name: &str) -> Option<&'static AttrSpec> {
     let specs = specs_for_block(block)?;

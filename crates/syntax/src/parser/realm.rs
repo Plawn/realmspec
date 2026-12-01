@@ -30,12 +30,12 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut items = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let _ = self.take_doc_comments();
+            let doc = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             let before = self.pos;
-            if let Some(item) = self.parse_realm_item() {
+            if let Some(item) = self.parse_realm_item(doc) {
                 items.push(item);
             } else {
                 if self.pos == before {
@@ -47,7 +47,10 @@ impl Parser {
         Some((items, end))
     }
 
-    fn parse_realm_item(&mut self) -> Option<RealmItem> {
+    fn parse_realm_item(&mut self, doc: Option<String>) -> Option<RealmItem> {
+        if self.at_kw("let") && matches!(self.peek(1).kind, TokenKind::Ident(_)) {
+            return Some(RealmItem::Let(self.parse_let_decl(doc)?));
+        }
         if self.at_kw("tokens") && self.peek(1).kind == TokenKind::LBrace {
             let start = self.bump().span;
             let (attrs, end) = self.parse_attr_block()?;
@@ -350,14 +353,21 @@ impl Parser {
                     end_span = block_end;
                     for attr in attrs {
                         if attr.path.as_dotted() == "composite" {
-                            if let Expr::List(list) = attr.value.value {
-                                composite.extend(list);
-                            } else {
-                                self.diags.push(Diagnostic::error(
-                                    "E015",
-                                    "`composite` on a role must be a list of role references",
-                                    attr.value.span,
-                                ));
+                            match attr.value.value {
+                                Expr::List(list) => composite.extend(list),
+                                Expr::Path(ref p) if p.first() == Some("let") => {
+                                    composite.push(attr.value);
+                                }
+                                Expr::Index { .. } => {
+                                    composite.push(attr.value);
+                                }
+                                _ => {
+                                    self.diags.push(Diagnostic::error(
+                                        "E015",
+                                        "`composite` on a role must be a list of role references",
+                                        attr.value.span,
+                                    ));
+                                }
                             }
                         } else {
                             self.diags.push(Diagnostic::error(
@@ -416,6 +426,8 @@ impl Parser {
                 if let Some(attr) = self.parse_attr() {
                     match attr.value.value {
                         Expr::List(items) => roles.extend(items),
+                        Expr::Path(ref p) if p.first() == Some("let") => roles.push(attr.value),
+                        Expr::Index { .. } => roles.push(attr.value),
                         _ => {
                             self.diags.push(Diagnostic::error(
                                 "E015",

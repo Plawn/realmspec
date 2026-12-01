@@ -9,6 +9,7 @@ pub struct FileAst {
 #[derive(Debug, Clone)]
 pub enum TopItem {
     Var(VarDecl),
+    Let(LetDecl),
     Provider(ProviderDecl),
     ExternScope(ExternDecl),
     ExternClaim(ExternDecl),
@@ -20,6 +21,15 @@ pub enum TopItem {
     Hcl(TopHclDecl),
     Moved(MigrationBlock),
     Import(MigrationBlock),
+}
+
+/// Compile-time local constant binding (`let <name> = <expr>`).
+#[derive(Debug, Clone)]
+pub struct LetDecl {
+    pub name: Spanned<String>,
+    pub value: Spanned<Expr>,
+    pub doc: Option<String>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -129,6 +139,7 @@ pub struct RealmDecl {
 
 #[derive(Debug, Clone)]
 pub enum RealmItem {
+    Let(LetDecl),
     Attr(Attr),
     Tokens(BlockAttrs),
     Themes(BlockAttrs),

@@ -6,7 +6,8 @@ use crate::ids::{
     ClientId, FlowAlias, GroupPath, IdpAlias, RealmName, RoleName, ScopeName, VarName,
 };
 use crate::model::{
-    Client, ClientScope, Flow, HclExpr, Idp, ImportBlock, MovedBlock, SamlClient, SamlIdp,
+    Client, ClientScope, Flow, HclExpr, Idp, ImportBlock, LetBinding, MovedBlock, SamlClient,
+    SamlIdp,
 };
 
 #[derive(Debug, Clone)]
@@ -56,6 +57,8 @@ pub struct Realm {
 
     pub roles: BTreeMap<RoleName, Role>,
     pub groups: BTreeMap<GroupPath, Group>,
+    /// Realm-scoped compile-time `let <name> = <expr>` bindings.
+    pub lets: BTreeMap<String, LetBinding>,
     pub clients: BTreeMap<ClientId, Client>,
     pub client_scopes: BTreeMap<ScopeName, ClientScope>,
     /// Optional `client_secrets = var.<map>` convention for confidential OIDC clients.
@@ -112,6 +115,7 @@ impl Realm {
             users: BTreeMap::new(),
             roles: BTreeMap::new(),
             groups: BTreeMap::new(),
+            lets: BTreeMap::new(),
             clients: BTreeMap::new(),
             client_scopes: BTreeMap::new(),
             client_secrets_var: None,

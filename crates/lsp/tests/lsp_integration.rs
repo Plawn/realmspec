@@ -960,3 +960,152 @@ realm "orbit" {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn let_bindings_definition_hover_rename_and_completion() {
+    let dir = std::env::temp_dir().join("realmspec_lsp_lets");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let main_path = dir.join("main.realm");
+    let src = r#"/// Primary domain
+let domain = "acme.example"
+
+realm "core" {
+  let base_url = "https://app.${let.domain}"
+  display_name = let.domain
+
+  client "web" : spa {
+    root_url = let.base_url
+    redirect = ["https://web.${let.domain}/*"]
+  }
+}
+"#;
+    std::fs::write(&main_path, src).unwrap();
+
+    let root_uri = format!("file://{}", dir.display());
+    let uri = format!("file://{}", main_path.display());
+
+    let mut server = LspServer::new();
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": { "rootUri": root_uri }
+    }));
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "initialized",
+        "params": {}
+    }));
+
+    // 1. Go-to-definition on `let.domain` inside `"https://web.${let.domain}/*"` (line 9)
+    let def_interp = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "textDocument/definition",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 9, "character": 36 }
+        }
+    }));
+    assert_eq!(def_interp[0]["result"]["range"]["start"]["line"], 1);
+
+    // 2. Hover on `let.base_url` (line 8) shows evaluated value preview
+    let hover = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "textDocument/hover",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 8, "character": 20 }
+        }
+    }));
+    let hover_md = hover[0]["result"]["contents"]["value"].as_str().unwrap();
+    assert!(
+        hover_md.contains("https://app.acme.example"),
+        "expected resolved value preview in hover: {hover_md}"
+    );
+
+    // 3. Rename `domain` updates declaration + expression + both string interpolations
+    let rename = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "textDocument/rename",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 1, "character": 5 },
+            "newName": "root_domain"
+        }
+    }));
+    let edits = rename[0]["result"]["changes"][&uri].as_array().unwrap();
+    assert_eq!(
+        edits.len(),
+        4,
+        "expected 4 rename edits (decl + 3 refs including interpolations): {edits:?}"
+    );
+
+    // 4. Autocomplete after `let.` in expression and `${let.` inside string
+    let edit_src = r#"let domain = "acme.example"
+
+realm "core" {
+  let base_url = "https://app.${let.domain}"
+  display_name = let.
+  client "web" : spa {
+    redirect = ["https://web.${let."]
+  }
+}
+"#;
+    server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {
+            "textDocument": {
+                "uri": uri,
+                "languageId": "realmspec",
+                "version": 2,
+                "text": edit_src
+            }
+        }
+    }));
+
+    // Expression completion after `display_name = let.` (line 4, col 21)
+    let comp_expr = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 5,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 4, "character": 21 }
+        }
+    }));
+    let expr_labels: Vec<&str> = comp_expr[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(expr_labels.contains(&"domain"), "{expr_labels:?}");
+    assert!(expr_labels.contains(&"base_url"), "{expr_labels:?}");
+
+    // String interpolation completion after `${let.` (line 6, col 35)
+    let comp_str = server.handle_message(&json!({
+        "jsonrpc": "2.0",
+        "id": 6,
+        "method": "textDocument/completion",
+        "params": {
+            "textDocument": { "uri": uri },
+            "position": { "line": 6, "character": 35 }
+        }
+    }));
+    let str_labels: Vec<&str> = comp_str[0]["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["label"].as_str())
+        .collect();
+    assert!(str_labels.contains(&"domain"), "{str_labels:?}");
+    assert!(str_labels.contains(&"base_url"), "{str_labels:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -497,3 +497,48 @@ realm "enterprise" {
     assert!(tf.contains("resource \"keycloak_user_roles\" \"enterprise__user__seed_ops\""));
     assert!(tf.contains("resource \"keycloak_user_groups\" \"enterprise__user__seed_ops\""));
 }
+
+#[test]
+fn emits_inlined_let_bindings_without_extra_variables() {
+    let src = r#"
+let domain = "acme.example"
+let local_dev = ["http://localhost:5173/*"]
+
+realm "core" {
+  let title = "Acme (${let.domain})"
+  display_name = let.title
+
+  client "web" : spa {
+    root_url = "https://app.${let.domain}"
+    redirect = ["https://app.${let.domain}/*"]
+    redirect += let.local_dev
+  }
+}
+"#;
+    let parsed = parse_source(FileId(0), src);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let lowered = lower(&[parsed.ast]);
+    assert!(
+        lowered.diagnostics.items().is_empty(),
+        "{:?}",
+        lowered.diagnostics.items()
+    );
+
+    let generated = emit(&lowered.program);
+    assert!(
+        !generated.files.contains_key("variables.gen.tf"),
+        "let bindings must not emit variables.gen.tf"
+    );
+    assert!(
+        !generated.files.contains_key("raw.gen.tf"),
+        "let bindings must not emit raw.gen.tf"
+    );
+
+    let core_tf = &generated.files["core.gen.tf"];
+    assert!(core_tf.contains("display_name = \"Acme (acme.example)\""));
+    assert!(core_tf.contains("root_url = \"https://app.acme.example\""));
+    assert!(core_tf.contains("\"https://app.acme.example/*\""));
+    assert!(core_tf.contains("\"http://localhost:5173/*\""));
+    assert!(core_tf.contains("\"https://app.acme.example\""));
+    assert!(core_tf.contains("\"http://localhost:5173\""));
+}

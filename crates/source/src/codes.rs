@@ -110,7 +110,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E103",
         severity: Severity::Error,
-        summary: "Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`)",
+        summary: "Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`, `let.*`)",
     },
     DiagnosticSpec {
         code: "E104",
@@ -155,7 +155,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E112",
         severity: Severity::Error,
-        summary: "Cyclic template inheritance (`template realm` or `template client`)",
+        summary: "Cyclic template inheritance or `let` binding",
     },
     // ── Semantic Keycloak errors (E2xx) ─────────────────────────────────────
     DiagnosticSpec {
@@ -272,7 +272,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "W402",
         severity: Severity::Warning,
-        summary: "`client_scope` or `flow` declared but never referenced",
+        summary: "`let`, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced",
     },
     // ── Info diagnostics (I2xx) ─────────────────────────────────────────────
     DiagnosticSpec {
