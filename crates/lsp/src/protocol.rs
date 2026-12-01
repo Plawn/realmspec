@@ -129,6 +129,36 @@ pub struct InitializeParams {
     pub root_uri: Option<String>,
     #[serde(default)]
     pub workspace_folders: Option<Vec<WorkspaceFolder>>,
+    #[serde(default)]
+    pub capabilities: Option<ClientCapabilities>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientCapabilities {
+    #[serde(default)]
+    pub text_document: Option<TextDocumentClientCapabilities>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextDocumentClientCapabilities {
+    #[serde(default)]
+    pub completion: Option<CompletionClientCapabilities>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionClientCapabilities {
+    #[serde(default)]
+    pub completion_item: Option<CompletionItemClientCapabilities>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompletionItemClientCapabilities {
+    #[serde(default)]
+    pub snippet_support: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -455,17 +485,20 @@ pub struct DocumentSymbol {
 
 // ── Completion ──────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum CompletionItemKind {
     Function = 3,
+    Field = 5,
     Variable = 6,
     Class = 7,
     Interface = 8,
     Module = 9,
     Property = 10,
+    Value = 12,
     EnumMember = 13,
     Keyword = 14,
+    Snippet = 15,
     Constant = 21,
     Struct = 22,
     TypeParameter = 25,
@@ -477,14 +510,38 @@ impl Serialize for CompletionItemKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum InsertTextFormat {
+    PlainText = 1,
+    Snippet = 2,
+}
+
+impl Serialize for InsertTextFormat {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u8(*self as u8)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CompletionItem {
     pub label: String,
     pub kind: CompletionItemKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub documentation: Option<String>,
+    pub documentation: Option<MarkupContent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub filter_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub insert_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub insert_text_format: Option<InsertTextFormat>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preselect: Option<bool>,
 }
 
 // ── Formatting, Rename, Code Actions, Semantic Tokens ───────────────────────

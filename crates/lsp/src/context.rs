@@ -1,6 +1,6 @@
-//! Lexer-backed cursor & block context analysis for LSP completion, hover, and semantic tokens.
+//! Lexer-backed block & line context analysis for LSP completion, hover, and semantic tokens.
 //!
-//! Uses `realmspec_syntax::token::lex` so strings, `#`/`//` comments, and balanced
+//! Uses `realmspec_syntax::token::lex` so strings, `//` comments, and balanced
 //! `hcl { ... }` blocks never corrupt brace depth or block detection.
 
 use realmspec_source::FileId;
@@ -8,33 +8,39 @@ use realmspec_syntax::token::{Token, TokenKind, lex};
 
 /// Enclosing block entry tracked on a single-pass lexer stack.
 #[derive(Debug, Clone)]
-struct BlockFrame {
-    kind: String,
+pub(crate) struct BlockFrame {
+    pub(crate) kind: String,
+    pub(crate) open_brace_idx: usize,
     /// Realm name when `kind == "realm"`.
-    realm_name: Option<String>,
+    pub(crate) realm_name: Option<String>,
+    /// Client ID when `kind == "client" | "saml_client"`.
+    pub(crate) client_id: Option<String>,
+    /// First built-in client archetype (`web`, `spa`, `service`, `broker`, `saml`).
+    pub(crate) client_archetype: Option<String>,
     /// Referenced `extern idp <name>` when `kind == "idp"` and header has `from <name>`.
-    extern_idp_name: Option<String>,
+    pub(crate) extern_idp_name: Option<String>,
+    /// Referenced source realm when `kind == "idp"` and header has `from realm.<src>`.
+    pub(crate) realm_idp_source: Option<String>,
+    /// Parameter names when inside `template flow name(p1, p2) { ... }`.
+    pub(crate) flow_params: Vec<String>,
 }
 
-/// Determine the block kind (and optional enclosing realm) for every token index in O(N).
+/// Determine the block kind for every token index in O(N).
 pub(crate) fn block_context_per_token(tokens: &[Token]) -> Vec<Option<String>> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut stack: Vec<BlockFrame> = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        let current = stack.last().map(|f| f.kind.clone());
-        out.push(current);
-        match &tokens[i].kind {
+    for (i, tok) in tokens.iter().enumerate() {
+        out.push(stack.last().map(|f| f.kind.clone()));
+        match &tok.kind {
             TokenKind::LBrace => {
-                let frame = classify_block_header(tokens, i);
-                stack.push(frame);
+                let parent_kind = stack.last().map(|f| f.kind.as_str());
+                stack.push(classify_block_header(tokens, i, parent_kind));
             }
             TokenKind::RBrace => {
                 stack.pop();
             }
             _ => {}
         }
-        i += 1;
     }
     out
 }
@@ -50,7 +56,8 @@ pub(crate) fn enclosing_context(text: &str, offset: usize) -> (Option<String>, O
         }
         match &tok.kind {
             TokenKind::LBrace => {
-                stack.push(classify_block_header(&tokens, i));
+                let parent_kind = stack.last().map(|f| f.kind.as_str());
+                stack.push(classify_block_header(&tokens, i, parent_kind));
             }
             TokenKind::RBrace => {
                 stack.pop();
@@ -67,30 +74,47 @@ pub(crate) fn enclosing_block_kind(text: &str, offset: usize) -> Option<String> 
     enclosing_context(text, offset).0
 }
 
-/// If the cursor is inside `idp "..." from <ext> { ... }`, return `<ext>`.
-pub(crate) fn enclosing_idp_extern_source(text: &str, offset: usize) -> Option<String> {
+/// When the cursor is inside a list value belonging to an attribute assignment
+/// (e.g. `default_scopes = [profile, <cursor>]`), return that attribute name.
+pub(crate) fn enclosing_list_assign_attr(text: &str, offset: usize) -> Option<String> {
     let (tokens, _) = lex(FileId(0), text);
-    let mut stack: Vec<BlockFrame> = Vec::new();
+    let mut bracket_depth = 0isize;
+    let mut last_attr: Option<String> = None;
     for (i, tok) in tokens.iter().enumerate() {
         if tok.span.start >= offset {
             break;
         }
         match &tok.kind {
-            TokenKind::LBrace => {
-                stack.push(classify_block_header(&tokens, i));
+            TokenKind::LBrace | TokenKind::RBrace => {
+                bracket_depth = 0;
+                last_attr = None;
             }
-            TokenKind::RBrace => {
-                stack.pop();
+            TokenKind::LBracket => bracket_depth += 1,
+            TokenKind::RBracket => {
+                bracket_depth = (bracket_depth - 1).max(0);
+                if bracket_depth == 0 {
+                    last_attr = None;
+                }
+            }
+            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq if bracket_depth == 0 => {
+                if let Some(prev) = i.checked_sub(1).and_then(|idx| tokens.get(idx))
+                    && let TokenKind::Ident(name) = &prev.kind
+                {
+                    last_attr = Some(name.clone());
+                }
             }
             _ => {}
         }
     }
-    stack.iter().rev().find_map(|f| f.extern_idp_name.clone())
+    if bracket_depth > 0 { last_attr } else { None }
 }
 
 /// Classify the header immediately preceding an opening `{` at `tokens[brace_idx]`.
-fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
-    // Walk back to the start of the header (after previous `;`, `{`, `}`, `=`, `+=`, `-=`, or EOF)
+pub(crate) fn classify_block_header(
+    tokens: &[Token],
+    brace_idx: usize,
+    parent_kind: Option<&str>,
+) -> BlockFrame {
     let mut start = brace_idx;
     while start > 0 {
         match &tokens[start - 1].kind {
@@ -102,10 +126,7 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
             | TokenKind::RBracket
             | TokenKind::RawBlock(_)
             | TokenKind::DocComment(_) => break,
-            // Stop at newline boundaries unless it's a continuation token
             _ => {
-                // Keep scanning within the current statement header: stop when we hit
-                // a token that belongs to a previous attribute assignment (e.g. `foo = bar\nclient "x" {`)
                 if start >= 2
                     && matches!(
                         tokens[start - 2].kind,
@@ -119,9 +140,6 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
         }
     }
 
-    // Narrow to the last block-opening keyword in `tokens[start..brace_idx]`,
-    // ignoring dotted path segments (`client.foo`, `realm.core`) and compound header
-    // second words (`template realm`, `template client`, `template flow`).
     let slice = &tokens[start..brace_idx];
     let mut kw_pos = None;
     for (idx, t) in slice.iter().enumerate() {
@@ -145,10 +163,21 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
     }
 
     let Some(pos) = kw_pos else {
+        // Inside `roles { admin "Desc" { ... } }`, the inner `{ ... }` is a role body.
+        let kind = if parent_kind == Some("roles") {
+            "role_body".to_string()
+        } else {
+            String::new()
+        };
         return BlockFrame {
-            kind: String::new(),
+            kind,
+            open_brace_idx: brace_idx,
             realm_name: None,
+            client_id: None,
+            client_archetype: None,
             extern_idp_name: None,
+            realm_idp_source: None,
+            flow_params: Vec::new(),
         };
     };
 
@@ -161,6 +190,28 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
     let realm_name = if first == "realm" {
         header.get(1).and_then(|t| match &t.kind {
             TokenKind::String(s) => Some(s.clone()),
+            _ => None,
+        })
+    } else {
+        None
+    };
+
+    let client_id = if first == "client" {
+        header.get(1).and_then(|t| match &t.kind {
+            TokenKind::String(s) => Some(s.clone()),
+            _ => None,
+        })
+    } else {
+        None
+    };
+
+    let client_archetype = if first == "client" {
+        header.iter().skip(1).find_map(|t| match &t.kind {
+            TokenKind::Ident(s)
+                if matches!(s.as_str(), "web" | "spa" | "service" | "broker" | "saml") =>
+            {
+                Some(s.clone())
+            }
             _ => None,
         })
     } else {
@@ -183,7 +234,30 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
         None
     };
 
-    // Distinguish `client "x" : saml`, `idp "x" : saml`, and `extern idp x : saml`
+    let realm_idp_source = if first == "idp" {
+        header.windows(4).find_map(|w| {
+            if matches!(&w[0].kind, TokenKind::Ident(k) if k == "from")
+                && matches!(&w[1].kind, TokenKind::Ident(r) if r == "realm")
+                && matches!(w[2].kind, TokenKind::Dot)
+                && let TokenKind::Ident(src) = &w[3].kind
+            {
+                Some(src.clone())
+            } else {
+                None
+            }
+        })
+    } else {
+        None
+    };
+
+    let flow_params = if first == "template"
+        && matches!(header.get(1).map(|t| &t.kind), Some(TokenKind::Ident(s)) if s == "flow")
+    {
+        extract_flow_template_params(header)
+    } else {
+        Vec::new()
+    };
+
     let has_saml_base = header
         .iter()
         .skip(1)
@@ -212,9 +286,28 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
 
     BlockFrame {
         kind,
+        open_brace_idx: brace_idx,
         realm_name,
+        client_id,
+        client_archetype,
         extern_idp_name,
+        realm_idp_source,
+        flow_params,
     }
+}
+
+fn extract_flow_template_params(header: &[Token]) -> Vec<String> {
+    let mut params = Vec::new();
+    let mut inside = false;
+    for tok in header {
+        match &tok.kind {
+            TokenKind::LParen => inside = true,
+            TokenKind::RParen => break,
+            TokenKind::Ident(p) if inside => params.push(p.clone()),
+            _ => {}
+        }
+    }
+    params
 }
 
 fn is_block_keyword(kw: &str) -> bool {
@@ -263,9 +356,7 @@ fn is_block_keyword(kw: &str) -> bool {
     )
 }
 
-/// Return true if byte `offset` lies inside a `//` line comment.
-pub(crate) fn is_in_comment(text: &str, offset: usize) -> bool {
-    let prefix = extract_prefix_before_cursor(text, offset);
+pub(crate) fn scan_line_comment_and_string(prefix: &str) -> (bool, bool) {
     let bytes = prefix.as_bytes();
     let mut in_str = false;
     let mut escaped = false;
@@ -282,68 +373,16 @@ pub(crate) fn is_in_comment(text: &str, offset: usize) -> bool {
         } else if b == b'"' {
             in_str = !in_str;
         } else if !in_str && b == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            return true;
+            return (true, false);
         }
         i += 1;
     }
-    false
+    (false, in_str)
 }
 
 /// Return true if byte `offset` lies inside a quoted string on the current line (outside comments).
 pub(crate) fn is_inside_string(text: &str, offset: usize) -> bool {
-    if is_in_comment(text, offset) {
-        return false;
-    }
-    let prefix = extract_prefix_before_cursor(text, offset);
-    let mut in_str = false;
-    let mut escaped = false;
-    for b in prefix.bytes() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        if b == b'\\' && in_str {
-            escaped = true;
-        } else if b == b'"' {
-            in_str = !in_str;
-        }
-    }
-    in_str
-}
-
-/// When the cursor is inside a list value belonging to an attribute assignment
-/// (e.g. `default_scopes = [profile, <cursor>]`), return that attribute name.
-pub(crate) fn enclosing_list_assign_attr(text: &str, offset: usize) -> Option<String> {
-    let (tokens, _) = lex(FileId(0), text);
-    let mut bracket_depth = 0isize;
-    let mut last_attr: Option<String> = None;
-    for (i, tok) in tokens.iter().enumerate() {
-        if tok.span.start >= offset {
-            break;
-        }
-        match &tok.kind {
-            TokenKind::LBrace | TokenKind::RBrace => {
-                bracket_depth = 0;
-                last_attr = None;
-            }
-            TokenKind::LBracket => bracket_depth += 1,
-            TokenKind::RBracket => {
-                bracket_depth = (bracket_depth - 1).max(0);
-                if bracket_depth == 0 {
-                    last_attr = None;
-                }
-            }
-            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq if bracket_depth == 0 => {
-                if let Some(prev) = i.checked_sub(1).and_then(|idx| tokens.get(idx)) {
-                    if let TokenKind::Ident(name) = &prev.kind {
-                        last_attr = Some(name.clone());
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    if bracket_depth > 0 { last_attr } else { None }
+    scan_line_comment_and_string(extract_prefix_before_cursor(text, offset)).1
 }
 
 /// Return true when the identifier at `offset` is immediately followed by `=`, `+=`, or `-=`

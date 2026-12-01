@@ -31,6 +31,7 @@ pub struct LspServer {
     disk_files: BTreeMap<PathBuf, String>,
     published_uris: BTreeSet<String>,
     pub(crate) snapshot: Option<WorkspaceSnapshot>,
+    pub(crate) snippet_support: bool,
     shutdown_requested: bool,
 }
 
@@ -48,6 +49,7 @@ impl LspServer {
             disk_files: BTreeMap::new(),
             published_uris: BTreeSet::new(),
             snapshot: None,
+            snippet_support: true,
             shutdown_requested: false,
         }
     }
@@ -124,7 +126,7 @@ impl LspServer {
                             full: true,
                         },
                         completion_provider: CompletionOptions {
-                            trigger_characters: &[".", ":", "\"", " "],
+                            trigger_characters: &[".", ":", "\"", " ", "[", "("],
                         },
                     },
                     server_info: ServerInfo {
@@ -237,6 +239,15 @@ impl LspServer {
     }
 
     fn init_roots(&mut self, params: InitializeParams) {
+        self.snippet_support = match params.capabilities {
+            None => true,
+            Some(caps) => caps
+                .text_document
+                .and_then(|td| td.completion)
+                .and_then(|c| c.completion_item)
+                .and_then(|ci| ci.snippet_support)
+                .unwrap_or(false),
+        };
         self.root_dirs.clear();
         if let Some(folders) = params.workspace_folders {
             for f in folders {
