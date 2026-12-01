@@ -2,9 +2,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use realmspec_source::Span;
 
-use crate::ids::{ClientId, FlowAlias, GroupPath, IdpAlias, RealmName, RoleName, ScopeName};
+use crate::ids::{
+    ClientId, FlowAlias, GroupPath, IdpAlias, RealmName, RoleName, ScopeName, VarName,
+};
 use crate::model::{
-    Client, ClientScope, Flow, HclExpr, Idp, ImportBlock, MovedBlock, SamlClient, SamlIdp,
+    Client, ClientScope, ExternSymbol, Flow, HclExpr, Idp, ImportBlock, MovedBlock, SamlClient,
+    SamlIdp,
 };
 
 #[derive(Debug, Clone)]
@@ -56,6 +59,12 @@ pub struct Realm {
     pub groups: BTreeMap<GroupPath, Group>,
     pub clients: BTreeMap<ClientId, Client>,
     pub client_scopes: BTreeMap<ScopeName, ClientScope>,
+    /// Realm-scoped `extern scope <alias> [= "<wire>"]` declarations.
+    pub extern_scopes: BTreeMap<ScopeName, ExternSymbol>,
+    /// Realm-scoped `extern claim <alias> [= "<wire>"]` declarations.
+    pub extern_claims: BTreeMap<String, ExternSymbol>,
+    /// Optional `client_secrets = var.<map>` convention for confidential OIDC clients.
+    pub client_secrets_var: Option<VarName>,
     pub flows: BTreeMap<FlowAlias, Flow>,
     pub idps: BTreeMap<IdpAlias, Idp>,
     /// Built-in Keycloak client roles referenced in this realm (e.g. `("realm-management", "realm-admin")`).
@@ -110,6 +119,9 @@ impl Realm {
             groups: BTreeMap::new(),
             clients: BTreeMap::new(),
             client_scopes: BTreeMap::new(),
+            extern_scopes: BTreeMap::new(),
+            extern_claims: BTreeMap::new(),
+            client_secrets_var: None,
             flows: BTreeMap::new(),
             idps: BTreeMap::new(),
             builtin_roles: BTreeSet::new(),

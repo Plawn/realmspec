@@ -43,29 +43,16 @@ provider keycloak {
   password         = var.admin_password
 }
 
-var "keycloak_url" {
-  type    = string
-  default = "https://auth.acme.example"
-}
-
-var "admin_username" {
-  type = string
-}
-
-var "admin_password" {
-  type      = string
-  sensitive = true
-}
-
-var "client_secrets" {
-  type      = map(string)
-  sensitive = true
-}
+var keycloak_url: url = "https://auth.acme.example"
+var admin_username: string
+var admin_password: secret
+var client_secrets: map(secret)
 
 realm "core" {
   display_name     = "Acme SSO"
   login_with_email = true
   ssl              = external
+  client_secrets   = var.client_secrets
 
   tokens {
     access       = 5m
@@ -83,11 +70,10 @@ realm "core" {
 
   client "grafana" : web {
     name           = "Grafana"
-    secret         = var.client_secrets["grafana"]
     redirect       = ["https://grafana.acme.example/login/generic_oauth"]
-    default_scopes = ["roles", "profile", "email"]
+    default_scopes -= [web-origins, acr]
 
-    map realm_roles -> claim "roles" (id, access, userinfo)
+    map realm_roles -> claim roles (id, access, userinfo)
   }
 }
 ```

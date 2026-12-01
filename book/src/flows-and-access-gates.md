@@ -45,12 +45,12 @@ For any other Keycloak authenticator (including custom SPIs), use `raw.<keycloak
 
 ---
 
-## Parameterized `flow template`
+## Parameterized `template flow`
 
-A `flow template` is a **compile-time macro** for authentication flows. You define the flow structure once with parameters, and instantiate it anywhere with concrete arguments:
+A `template flow` is a **compile-time macro** for authentication flows. You define the flow structure once with parameters, and instantiate it anywhere with concrete arguments:
 
 ```realmspec
-flow template gated(required_role, label) {
+template flow gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
     alternative auth.idp_redirector
@@ -98,17 +98,10 @@ By default in Keycloak, **every user in a realm can sign into every client in th
 `access_gate` automates the entire pattern in **1 line per client**:
 
 ```realmspec
-var "access_gate_enforced" {
-  type    = bool
-  default = false
-}
+var access_gate_enforced: bool = false
+var client_secrets: map(secret)
 
-var "client_secrets" {
-  type      = map(string)
-  sensitive = true
-}
-
-flow template gated(required_role, label) {
+template flow gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
     alternative subflow "forms" {
@@ -122,13 +115,13 @@ flow template gated(required_role, label) {
 }
 
 realm "core" {
+  client_secrets = var.client_secrets
+
   client "grafana" : web {
-    secret   = var.client_secrets["grafana"]
     redirect = ["https://grafana.acme.example/login/generic_oauth"]
   }
 
   client "admin-tool" : web {
-    secret   = var.client_secrets["admin-tool"]
     redirect = ["https://admin.acme.example/callback"]
   }
 

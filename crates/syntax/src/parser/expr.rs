@@ -9,6 +9,10 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut attrs = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let before = self.pos;
             if let Some(attr) = self.parse_attr() {
                 attrs.push(attr);
@@ -36,11 +40,16 @@ impl Parser {
             AssignOp::Set
         } else if self.eat(&TokenKind::PlusEq).is_some() {
             AssignOp::Append
+        } else if self.eat(&TokenKind::MinusEq).is_some() {
+            AssignOp::Remove
         } else {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
                 "E020",
-                format!("expected `=` or `+=`, found {}", cur.kind.display_name()),
+                format!(
+                    "expected `=`, `+=`, or `-=`, found {}",
+                    cur.kind.display_name()
+                ),
                 cur.span,
             ));
             return None;
@@ -269,7 +278,7 @@ template realm standard {
   }
 }
 
-flow template gated(required_role, label) {
+template flow gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
     alternative subflow "forms" {
@@ -291,9 +300,10 @@ realm "core" : standard {
   }
   client "grafana" : web {
     name = "Grafana"
-    secret = var.client_secrets["grafana"]
+    secret = var.client_secrets.grafana
     redirect = ["https://grafana.acme.example/login/generic_oauth"]
-    map realm_roles -> claim "roles" (id, access, userinfo)
+    default_scopes -= [web-origins, acr]
+    map realm_roles -> claim roles (id, access, userinfo)
   }
 }
 "#;

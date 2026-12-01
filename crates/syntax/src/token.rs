@@ -59,6 +59,8 @@ pub enum TokenKind {
     // Literals & identifiers
     Ident(String),
     String(String),
+    /// Doc comment line (`/// ...`) attached to the following declaration.
+    DocComment(String),
     /// Verbatim balanced-brace HCL body captured from `hcl { ... }` or `hcl_resource { ... }`.
     RawBlock(String),
     Int(i64),
@@ -82,6 +84,7 @@ pub enum TokenKind {
     BangEq,   // !=
     Bang,     // !
     PlusEq,   // +=
+    MinusEq,  // -=
     Arrow,    // ->
     AndAnd,   // &&
     OrOr,     // ||
@@ -94,6 +97,7 @@ impl TokenKind {
         match self {
             TokenKind::Ident(_) => "identifier",
             TokenKind::String(_) => "string",
+            TokenKind::DocComment(_) => "doc comment",
             TokenKind::RawBlock(_) => "`{ ... }` raw HCL block",
             TokenKind::Int(_) => "integer",
             TokenKind::Duration { .. } => "duration",
@@ -111,6 +115,7 @@ impl TokenKind {
             TokenKind::BangEq => "`!=`",
             TokenKind::Bang => "`!`",
             TokenKind::PlusEq => "`+=`",
+            TokenKind::MinusEq => "`-=`",
             TokenKind::Arrow => "`->`",
             TokenKind::AndAnd => "`&&`",
             TokenKind::OrOr => "`||`",
@@ -164,6 +169,21 @@ impl<'a> Lexer<'a> {
         self.bytes.get(self.pos + 1).copied()
     }
 
+    fn peek3(&self) -> Option<u8> {
+        self.bytes.get(self.pos + 2).copied()
+    }
+
+    fn peek4(&self) -> Option<u8> {
+        self.bytes.get(self.pos + 3).copied()
+    }
+
+    fn is_doc_comment_start(&self) -> bool {
+        self.peek() == Some(b'/')
+            && self.peek2() == Some(b'/')
+            && self.peek3() == Some(b'/')
+            && self.peek4() != Some(b'/')
+    }
+
     fn bump(&mut self) -> Option<u8> {
         let b = self.peek()?;
         self.pos += 1;
@@ -180,7 +200,9 @@ impl<'a> Lexer<'a> {
                 }
             }
             if self.peek() == Some(b'#')
-                || (self.peek() == Some(b'/') && self.peek2() == Some(b'/'))
+                || (self.peek() == Some(b'/')
+                    && self.peek2() == Some(b'/')
+                    && !self.is_doc_comment_start())
             {
                 while let Some(b) = self.peek() {
                     self.pos += 1;
@@ -266,9 +288,26 @@ impl<'a> Lexer<'a> {
                         TokenKind::Bang
                     }
                 }
+                b'/' if self.is_doc_comment_start() => {
+                    self.pos += 3;
+                    let content_start = self.pos;
+                    while let Some(ch) = self.peek() {
+                        if ch == b'\n' {
+                            break;
+                        }
+                        self.pos += 1;
+                    }
+                    let raw = self.src[content_start..self.pos].trim_end_matches('\r');
+                    let text = raw.strip_prefix(' ').unwrap_or(raw).trim_end().to_string();
+                    TokenKind::DocComment(text)
+                }
                 b'+' if self.peek2() == Some(b'=') => {
                     self.pos += 2;
                     TokenKind::PlusEq
+                }
+                b'-' if self.peek2() == Some(b'=') => {
+                    self.pos += 2;
+                    TokenKind::MinusEq
                 }
                 b'-' if self.peek2() == Some(b'>') => {
                     self.pos += 2;
@@ -560,7 +599,7 @@ impl<'a> Lexer<'a> {
         while let Some(b) = self.peek() {
             if b.is_ascii_alphanumeric() || b == b'_' {
                 self.pos += 1;
-            } else if b == b'-' && self.peek2() != Some(b'>') {
+            } else if b == b'-' && !matches!(self.peek2(), Some(b'>') | Some(b'=')) {
                 // Allow kebab-case identifiers (e.g. `grafana-admin`, `wg-portal`, `realm-management`)
                 self.pos += 1;
             } else {

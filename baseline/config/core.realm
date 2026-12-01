@@ -3,6 +3,7 @@
 realm "core" : standard {
   display_name   = "acme.example"
   reset_password = true
+  client_secrets = var.client_secrets
 
   roles {
     grafana-admin  "Grafana — rôle Admin (org admin)"
@@ -21,25 +22,22 @@ realm "core" : standard {
 
   client "grafana" : web {
     name                       = "Grafana"
-    secret                     = var.client_secrets["grafana"]
     backchannel_logout_session = false
     redirect                   = ["https://grafana.acme.example/login/generic_oauth"]
-    default_scopes             = ["roles", "profile", "basic", "email"]
+    default_scopes             -= [web-origins, acr]
 
-    map realm_roles -> claim "roles" (id, access, userinfo)
+    map realm_roles -> claim roles (id, access, userinfo)
   }
 
   client "gitea" : web {
     name                       = "Gitea"
-    secret                     = var.client_secrets["gitea"]
     backchannel_logout_session = false
     redirect                   = ["https://git.acme.example/user/oauth2/keycloak/callback"]
-    default_scopes             = ["roles", "profile", "basic", "email"]
+    default_scopes             -= [web-origins, acr]
   }
 
   client "victoriametrics" : web {
     name                       = "VictoriaMetrics (via oauth2-proxy)"
-    secret                     = var.client_secrets["victoriametrics"]
     backchannel_logout_session = false
     redirect = [
       "https://metrics.acme.example/oauth2/callback",
@@ -47,19 +45,17 @@ realm "core" : standard {
       "https://orbit-dashboard.acme.example/oauth2/callback",
       "https://status.acme.example/oauth2/callback",
     ]
-    default_scopes = ["roles", "profile", "basic", "email"]
+    default_scopes -= [web-origins, acr]
   }
 
   client "portainer" : web {
     name        = "Portainer"
-    secret      = var.client_secrets["portainer"]
     redirect    = ["https://portainer.acme.example/*"]
     post_logout = []
   }
 
   client "wg-portal" : web {
     name        = "WireGuard VPN"
-    secret      = var.client_secrets["wg-portal"]
     redirect    = ["https://vpn.acme.example/api/v0/auth/login/generic/callback"]
     post_logout = []
   }
@@ -74,13 +70,12 @@ realm "core" : standard {
       "https://forge.acme.example/",
       "http://localhost:4444/",
     ]
-    optional_scopes = ["offline_access"]
+    optional_scopes = [offline_access]
     audience        = self
   }
 
   client "forge-bot" : service {
     name     = ""
-    secret   = var.client_secrets["forge-bot"]
     audience = client.forge
   }
 
@@ -98,7 +93,7 @@ realm "core" : standard {
       "https://claude.ai",
       "https://claude.com",
     ]
-    default_scopes = ["roles", "offline_access", "profile", "basic", "email"]
+    default_scopes = [roles, offline_access, profile, basic, email]
     audience       = self
   }
 
@@ -111,8 +106,8 @@ realm "core" : standard {
       "https://claude.ai",
       "https://claude.com",
     ]
-    default_scopes  = ["roles", "profile", "basic", "email"]
-    optional_scopes = ["offline_access"]
+    default_scopes  -= [web-origins, acr]
+    optional_scopes = [offline_access]
     audience        = "https://boards-mcp.acme.example/mcp"
   }
 
@@ -139,7 +134,7 @@ realm "core" : standard {
       "https://voyage.acme.example/auth/silent-callback",
     ]
     post_logout    = ["https://voyage.acme.example/auth/logout-callback"]
-    default_scopes = ["profile", "basic", "email"]
+    default_scopes = [profile, basic, email]
     audience       = "voyage-api"
   }
 

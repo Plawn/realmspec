@@ -305,11 +305,23 @@ fn split_alignable_assign(line: &str) -> Option<(&str, &'static str, &str)> {
                 }
                 return None;
             }
+            b'-' if paren_depth == 0
+                && bracket_depth == 0
+                && brace_depth == 0
+                && bytes.get(i + 1) == Some(&b'=') =>
+            {
+                let lhs = line[..i].trim();
+                let rhs = line[i + 2..].trim();
+                if !lhs.is_empty() && !lhs.contains(' ') && !rhs.is_empty() {
+                    return Some((lhs, "-=", rhs));
+                }
+                return None;
+            }
             b'=' if paren_depth == 0
                 && bracket_depth == 0
                 && brace_depth == 0
                 && bytes.get(i + 1) != Some(&b'=')
-                && (i == 0 || !matches!(bytes[i - 1], b'!' | b'=' | b'+')) =>
+                && (i == 0 || !matches!(bytes[i - 1], b'!' | b'=' | b'+' | b'-')) =>
             {
                 let lhs = line[..i].trim();
                 let rhs = line[i + 1..].trim();

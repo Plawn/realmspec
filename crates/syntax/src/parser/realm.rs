@@ -30,8 +30,12 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut items = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let doc = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let before = self.pos;
-            if let Some(item) = self.parse_realm_item() {
+            if let Some(item) = self.parse_realm_item(doc) {
                 items.push(item);
             } else {
                 if self.pos == before {
@@ -43,7 +47,7 @@ impl Parser {
         Some((items, end))
     }
 
-    fn parse_realm_item(&mut self) -> Option<RealmItem> {
+    fn parse_realm_item(&mut self, doc: Option<String>) -> Option<RealmItem> {
         if self.at_kw("tokens") && self.peek(1).kind == TokenKind::LBrace {
             let start = self.bump().span;
             let (attrs, end) = self.parse_attr_block()?;
@@ -71,6 +75,14 @@ impl Parser {
         }
         if self.at_kw("client_scope") {
             return Some(RealmItem::ClientScope(self.parse_client_scope_decl()?));
+        }
+        if self.at_kw("extern") {
+            let (is_scope, decl) = self.parse_extern_decl(doc)?;
+            return Some(if is_scope {
+                RealmItem::ExternScope(decl)
+            } else {
+                RealmItem::ExternClaim(decl)
+            });
         }
         if self.at_kw("flow") {
             return Some(RealmItem::Flow(self.parse_flow_decl()?));
@@ -212,6 +224,10 @@ impl Parser {
         let mut attrs = Vec::new();
         let mut attributes = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("attribute") {
                 if let Some(a) = self.parse_named_block_decl("attribute") {
                     attributes.push(a);
@@ -238,6 +254,10 @@ impl Parser {
         let mut attrs = Vec::new();
         let mut locales = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("locale") {
                 if let Some(l) = self.parse_named_block_decl("locale") {
                     locales.push(l);
@@ -266,6 +286,10 @@ impl Parser {
         let mut attr_mappers = Vec::new();
         let mut sync_groups = None;
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("map_attr") {
                 let s = self.bump().span;
                 let ldap_attr = self.expect_string()?;
@@ -305,6 +329,10 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut roles = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let Some(name) = self.expect_ident_or_string() else {
                 self.recover_in_block();
                 continue;
@@ -368,6 +396,10 @@ impl Parser {
         let mut hcl_blocks = Vec::new();
 
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("group") {
                 if let Some(child) = self.parse_group_decl() {
                     children.push(child);

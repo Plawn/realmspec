@@ -234,42 +234,70 @@ pub const IDP_PROVIDER_KINDS: &[(&str, &str)] = &[
     ),
 ];
 
-/// OpenTofu / Terraform variable types recognized in `var "<name>" { type = ... }`.
+/// Strongly-typed variable types recognized in `var <name>: <type> [= <default>]`.
 pub const VAR_TYPES: &[(&str, &str)] = &[
+    ("string", "UTF-8 string variable (`type = string`)."),
     (
-        "string",
-        "OpenTofu/Terraform UTF-8 string type (`type = string`).",
+        "secret",
+        "Sensitive secret string (`type = string`, `sensitive = true`). Required for `secret`/`password` attributes.",
     ),
     (
-        "bool",
-        "OpenTofu/Terraform boolean type (`true` or `false`).",
+        "url",
+        "HTTP(S) URL string (`type = string` + OpenTofu regex validation).",
     ),
     (
-        "number",
-        "OpenTofu/Terraform numeric type (integer or float).",
+        "email",
+        "Email address string (`type = string` + OpenTofu regex validation).",
     ),
-    ("any", "OpenTofu/Terraform unconstrained dynamic type."),
+    ("duration", "Keycloak duration string (e.g. `5m`, `14d`)."),
+    ("bool", "Boolean variable (`true` or `false`)."),
+    ("number", "Numeric variable (integer or float)."),
+    ("any", "Unconstrained dynamic OpenTofu variable type."),
     (
         "map",
-        "OpenTofu/Terraform map collection type, e.g. `type = map(string)`.",
+        "Map collection type, e.g. `map(secret)` or `map(string)`. Supports dot-access `var.m.key` and static key validation.",
     ),
-    (
-        "list",
-        "OpenTofu/Terraform ordered list type, e.g. `type = list(string)`.",
-    ),
-    (
-        "set",
-        "OpenTofu/Terraform unordered unique set type, e.g. `type = set(string)`.",
-    ),
+    ("list", "Ordered list type, e.g. `list(string)`."),
+    ("set", "Unordered unique set type, e.g. `set(string)`."),
     (
         "object",
-        "OpenTofu/Terraform structural object type, e.g. `type = object({ host = string, port = number })`.",
+        "Structural object type, e.g. `object({ host = string, port = number })`.",
     ),
     (
         "tuple",
-        "OpenTofu/Terraform fixed-length tuple type, e.g. `type = tuple([string, number])`.",
+        "Fixed-length tuple type, e.g. `tuple([string, number])`.",
     ),
 ];
+
+/// Standard OIDC/Keycloak JWT claim symbols recognized in `claim <symbol>` mappers.
+pub const STANDARD_OIDC_CLAIMS: &[(&str, &str)] = &[
+    ("roles", "Realm or client roles array claim."),
+    (
+        "groups",
+        "Group membership claim (auto-wired on intra-instance IdP brokers).",
+    ),
+    ("sub", "Subject identifier (unique user ID)."),
+    ("email", "User email address claim."),
+    (
+        "email_verified",
+        "Boolean indicating whether the email address is verified.",
+    ),
+    ("preferred_username", "Preferred login username claim."),
+    ("name", "Full display name claim."),
+    ("given_name", "User first/given name claim."),
+    ("family_name", "User last/family name claim."),
+    ("org", "Organization or tenant identifier claim."),
+    ("role", "Single role claim."),
+    ("tenant_id", "Multi-tenant identifier claim."),
+    ("upn", "User Principal Name (MicroProfile JWT / AD)."),
+];
+
+pub fn lookup_standard_claim(name: &str) -> Option<&'static str> {
+    STANDARD_OIDC_CLAIMS
+        .iter()
+        .find(|(k, _)| *k == name)
+        .map(|(_, d)| *d)
+}
 
 /// Keycloak OIDC protocol mapper `claim_value_type` values (`type = ...`).
 pub const CLAIM_VALUE_TYPES: &[(&str, &str)] = &[

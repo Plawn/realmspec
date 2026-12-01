@@ -28,8 +28,8 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
     roles = [role.grafana-admin]
   }
   client "boards" : spa {
-    default_scopes  = ["roles", "offline_access"]
-    optional_scopes = ["offline_access"]
+    default_scopes  = [roles, offline_access]
+    optional_scopes = [offline_access]
   }
 }
 "#;
@@ -124,8 +124,8 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
   }
   // role.
   client "boards" : spa {
-    default_scopes  = ["roles", "offline_access"]
-    optional_scopes = ["offline_access"]
+    default_scopes  = [roles, offline_access]
+    optional_scopes = [offline_access]
   }
 }
 "#;
@@ -295,7 +295,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
 
     // 13. Hover & semantic tokens on var types and IdP kind
     let types_uri = "file:///tmp/realmspec_lsp_types.realm";
-    let types_src = "var \"url\" {\n  type = string\n}\nvar \"secrets\" {\n  type = map(string)\n}\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
+    let types_src = "var keycloak_url: url = \"https://idp.example\"\nvar secrets: map(secret)\nrealm \"r\" {\n  idp \"ext\" : keycloak_oidc {\n    issuer = \"https://idp.example\"\n  }\n}\n";
     server.handle_message(&json!({
         "jsonrpc": "2.0",
         "method": "textDocument/didOpen",
@@ -314,16 +314,13 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": types_uri },
-            "position": { "line": 1, "character": 10 }
+            "position": { "line": 0, "character": 19 }
         }
     }));
     let vt_md = var_type_hover[0]["result"]["contents"]["value"]
         .as_str()
         .unwrap();
-    assert!(
-        vt_md.contains("Type") && vt_md.contains("string"),
-        "{vt_md}"
-    );
+    assert!(vt_md.contains("Type") && vt_md.contains("url"), "{vt_md}");
 
     let idp_kind_hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
@@ -331,7 +328,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": types_uri },
-            "position": { "line": 7, "character": 16 }
+            "position": { "line": 3, "character": 16 }
         }
     }));
     let ik_md = idp_kind_hover[0]["result"]["contents"]["value"]
@@ -412,7 +409,7 @@ fn lsp_lifecycle_diagnostics_definition_hover_and_completion() {
     let gate_src = r#"realm "core" {
   client "web" : spa {
     redirect       = ["https://web.example/*"]
-    default_scopes = ["roles", "tenant"]
+    default_scopes = [roles, tenant]
   }
   client_scope "tenant" {
     description = "Tenant scope"
@@ -448,7 +445,7 @@ realm "ledger" {
         "method": "textDocument/definition",
         "params": {
             "textDocument": { "uri": gate_uri },
-            "position": { "line": 3, "character": 33 }
+            "position": { "line": 3, "character": 30 }
         }
     }));
     assert_eq!(scope_def[0]["result"]["range"]["start"]["line"], 5);
@@ -516,7 +513,7 @@ fn lsp_protocol_errors_hover_precedence_scoping_and_saml_context() {
   }
   client "spa" : spa {
     redirect = ["https://spa.example/*"]
-    default_scopes = [""]
+    default_scopes = []
   }
 }
 realm "beta" {
@@ -606,14 +603,14 @@ realm "beta" {
         "OIDC scopes must not be offered inside non-scope strings"
     );
 
-    // Completion inside `default_scopes = [""]` MUST offer OIDC scopes
+    // Completion inside `default_scopes = []` MUST offer OIDC scope symbols
     let scope_str_comp = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 7,
         "method": "textDocument/completion",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 16, "character": 23 }
+            "position": { "line": 16, "character": 22 }
         }
     }));
     let scope_labels: Vec<&str> = scope_str_comp[0]["result"]

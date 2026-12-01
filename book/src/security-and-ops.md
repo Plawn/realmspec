@@ -3,10 +3,7 @@
 ## Realm Hardening, SMTP, Events, User Profile & Localization
 
 ```realmspec
-var "smtp_password" {
-  type      = string
-  sensitive = true
-}
+var smtp_password: secret
 
 realm "hardened" {
   verify_email = true

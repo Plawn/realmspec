@@ -1,4 +1,4 @@
-# Provider, variables OpenTofu, templates et mixins partagés (baseline acme.example)
+# Provider, variables OpenTofu, templates partagés (baseline acme.example)
 
 provider keycloak {
   required_version = ">= 1.11"
@@ -11,47 +11,25 @@ provider keycloak {
   password         = var.admin_password
 }
 
-var "keycloak_url" {
-  type    = string
-  default = "https://auth.acme.example"
-}
+var keycloak_url: url = "https://auth.acme.example"
 
-var "admin_username" {
-  description = "Admin du realm master (= KC_BOOTSTRAP_ADMIN_USERNAME)"
-  type        = string
-}
+/// Admin du realm master (= KC_BOOTSTRAP_ADMIN_USERNAME)
+var admin_username: string
+var admin_password: secret
 
-var "admin_password" {
-  type      = string
-  sensitive = true
-}
+/// clientId => secret, pour chaque client confidentiel
+var client_secrets: map(secret)
 
-var "client_secrets" {
-  description = "clientId => secret, pour chaque client confidentiel"
-  type        = map(string)
-  sensitive   = true
-}
+/// Client confidentiel déclaré dans identity.partner.example (realm internal) pour le broker
+var partner_client_id: string = "core-broker"
 
-var "partner_client_id" {
-  description = "Client confidentiel déclaré dans identity.partner.example (realm internal) pour le broker"
-  type        = string
-  default     = "core-broker"
-}
+/// Secret de ce client ; vide = IdP partner non créé
+var partner_client_secret: secret = ""
 
-var "partner_client_secret" {
-  description = "Secret de ce client ; vide = IdP partner non créé"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
+/// Attache les flows gated-<app> aux clients. Remplir les groupes apps/* AVANT de passer à true.
+var access_gate_enforced: bool = false
 
-var "access_gate_enforced" {
-  description = "Attache les flows gated-<app> aux clients. Remplir les groupes apps/* AVANT de passer à true."
-  type        = bool
-  default     = false
-}
-
-# ── Templates & Mixins ───────────────────────────────────────────────────────
+# ── Templates ────────────────────────────────────────────────────────────────
 
 template realm standard {
   enabled          = true
@@ -74,7 +52,7 @@ template realm standard {
   theme = "acme-theme"
 }
 
-mixin client mcp_callbacks {
+template client mcp_callbacks {
   redirect += [
     "http://localhost/*",
     "http://127.0.0.1/*",
@@ -87,7 +65,7 @@ mixin client mcp_callbacks {
   ]
 }
 
-flow template gated(required_role, label) {
+template flow gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
     alternative auth.idp_redirector

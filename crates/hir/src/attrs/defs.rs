@@ -1,15 +1,6 @@
 use crate::define_attrs;
 
 define_attrs! {
-    pub enum VarAttr {
-        Type("type") => "OpenTofu variable type (`string`, `bool`, `number`, `map(string)`, `list(string)`)",
-        Description("description") => "Human-readable description of the variable",
-        Sensitive("sensitive") => "Mark variable as sensitive in OpenTofu plans (bool)",
-        Default("default") => "Default value when omitted from `.tfvars`",
-    }
-}
-
-define_attrs! {
     pub enum ProviderAttr {
         RequiredVersion("required_version") => "OpenTofu/Terraform version constraint (e.g. `\">= 1.11\"`)",
         Version("version") => "Keycloak provider version constraint (e.g. `\"~> 5.10\"`)",
@@ -52,6 +43,7 @@ define_attrs! {
         Theme("theme") => "Set login, account, and email themes together (or `none`)",
         DefaultRoles("default_roles") => "Default roles automatically granted to every new user",
         DefaultGroups("default_groups") => "Default groups automatically joined by every new user",
+        ClientSecrets("client_secrets") => "Secret map (`var.<map(secret)>`) automatically supplying secrets for confidential OIDC clients by client ID",
     }
 }
 
@@ -246,7 +238,7 @@ define_attrs! {
         Name("name") => "Display name of the client",
         Enabled("enabled") => "Enable/disable this client (bool)",
         Public("public") => "Public vs confidential client (bool)",
-        Secret("secret") => "Client secret expression (`var.client_secrets[\"id\"]`)",
+        Secret("secret") => "Client secret expression (`var.client_secrets.<id>` or `var.<secret>`)",
         Pkce("pkce") => "PKCE challenge method (`S256` or `none`)",
         StandardFlow("standard_flow") => "Authorization Code flow enabled (bool)",
         ImplicitFlow("implicit_flow") => "Implicit flow enabled (bool)",
@@ -258,11 +250,11 @@ define_attrs! {
         RootUrl("root_url") => "Client root URL",
         BaseUrl("base_url") => "Client base URL",
         AdminUrl("admin_url") => "Client admin URL",
-        Redirect("redirect" | "redirect_uris") => "Valid redirect URIs (`=` or `+=`)",
+        Redirect("redirect" | "redirect_uris") => "Valid redirect URIs (`=`, `+=`, or `-=`)",
         Origins("origins" | "web_origins") => "Allowed CORS web origins (auto-derived if omitted)",
         PostLogout("post_logout" | "post_logout_redirect_uris") => "Valid post-logout redirect URIs (`[\"+\"]`)",
-        DefaultScopes("default_scopes" | "scopes.default") => "Default OIDC scopes attached to this client",
-        OptionalScopes("optional_scopes" | "scopes.optional") => "Optional OIDC scopes attached to this client",
+        DefaultScopes("default_scopes" | "scopes.default") => "Default OIDC scope symbols attached to this client (`[profile, email, ...]`, supports `+=` / `-=`)",
+        OptionalScopes("optional_scopes" | "scopes.optional") => "Optional OIDC scope symbols attached to this client (`[offline_access, ...]`, supports `+=` / `-=`)",
         Audience("audience") => "Emit audience mapper (`self`, `client.<id>`, or custom string)",
         ServiceAccountRoles("service_account_roles") => "Roles granted to the service account (`[role.x, ...]`) ",
         ScopeMappings("scope_mappings") => "Explicit role scope mappings (`keycloak_generic_role_mapper`)",
@@ -336,7 +328,7 @@ define_attrs! {
         Issuer("issuer") => "External OIDC issuer URL (auto-derives all 5 endpoints)",
         ClientId("client_id") => "External IdP client ID",
         Secret("secret" | "client_secret") => "External IdP client secret expression",
-        DefaultScopes("default_scopes") => "Space-separated scopes requested from IdP",
+        DefaultScopes("default_scopes") => "OIDC scope symbols requested from IdP (`[openid, profile, email, ...]`) ",
         ValidateSignature("validate_signature") => "Validate IdP JWKS signatures (bool)",
         BackchannelSupported("backchannel_supported") => "Support backchannel logout (bool)",
         TrustEmail("trust_email") => "Trust email verified by IdP (bool)",
@@ -371,7 +363,7 @@ define_attrs! {
         Enforced("enforced") => "Boolean or `var.*` controlling whether gates are attached",
         GroupPrefix("group_prefix") => "Parent group name for per-app groups (default `\"apps\"`)",
         AllGroup("all_group") => "Subgroup name holding all grouped access roles (default `\"all\"`, or `none`)",
-        FlowTemplate("flow_template") => "Name of the `flow template` instantiated for each gated app",
+        FlowTemplate("flow_template") => "Name of the `template flow` instantiated for each gated app",
     }
 }
 

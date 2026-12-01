@@ -21,6 +21,10 @@
     "comments": {
       "patterns": [
         {
+          "name": "comment.line.documentation.realmspec",
+          "match": "///(?!/)[^\\n]*$"
+        },
+        {
           "name": "comment.line.number-sign.realmspec",
           "match": "#.*$"
         },
@@ -87,14 +91,31 @@
     "declarations": {
       "patterns": [
         {
-          "match": "\\b(realm|client|client_scope|group|flow|subflow|idp|var|provider|organization|ldap|user|required_action|resource|role_policy|permission|locale|attribute)\\b\\s+(\"[^\"]*\")",
+          "match": "\\b(var)\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)\\s*(:)\\s*(?:\\b(map|list|set|object|tuple)\\b|\\b(string|secret|url|email|duration|bool|number|any)\\b)",
+          "captures": {
+            "1": { "name": "storage.type.declaration.realmspec" },
+            "2": { "name": "variable.other.declaration.realmspec" },
+            "3": { "name": "punctuation.separator.type.realmspec" },
+            "4": { "name": "support.type.collection.realmspec" },
+            "5": { "name": "support.type.primitive.realmspec" }
+          }
+        },
+        {
+          "match": "\\b(extern\\s+(?:scope|claim))\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)",
           "captures": {
             "1": { "name": "storage.type.declaration.realmspec" },
             "2": { "name": "entity.name.type.realmspec" }
           }
         },
         {
-          "match": "\\b(template\\s+realm|mixin\\s+client|flow\\s+template)\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)",
+          "match": "\\b(realm|client|client_scope|group|flow|subflow|idp|provider|organization|ldap|user|required_action|resource|role_policy|permission|locale|attribute)\\b\\s+(\"[^\"]*\")",
+          "captures": {
+            "1": { "name": "storage.type.declaration.realmspec" },
+            "2": { "name": "entity.name.type.realmspec" }
+          }
+        },
+        {
+          "match": "\\b(template\\s+(?:realm|client|flow))\\b\\s+([a-zA-Z_][a-zA-Z0-9_-]*)",
           "captures": {
             "1": { "name": "storage.type.template.realmspec" },
             "2": { "name": "entity.name.function.realmspec" }
@@ -116,7 +137,7 @@
     "types": {
       "patterns": [
         {
-          "match": "\\b(type|claim_value_type)\\b\\s*(=)\\s*\\b(string|bool|number|any|String|long|int|boolean|JSON)\\b",
+          "match": "\\b(type|claim_value_type)\\b\\s*(=)\\s*\\b(string|secret|url|email|duration|bool|number|any|String|long|int|boolean|JSON)\\b",
           "captures": {
             "1": { "name": "variable.other.property.realmspec" },
             "2": { "name": "keyword.operator.realmspec" },
@@ -124,7 +145,7 @@
           }
         },
         {
-          "match": "(\\(|,)\\s*\\b(string|bool|number|any)\\b",
+          "match": "(\\(|,)\\s*\\b(string|secret|url|email|duration|bool|number|any)\\b",
           "captures": {
             "2": { "name": "support.type.primitive.realmspec" }
           }
@@ -143,7 +164,7 @@
         },
         {
           "name": "keyword.control.realmspec",
-          "match": "\\b(realm|template|mixin|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
+          "match": "\\b(realm|template|extern|scope|flow|flow_bindings|required_action|subflow|client|client_scope|group|roles|idp|access_gate|gate|map|claim|var|provider|tokens|themes|smtp|password_policy|otp_policy|brute_force|webauthn|webauthn_passwordless|events|user_profile|attribute|localization|locale|organization|ldap|map_attr|sync_groups|authorization|resource|role_policy|permission|user|moved|from|as|label|in|realm_roles|client_roles|groups|user_attribute|user_property|hardcoded)\\b"
         }
       ]
     },
@@ -169,7 +190,7 @@
     },
     "operators": {
       "name": "keyword.operator.realmspec",
-      "match": "->|\\+=|==|!=|&&|\\|\\||=|!"
+      "match": "->|\\+=|-=|==|!=|&&|\\|\\||=|!"
     }
   }
 }

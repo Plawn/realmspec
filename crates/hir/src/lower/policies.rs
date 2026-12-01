@@ -89,7 +89,8 @@ impl LowerCtx {
                     username = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
                 }
                 Some(SmtpAttr::Password) => {
-                    password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                    self.check_secret_var_expr(&attr.value, "`smtp.password`");
+                    password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
                 }
                 None => self.warn_unknown_attr(&attr.path, "smtp", SmtpAttr::SPECS),
             }

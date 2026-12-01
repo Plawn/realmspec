@@ -13,6 +13,10 @@ impl Parser {
         let mut role_policies = Vec::new();
         let mut permissions = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("resource") {
                 if let Some(r) = self.parse_named_block_decl("resource") {
                     resources.push(r);
@@ -70,7 +74,7 @@ impl Parser {
 
     pub(super) fn parse_client_scope_decl(&mut self) -> Option<ClientScopeDecl> {
         let start = self.expect_kw("client_scope")?;
-        let name = self.expect_string()?;
+        let name = self.expect_ident_or_string()?;
         let (items, end) = self.parse_client_body()?;
         Some(ClientScopeDecl {
             name,
@@ -83,6 +87,10 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut items = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let before = self.pos;
             if let Some(item) = self.parse_client_item() {
                 items.push(item);
@@ -113,6 +121,19 @@ impl Parser {
             )));
         }
         Some(ClientItem::Attr(self.parse_attr()?))
+    }
+
+    fn expect_claim_symbol(&mut self) -> Option<Spanned<String>> {
+        if matches!(self.cur().kind, TokenKind::String(_)) {
+            let cur = self.bump();
+            self.diags.push(Diagnostic::error(
+                "E011",
+                "expected claim symbol after `claim` (use a bare symbol like `claim roles`, or declare `extern claim alias = \"...\"` for non-identifier claim names)",
+                cur.span,
+            ));
+            return None;
+        }
+        self.expect_ident()
     }
 
     fn parse_client_mapper(&mut self) -> Option<ClientMapperDecl> {
@@ -150,7 +171,7 @@ impl Parser {
         };
         self.expect(&TokenKind::Arrow)?;
         self.expect_kw("claim")?;
-        let claim = self.expect_string()?;
+        let claim = self.expect_claim_symbol()?;
         let (options, end) = if self.at(&TokenKind::LParen) {
             self.parse_mapper_options()?
         } else {
@@ -214,6 +235,10 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut steps = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let before = self.pos;
             if let Some(step) = self.parse_flow_step() {
                 steps.push(step);
@@ -310,6 +335,10 @@ impl Parser {
         let mut attrs = Vec::new();
         let mut entries = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             if self.at_kw("gate") {
                 if let Some(entry) = self.parse_gate_entry() {
                     entries.push(entry);
@@ -381,6 +410,10 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut items = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
+            let _ = self.take_doc_comments();
+            if self.at(&TokenKind::RBrace) || self.is_eof() {
+                break;
+            }
             let before = self.pos;
             if self.at_kw("map") {
                 if let Some(m) = self.parse_idp_claim_mapper() {
@@ -409,10 +442,16 @@ impl Parser {
 
     fn parse_idp_claim_mapper(&mut self) -> Option<IdpClaimMapperDecl> {
         let start = self.expect_kw("map")?;
-        self.expect_kw("claim")?;
-        let claim = self.expect_string()?;
-        self.expect(&TokenKind::EqEq)?;
-        let expected = self.parse_expr()?;
+        let (claim, expected) = if self.eat_kw("claim").is_some() {
+            let c = self.expect_claim_symbol()?;
+            self.expect(&TokenKind::EqEq)?;
+            let exp = self.parse_expr()?;
+            (Some(c), exp)
+        } else {
+            // Intra-instance group mapping shorthand: `map realm.<src>.group.<g> -> group.<dst>`
+            let exp = self.parse_expr()?;
+            (None, exp)
+        };
         self.expect(&TokenKind::Arrow)?;
         let target_group = self.parse_path()?;
         let (options, end) = if self.at(&TokenKind::LParen) {

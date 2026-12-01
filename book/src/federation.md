@@ -6,7 +6,7 @@ When one realm (`ledger`) trusts identities from another realm (`core`) on the s
 
 1. Creates the confidential broker client (`ledger-broker`) inside `core`.
 2. Wires its generated `client_secret` and all 6 OIDC endpoint URLs (`authorization`, `token`, `userinfo`, `logout`, `jwks`, `issuer`) into `ledger`'s IdP.
-3. Adds a `groups` protocol mapper on the broker client whenever `map claim "groups"` is used.
+3. Adds a `groups` protocol mapper on the broker client whenever source groups are mapped (`map realm.<src>.group.<g> -> group.<dst>`).
 4. **Admin role mapping guard (`I204`)**: if any target group holds a `builtin.realm-management.*` role, RealmSpec automatically enables `allowAdminRoleMapping = "true"` and emits info diagnostic `I204` (or warns `W204` if you explicitly set `allow_admin_role_mapping = false`).
 
 ```realmspec
@@ -36,8 +36,8 @@ realm "ledger" {
     trust_email              = true
     allow_from_source_groups = [realm.core.group.ledger-admin, realm.core.group.ledger-user]
 
-    map claim "groups" == realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
-    map claim "groups" == realm.core.group.ledger-user  -> group.ledger-users  (sync = force)
+    map realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
+    map realm.core.group.ledger-user  -> group.ledger-users  (sync = force)
   }
 }
 ```
@@ -50,10 +50,7 @@ realm "ledger" {
 - **Claim mappers**: map to either a group (`-> group.<path>`) or a role (`-> role.<name>`).
 
 ```realmspec
-var "github_secret" {
-  type      = string
-  sensitive = true
-}
+var github_secret: secret
 
 realm "collab" {
   roles {
@@ -66,7 +63,7 @@ realm "collab" {
     secret       = var.github_secret
     sync         = import
 
-    map claim "org" == "acme" -> role.contributor (sync = force)
+    map claim org == "acme" -> role.contributor (sync = force)
   }
 
   idp "corp-saml" : saml {
@@ -80,10 +77,7 @@ realm "collab" {
 ## Organizations (Keycloak 26+) & LDAP Federation
 
 ```realmspec
-var "ldap_pass" {
-  type      = string
-  sensitive = true
-}
+var ldap_pass: secret
 
 realm "enterprise" {
   organization "partner-a" {

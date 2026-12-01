@@ -98,11 +98,14 @@ impl LowerCtx {
             decl.alias.span,
         );
 
+        let is_intra_instance = matches!(decl.origin, IdpOrigin::Realm(_));
         let mut draft = IdpDraft::new(realm_name, decl.alias.span);
         for item in &decl.items {
             match item {
-                IdpItem::Attr(attr) => self.apply_idp_attr(&alias, &mut draft, attr),
-                IdpItem::MapClaim(m) => self.lower_idp_claim_mapper(realm_name, &mut draft, m),
+                IdpItem::Attr(attr) => self.apply_idp_attr(realm_name, &alias, &mut draft, attr),
+                IdpItem::MapClaim(m) => {
+                    self.lower_idp_claim_mapper(realm_name, is_intra_instance, &mut draft, m)
+                }
                 IdpItem::Hcl(snippet) => draft.hcl_blocks.push(snippet.value.clone()),
             }
         }
@@ -151,7 +154,7 @@ impl LowerCtx {
         }
     }
 
-    fn apply_idp_attr(&mut self, alias: &str, draft: &mut IdpDraft, attr: &Attr) {
+    fn apply_idp_attr(&mut self, realm_name: &str, alias: &str, draft: &mut IdpDraft, attr: &Attr) {
         match IdpAttr::from_path(&attr.path) {
             Some(IdpAttr::DisplayName) => draft.display_name = self.expect_string_val(&attr.value),
             Some(IdpAttr::Enabled) => self.set_bool(&mut draft.enabled, &attr.value),
@@ -172,9 +175,18 @@ impl LowerCtx {
                 draft.ext_client_id = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
             }
             Some(IdpAttr::Secret) => {
-                draft.ext_secret = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                self.check_secret_var_expr(&attr.value, &format!("`idp \"{alias}\".secret`"));
+                draft.ext_secret = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
             }
-            Some(IdpAttr::DefaultScopes) => self.set_str(&mut draft.default_scopes, &attr.value),
+            Some(IdpAttr::DefaultScopes) => {
+                if let Some(scopes) = self.resolve_scope_list(realm_name, &attr.value) {
+                    draft.default_scopes = scopes
+                        .into_iter()
+                        .map(|s| s.as_str().to_string())
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                }
+            }
             Some(IdpAttr::ValidateSignature) => {
                 self.set_bool(&mut draft.validate_signature, &attr.value)
             }
@@ -251,9 +263,40 @@ impl LowerCtx {
     fn lower_idp_claim_mapper(
         &mut self,
         realm_name: &str,
+        is_intra_instance: bool,
         draft: &mut IdpDraft,
         m: &IdpClaimMapperDecl,
     ) {
+        let claim_wire = match &m.claim {
+            Some(c) => self.resolve_claim_symbol(realm_name, c),
+            None => {
+                if !is_intra_instance {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "group mapping shorthand `map <source> -> <target>` is only valid on intra-instance IdPs (`from realm.<src>`); use `map claim <name> == ... -> ...` on external IdPs",
+                        m.span,
+                    ));
+                    return;
+                }
+                let is_source_group = matches!(
+                    &m.expected.value,
+                    Expr::Path(p)
+                        if p.segments.len() >= 4
+                            && p.first() == Some("realm")
+                            && p.segments[2].value == "group"
+                );
+                if !is_source_group {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "expected source realm group reference (e.g. `realm.core.group.admins`) in `map <group> -> <target>`",
+                        m.expected.span,
+                    ));
+                    return;
+                }
+                "groups".to_string()
+            }
+        };
+
         let expected_val = match &m.expected.value {
             Expr::String(s) => s.clone(),
             Expr::Path(p) => {
@@ -286,7 +329,7 @@ impl LowerCtx {
                 return;
             }
         };
-        if m.claim.value == "groups" {
+        if claim_wire == "groups" {
             draft.needs_groups_claim_on_broker = true;
         }
 
@@ -344,7 +387,7 @@ impl LowerCtx {
             }
             draft.role_mappers.push(IdpClaimRoleMapper {
                 name: mapper_name,
-                claim: m.claim.value.clone(),
+                claim: claim_wire,
                 expected_value: expected_val,
                 target_role: RoleName::from(role_name),
                 sync_mode: mapper_sync,
@@ -424,7 +467,7 @@ impl LowerCtx {
 
         draft.mappers.push(IdpClaimGroupMapper {
             name: mapper_name,
-            claim: m.claim.value.clone(),
+            claim: claim_wire,
             expected_value: expected_val,
             target_group_path: target_group,
             sync_mode: mapper_sync,

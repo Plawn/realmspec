@@ -1,14 +1,14 @@
 use realmspec_hir::catalogue::{
     BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, format_keycloak_duration, lookup_authenticator,
-    lookup_claim_value_type, lookup_idp_kind, lookup_var_type,
+    lookup_claim_value_type, lookup_idp_kind, lookup_standard_claim, lookup_var_type,
 };
 use realmspec_hir::{Symbol, SymbolKind, lookup_attr_doc};
 use realmspec_source::SourceDb;
 use realmspec_syntax::token::parse_duration_str;
 
 use crate::context::{
-    enclosing_block_kind, extract_dotted_word, extract_prefix_before_cursor, is_attr_key_at,
-    is_inside_string,
+    enclosing_block_kind, enclosing_list_assign_attr, extract_dotted_word,
+    extract_prefix_before_cursor, is_attr_key_at, is_inside_string,
 };
 use crate::protocol::{
     DocumentSymbol, DocumentSymbolParams, Hover, Location, LspSymbolKind, ReferenceParams,
@@ -156,10 +156,23 @@ impl LspServer {
             )));
         }
 
-        if is_inside_string(&file.text, offset) {
+        if !is_inside_string(&file.text, offset)
+            && matches!(
+                enclosing_list_assign_attr(&file.text, offset).as_deref(),
+                Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
+            )
+        {
             if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {
                 return Some(Hover::markdown(format!(
-                    "**Built-in OIDC scope** `\"{word}\"`\n\n{doc}"
+                    "**Built-in OIDC scope** `{word}`\n\n{doc}"
+                )));
+            }
+        }
+
+        if line_prefix.contains("claim ") {
+            if let Some(doc) = lookup_standard_claim(&word) {
+                return Some(Hover::markdown(format!(
+                    "**Standard OIDC claim** `{word}`\n\n{doc}"
                 )));
             }
         }
@@ -209,7 +222,9 @@ fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
     let kind = match sym.kind {
         SymbolKind::Realm => LspSymbolKind::Module,
         SymbolKind::Var => LspSymbolKind::Variable,
-        SymbolKind::RealmTemplate | SymbolKind::ClientMixin | SymbolKind::FlowTemplate => {
+        SymbolKind::ExternScope => LspSymbolKind::Struct,
+        SymbolKind::ExternClaim => LspSymbolKind::Field,
+        SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
             LspSymbolKind::Interface
         }
         SymbolKind::Client => LspSymbolKind::Class,

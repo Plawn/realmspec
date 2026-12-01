@@ -67,7 +67,7 @@ pub(crate) fn enclosing_block_kind(text: &str, offset: usize) -> Option<String> 
 
 /// Classify the header immediately preceding an opening `{` at `tokens[brace_idx]`.
 fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
-    // Walk back to the start of the header (after previous `;`, `{`, `}`, `=`, `+=`, or EOF)
+    // Walk back to the start of the header (after previous `;`, `{`, `}`, `=`, `+=`, `-=`, or EOF)
     let mut start = brace_idx;
     while start > 0 {
         match &tokens[start - 1].kind {
@@ -75,13 +75,19 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
             | TokenKind::RBrace
             | TokenKind::Eq
             | TokenKind::PlusEq
+            | TokenKind::MinusEq
             | TokenKind::RBracket
-            | TokenKind::RawBlock(_) => break,
+            | TokenKind::RawBlock(_)
+            | TokenKind::DocComment(_) => break,
             // Stop at newline boundaries unless it's a continuation token
             _ => {
                 // Keep scanning within the current statement header: stop when we hit
                 // a token that belongs to a previous attribute assignment (e.g. `foo = bar\nclient "x" {`)
-                if start >= 2 && matches!(tokens[start - 2].kind, TokenKind::Eq | TokenKind::PlusEq)
+                if start >= 2
+                    && matches!(
+                        tokens[start - 2].kind,
+                        TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
+                    )
                 {
                     break;
                 }
@@ -92,7 +98,7 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
 
     // Narrow to the last block-opening keyword in `tokens[start..brace_idx]`,
     // ignoring dotted path segments (`client.foo`, `realm.core`) and compound header
-    // second words (`template realm`, `mixin client`, `flow template`).
+    // second words (`template realm`, `template client`, `template flow`).
     let slice = &tokens[start..brace_idx];
     let mut kw_pos = None;
     for (idx, t) in slice.iter().enumerate() {
@@ -106,9 +112,7 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
                 && matches!(
                     &slice[idx - 1].kind,
                     TokenKind::Ident(p)
-                        if (p == "template" && s == "realm")
-                            || (p == "mixin" && s == "client")
-                            || (p == "flow" && s == "template")
+                        if p == "template" && matches!(s.as_str(), "realm" | "client" | "flow")
                 );
             if !next_is_dot && !prev_is_dot && !prev_is_compound_head {
                 kw_pos = Some(idx);
@@ -147,6 +151,11 @@ fn classify_block_header(tokens: &[Token], brace_idx: usize) -> BlockFrame {
     let kind = match first {
         "client" if has_saml_base => "saml_client".to_string(),
         "idp" if has_saml_base => "saml_idp".to_string(),
+        "template" => match header.get(1).map(|t| &t.kind) {
+            Some(TokenKind::Ident(sub)) if sub == "client" => "template_client".to_string(),
+            Some(TokenKind::Ident(sub)) if sub == "flow" => "flow".to_string(),
+            _ => "template_realm".to_string(),
+        },
         other => other.to_string(),
     };
 
@@ -157,11 +166,9 @@ fn is_block_keyword(kw: &str) -> bool {
     matches!(
         kw,
         "provider"
-            | "var"
             | "moved"
             | "import"
             | "template"
-            | "mixin"
             | "realm"
             | "tokens"
             | "themes"
@@ -248,27 +255,29 @@ pub(crate) fn is_inside_string(text: &str, offset: usize) -> bool {
     in_str
 }
 
-/// When the cursor is inside a string literal belonging to an attribute assignment
-/// (including multi-line lists like `default_scopes = [\n  "..."\n]`), return that attribute name.
-pub(crate) fn enclosing_assign_attr(text: &str, offset: usize) -> Option<String> {
+/// When the cursor is inside a list value belonging to an attribute assignment
+/// (e.g. `default_scopes = [profile, <cursor>]`), return that attribute name.
+pub(crate) fn enclosing_list_assign_attr(text: &str, offset: usize) -> Option<String> {
     let (tokens, _) = lex(FileId(0), text);
-    // Find the last `=` or `+=` token before `offset` at current brace depth
-    let mut brace_depth = 0isize;
+    let mut bracket_depth = 0isize;
     let mut last_attr: Option<String> = None;
     for (i, tok) in tokens.iter().enumerate() {
         if tok.span.start >= offset {
             break;
         }
         match &tok.kind {
-            TokenKind::LBrace => {
-                brace_depth += 1;
+            TokenKind::LBrace | TokenKind::RBrace => {
+                bracket_depth = 0;
                 last_attr = None;
             }
-            TokenKind::RBrace => {
-                brace_depth -= 1;
-                last_attr = None;
+            TokenKind::LBracket => bracket_depth += 1,
+            TokenKind::RBracket => {
+                bracket_depth = (bracket_depth - 1).max(0);
+                if bracket_depth == 0 {
+                    last_attr = None;
+                }
             }
-            TokenKind::Eq | TokenKind::PlusEq if brace_depth >= 0 => {
+            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq if bracket_depth == 0 => {
                 if let Some(prev) = i.checked_sub(1).and_then(|idx| tokens.get(idx)) {
                     if let TokenKind::Ident(name) = &prev.kind {
                         last_attr = Some(name.clone());
@@ -278,10 +287,10 @@ pub(crate) fn enclosing_assign_attr(text: &str, offset: usize) -> Option<String>
             _ => {}
         }
     }
-    last_attr
+    if bracket_depth > 0 { last_attr } else { None }
 }
 
-/// Return true when the identifier at `offset` is immediately followed by `=` or `+=`
+/// Return true when the identifier at `offset` is immediately followed by `=`, `+=`, or `-=`
 /// (i.e. an attribute key on the LHS of an assignment).
 pub(crate) fn is_attr_key_at(text: &str, offset: usize) -> bool {
     let bytes = text.as_bytes();
@@ -292,7 +301,9 @@ pub(crate) fn is_attr_key_at(text: &str, offset: usize) -> bool {
         end += 1;
     }
     let rest = text[end..].trim_start_matches([' ', '\t']);
-    (rest.starts_with('=') && !rest.starts_with("==")) || rest.starts_with("+=")
+    (rest.starts_with('=') && !rest.starts_with("=="))
+        || rest.starts_with("+=")
+        || rest.starts_with("-=")
 }
 
 pub(crate) fn extract_dotted_word(text: &str, offset: usize) -> String {

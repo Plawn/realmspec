@@ -104,10 +104,12 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
         version: env!("CARGO_PKG_VERSION"),
         top_level_blocks: &[
             "provider keycloak { ... }",
-            "var \"<name>\" { type, default, sensitive, description }",
-            "template realm <name> { ... }",
-            "mixin client <name> { ... }",
-            "flow template <name>(params...) { ... }",
+            "var <name>: <type> [= <default>]",
+            "extern scope <alias> [= \"<wire-name>\"]",
+            "extern claim <alias> [= \"<wire-name>\"]",
+            "template realm <name> [: bases...] { ... }",
+            "template client <name> [: bases...] { ... }",
+            "template flow <name>(params...) { ... }",
             "realm \"<name>\" [: templates...] { ... }",
             "moved { from, to }",
             "import { to, id }",
@@ -230,7 +232,7 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
         }
     }
 
-    out.push_str("\n## Authenticators (`flow` / `flow template`)\n");
+    out.push_str("\n## Authenticators (`flow` / `template flow`)\n");
     for a in AUTHENTICATORS {
         out.push_str(&format!(
             "- `{}` (`{}`): {}",

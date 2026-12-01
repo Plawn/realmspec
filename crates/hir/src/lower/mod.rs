@@ -7,16 +7,15 @@ mod mappers;
 mod policies;
 mod realm;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use realmspec_source::{Diagnostic, DiagnosticBag, DiagnosticFix, Spanned};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{
-    AttrSpec, FlowBindingAttr, ImportAttr, MovedAttr, ProviderAttr, VarAttr, path_display,
-    suggest_closest,
+    AttrSpec, FlowBindingAttr, ImportAttr, MovedAttr, ProviderAttr, path_display, suggest_closest,
 };
-use crate::catalogue::format_keycloak_duration;
+use crate::catalogue::{format_keycloak_duration, is_builtin_scope};
 use crate::ids::*;
 use crate::model::*;
 pub struct LowerResult {
@@ -43,7 +42,7 @@ pub(super) struct LowerCtx {
     pub(super) program: Program,
     pub(super) diags: DiagnosticBag,
     pub(super) realm_templates: HashMap<String, RealmTemplateDecl>,
-    pub(super) client_mixins: HashMap<String, ClientMixinDecl>,
+    pub(super) client_templates: HashMap<String, ClientTemplateDecl>,
     pub(super) flow_templates: HashMap<String, FlowTemplateDecl>,
     /// Deferred group role assignments resolved after all roles/clients/groups exist.
     pub(super) pending_group_roles: Vec<(RealmName, GroupPath, Spanned<Expr>)>,
@@ -70,20 +69,25 @@ pub(super) struct LowerCtx {
 
 impl LowerCtx {
     fn collect_globals(&mut self, files: &[FileAst]) {
-        // Pass 1: collect all `var` declarations first so `provider` and other blocks
-        // can reference variables regardless of declaration or file order.
+        // Pass 1: collect all `var`, `extern scope`, and `extern claim` declarations first so
+        // `provider` and other blocks can reference them regardless of declaration or file order.
         for file in files {
             for item in &file.items {
-                if let TopItem::Var(v) = &item.value {
-                    self.lower_var(v);
+                match &item.value {
+                    TopItem::Var(v) => self.lower_var(v),
+                    TopItem::ExternScope(e) => self.lower_extern_scope(None, e),
+                    TopItem::ExternClaim(e) => self.lower_extern_claim(None, e),
+                    _ => {}
                 }
             }
         }
-        // Pass 2: collect provider, templates, mixins, and flow templates.
+        // Pass 2: collect provider and templates (`realm`, `client`, `flow`).
         for file in files {
             for item in &file.items {
                 match &item.value {
                     TopItem::Var(_)
+                    | TopItem::ExternScope(_)
+                    | TopItem::ExternClaim(_)
                     | TopItem::Realm(_)
                     | TopItem::Hcl(_)
                     | TopItem::Moved(_)
@@ -105,20 +109,21 @@ impl LowerCtx {
                             self.realm_templates.insert(t.name.value.clone(), t.clone());
                         }
                     }
-                    TopItem::ClientMixin(m) => {
-                        if self.client_mixins.contains_key(&m.name.value) {
+                    TopItem::ClientTemplate(t) => {
+                        if self.client_templates.contains_key(&t.name.value) {
                             self.diags.push(Diagnostic::error(
                                 "E102",
-                                format!("duplicate client mixin `{}`", m.name.value),
-                                m.name.span,
+                                format!("duplicate client template `{}`", t.name.value),
+                                t.name.span,
                             ));
                         } else {
                             self.program.symbols.define(
-                                SymbolKind::ClientMixin,
-                                format!("mixin.client.{}", m.name.value),
-                                m.name.span,
+                                SymbolKind::ClientTemplate,
+                                format!("template.client.{}", t.name.value),
+                                t.name.span,
                             );
-                            self.client_mixins.insert(m.name.value.clone(), m.clone());
+                            self.client_templates
+                                .insert(t.name.value.clone(), t.clone());
                         }
                     }
                     TopItem::FlowTemplate(f) => {
@@ -131,7 +136,7 @@ impl LowerCtx {
                         } else {
                             self.program.symbols.define(
                                 SymbolKind::FlowTemplate,
-                                format!("flow.template.{}", f.name.value),
+                                format!("template.flow.{}", f.name.value),
                                 f.name.span,
                             );
                             self.flow_templates.insert(f.name.value.clone(), f.clone());
@@ -139,6 +144,122 @@ impl LowerCtx {
                     }
                 }
             }
+        }
+    }
+
+    pub(super) fn lower_extern_scope(&mut self, realm_name: Option<&str>, decl: &ExternDecl) {
+        let name = decl.name.value.clone();
+        let wire_name = decl
+            .wire_name
+            .as_ref()
+            .map(|w| w.value.clone())
+            .unwrap_or_else(|| name.clone());
+        let doc = match (&decl.doc, &decl.wire_name) {
+            (Some(d), Some(w)) => Some(format!("`extern scope {name}` (`\"{}\"`): {d}", w.value)),
+            (Some(d), None) => Some(format!("`extern scope {name}`: {d}")),
+            (None, Some(w)) => Some(format!("External OIDC scope `{name}` (`\"{}\"`)", w.value)),
+            (None, None) => Some(format!("External OIDC scope `{name}`")),
+        };
+        let sym = ExternSymbol {
+            name: name.clone(),
+            wire_name,
+            doc: doc.clone(),
+            span: decl.span,
+        };
+        if let Some(rn) = realm_name {
+            if let Some(realm) = self.program.realms.get_mut(rn) {
+                if realm.extern_scopes.contains_key(name.as_str()) {
+                    self.diags.push(Diagnostic::error(
+                        "E102",
+                        format!("duplicate `extern scope {name}` in realm `{rn}`"),
+                        decl.name.span,
+                    ));
+                    return;
+                }
+                realm
+                    .extern_scopes
+                    .insert(ScopeName::from(name.clone()), sym);
+            }
+            self.program.symbols.define_with_doc(
+                SymbolKind::ExternScope,
+                format!("realm.{rn}.extern.scope.{name}"),
+                decl.name.span,
+                doc,
+            );
+        } else {
+            if self.program.extern_scopes.contains_key(name.as_str()) {
+                self.diags.push(Diagnostic::error(
+                    "E102",
+                    format!("duplicate `extern scope {name}`"),
+                    decl.name.span,
+                ));
+                return;
+            }
+            self.program
+                .extern_scopes
+                .insert(ScopeName::from(name.clone()), sym);
+            self.program.symbols.define_with_doc(
+                SymbolKind::ExternScope,
+                format!("extern.scope.{name}"),
+                decl.name.span,
+                doc,
+            );
+        }
+    }
+
+    pub(super) fn lower_extern_claim(&mut self, realm_name: Option<&str>, decl: &ExternDecl) {
+        let name = decl.name.value.clone();
+        let wire_name = decl
+            .wire_name
+            .as_ref()
+            .map(|w| w.value.clone())
+            .unwrap_or_else(|| name.clone());
+        let doc = match (&decl.doc, &decl.wire_name) {
+            (Some(d), Some(w)) => Some(format!("`extern claim {name}` (`\"{}\"`): {d}", w.value)),
+            (Some(d), None) => Some(format!("`extern claim {name}`: {d}")),
+            (None, Some(w)) => Some(format!("External JWT claim `{name}` (`\"{}\"`)", w.value)),
+            (None, None) => Some(format!("External JWT claim `{name}`")),
+        };
+        let sym = ExternSymbol {
+            name: name.clone(),
+            wire_name,
+            doc: doc.clone(),
+            span: decl.span,
+        };
+        if let Some(rn) = realm_name {
+            if let Some(realm) = self.program.realms.get_mut(rn) {
+                if realm.extern_claims.contains_key(name.as_str()) {
+                    self.diags.push(Diagnostic::error(
+                        "E102",
+                        format!("duplicate `extern claim {name}` in realm `{rn}`"),
+                        decl.name.span,
+                    ));
+                    return;
+                }
+                realm.extern_claims.insert(name.clone(), sym);
+            }
+            self.program.symbols.define_with_doc(
+                SymbolKind::ExternClaim,
+                format!("realm.{rn}.extern.claim.{name}"),
+                decl.name.span,
+                doc,
+            );
+        } else {
+            if self.program.extern_claims.contains_key(name.as_str()) {
+                self.diags.push(Diagnostic::error(
+                    "E102",
+                    format!("duplicate `extern claim {name}`"),
+                    decl.name.span,
+                ));
+                return;
+            }
+            self.program.extern_claims.insert(name.clone(), sym);
+            self.program.symbols.define_with_doc(
+                SymbolKind::ExternClaim,
+                format!("extern.claim.{name}"),
+                decl.name.span,
+                doc,
+            );
         }
     }
 
@@ -155,42 +276,29 @@ impl LowerCtx {
             ));
             return;
         }
-        let mut var_type = "string".to_string();
-        let mut description = None;
-        let mut default = None;
-        let mut sensitive = false;
 
-        for attr in &decl.attrs {
-            match VarAttr::from_path(&attr.path) {
-                Some(VarAttr::Type) => {
-                    var_type = match format_hcl_type_expr(&attr.value) {
-                        Some(ty) => ty,
-                        None => {
-                            self.diags.push(Diagnostic::error(
-                                "E105",
-                                "variable `type` must be an HCL type expression (e.g. `string`, `bool`, `map(string)`, `list(string)`)",
-                                attr.value.span,
-                            ));
-                            "string".to_string()
-                        }
-                    };
-                }
-                Some(VarAttr::Description) => description = self.expect_string_val(&attr.value),
-                Some(VarAttr::Sensitive) => {
-                    if let Some(b) = self.expect_bool_val(&attr.value) {
-                        sensitive = b;
-                    }
-                }
-                Some(VarAttr::Default) => {
-                    default = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
-                }
-                None => self.warn_unknown_attr(&attr.path, "var", VarAttr::SPECS),
+        let var_type = match VarType::from_expr(&decl.var_type) {
+            Some(ty) => ty,
+            None => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "invalid variable type; expected `string`, `secret`, `url`, `email`, `duration`, `bool`, `number`, `any`, `list(T)`, `set(T)`, `map(T)`, `object({...})`, or `tuple([...])`",
+                    decl.var_type.span,
+                ));
+                VarType::String
             }
-        }
+        };
 
-        let var_doc = match &description {
-            Some(d) => format!("`var.{}`: `{var_type}` — {d}", decl.name.value),
-            None => format!("`var.{}`: `{var_type}`", decl.name.value),
+        let default = decl.default.as_ref().map(|def_expr| {
+            self.validate_default_for_type(&decl.name.value, &var_type, def_expr);
+            self.lower_hcl_expr(def_expr, &HashMap::new())
+        });
+
+        let sensitive = var_type.is_sensitive();
+        let dsl_ty = var_type.display_dsl();
+        let var_doc = match &decl.doc {
+            Some(d) => format!("`var.{}`: `{dsl_ty}` — {d}", decl.name.value),
+            None => format!("`var.{}`: `{dsl_ty}`", decl.name.value),
         };
         self.program.symbols.define_with_doc(
             SymbolKind::Var,
@@ -203,12 +311,136 @@ impl LowerCtx {
             TfVar {
                 name: VarName::from(decl.name.value.clone()),
                 var_type,
-                description,
+                description: decl.doc.clone(),
                 default,
                 sensitive,
+                required_keys: BTreeSet::new(),
                 span: decl.span,
             },
         );
+    }
+
+    fn validate_default_for_type(&mut self, name: &str, ty: &VarType, expr: &Spanned<Expr>) {
+        match ty {
+            VarType::Any | VarType::RawHcl { .. } => {}
+            VarType::Bool => {
+                if !matches!(expr.value, Expr::Bool(_)) {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("default value for `var.{name}: bool` must be `true` or `false`"),
+                        expr.span,
+                    ));
+                }
+            }
+            VarType::Number => {
+                if !matches!(expr.value, Expr::Int(_)) {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("default value for `var.{name}: number` must be a number"),
+                        expr.span,
+                    ));
+                }
+            }
+            VarType::String | VarType::Secret => {
+                if !matches!(expr.value, Expr::String(_)) {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!(
+                            "default value for `var.{name}: {}` must be a string literal",
+                            ty.display_dsl()
+                        ),
+                        expr.span,
+                    ));
+                }
+            }
+            VarType::Url => match &expr.value {
+                Expr::String(s)
+                    if s.is_empty() || s.starts_with("http://") || s.starts_with("https://") => {}
+                Expr::String(s) => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!(
+                            "invalid `url` default `{s}` for `var.{name}` — expected `http://...` or `https://...`"
+                        ),
+                        expr.span,
+                    ));
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!(
+                            "default value for `var.{name}: url` must be an HTTP(S) URL string"
+                        ),
+                        expr.span,
+                    ));
+                }
+            },
+            VarType::Email => match &expr.value {
+                Expr::String(s)
+                    if s.is_empty()
+                        || s.split_once('@')
+                            .is_some_and(|(l, r)| !l.is_empty() && r.contains('.')) => {}
+                Expr::String(s) => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("invalid `email` default `{s}` for `var.{name}`"),
+                        expr.span,
+                    ));
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("default value for `var.{name}: email` must be an email string"),
+                        expr.span,
+                    ));
+                }
+            },
+            VarType::Duration => match &expr.value {
+                Expr::Duration { .. } => {}
+                Expr::String(s) if realmspec_syntax::token::parse_duration_str(s).is_some() => {}
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("default value for `var.{name}: duration` must be a duration (e.g. `5m`, `14d`)"),
+                        expr.span,
+                    ));
+                }
+            },
+            VarType::List(inner) | VarType::Set(inner) => match &expr.value {
+                Expr::List(items) => {
+                    for it in items {
+                        self.validate_default_for_type(name, inner, it);
+                    }
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!(
+                            "default value for `var.{name}: {}` must be a list",
+                            ty.display_dsl()
+                        ),
+                        expr.span,
+                    ));
+                }
+            },
+            VarType::Map(inner) => match &expr.value {
+                Expr::Map(entries) => {
+                    for (_, v) in entries {
+                        self.validate_default_for_type(name, inner, v);
+                    }
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!(
+                            "default value for `var.{name}: {}` must be a map (`{{ ... }}`)",
+                            ty.display_dsl()
+                        ),
+                        expr.span,
+                    ));
+                }
+            },
+        }
     }
 
     fn lower_provider(&mut self, decl: &ProviderDecl) {
@@ -247,7 +479,8 @@ impl LowerCtx {
                     cfg.backend_local = self.expect_string_val(&attr.value)
                 }
                 Some(ProviderAttr::Url) => {
-                    cfg.url = self.lower_hcl_expr(&attr.value, &HashMap::new())
+                    self.check_url_var_expr(&attr.value, "`provider keycloak.url`");
+                    cfg.url = self.lower_hcl_expr(&attr.value, &HashMap::new());
                 }
                 Some(ProviderAttr::Realm) => {
                     if let Some(s) = self.expect_string_val(&attr.value) {
@@ -263,6 +496,7 @@ impl LowerCtx {
                     cfg.username = self.lower_hcl_expr(&attr.value, &HashMap::new())
                 }
                 Some(ProviderAttr::Password) => {
+                    self.check_secret_var_expr(&attr.value, "`provider keycloak.password`");
                     cfg.password = self.lower_hcl_expr(&attr.value, &HashMap::new());
                     cfg.password_span = attr.value.span;
                 }
@@ -525,6 +759,44 @@ impl LowerCtx {
                             .record_ref(&format!("var.{vname}"), p.span);
                     }
                     HclExpr::VarRef(VarName::from(vname.clone()))
+                } else if p.segments.len() == 3 && p.first() == Some("var") {
+                    let vname = &p.segments[1].value;
+                    let key = &p.segments[2].value;
+                    let var_span = p.segments[0].span.merge(p.segments[1].span);
+                    if let Some(tf_var) = self.program.variables.get_mut(vname.as_str()) {
+                        self.program
+                            .symbols
+                            .record_ref(&format!("var.{vname}"), var_span);
+                        if tf_var.var_type.is_map() {
+                            tf_var.required_keys.insert(key.clone());
+                            HclExpr::VarIndex {
+                                var: VarName::from(vname.clone()),
+                                index: Box::new(HclExpr::String(key.clone())),
+                            }
+                        } else if matches!(tf_var.var_type, VarType::RawHcl { .. } | VarType::Any) {
+                            HclExpr::Raw(p.as_dotted())
+                        } else {
+                            let ty_name = tf_var.var_type.display_dsl();
+                            self.diags.push(Diagnostic::error(
+                                "E105",
+                                format!(
+                                    "cannot access key `.{key}` on `var.{vname}` of type `{ty_name}` (expected `map(...)` or `object(...)`)"
+                                ),
+                                p.span,
+                            ));
+                            HclExpr::Null
+                        }
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E103",
+                            format!("undeclared variable `var.{vname}`"),
+                            var_span,
+                        ));
+                        HclExpr::VarIndex {
+                            var: VarName::from(vname.clone()),
+                            index: Box::new(HclExpr::String(key.clone())),
+                        }
+                    }
                 } else {
                     HclExpr::String(p.as_dotted())
                 }
@@ -542,18 +814,37 @@ impl LowerCtx {
                 if let Expr::Path(p) = &target.value {
                     if p.segments.len() == 2 && p.first() == Some("var") {
                         let vname = &p.segments[1].value;
-                        if !self.program.variables.contains_key(vname.as_str()) {
+                        let idx = self.lower_hcl_expr(index, env);
+                        if let Some(tf_var) = self.program.variables.get_mut(vname.as_str()) {
+                            self.program
+                                .symbols
+                                .record_ref(&format!("var.{vname}"), p.span);
+                            if !tf_var.var_type.is_map()
+                                && !matches!(
+                                    tf_var.var_type,
+                                    VarType::List(_) | VarType::Any | VarType::RawHcl { .. }
+                                )
+                            {
+                                let ty_name = tf_var.var_type.display_dsl();
+                                self.diags.push(Diagnostic::error(
+                                    "E105",
+                                    format!(
+                                        "cannot index `var.{vname}` of type `{ty_name}` (expected `map(...)` or `list(...)`)"
+                                    ),
+                                    expr.span,
+                                ));
+                            } else if tf_var.var_type.is_map()
+                                && let HclExpr::String(ref key) = idx
+                            {
+                                tf_var.required_keys.insert(key.clone());
+                            }
+                        } else {
                             self.diags.push(Diagnostic::error(
                                 "E103",
                                 format!("undeclared variable `var.{vname}`"),
                                 p.span,
                             ));
-                        } else {
-                            self.program
-                                .symbols
-                                .record_ref(&format!("var.{vname}"), p.span);
                         }
-                        let idx = self.lower_hcl_expr(index, env);
                         return HclExpr::VarIndex {
                             var: VarName::from(vname.clone()),
                             index: Box::new(idx),
@@ -562,7 +853,7 @@ impl LowerCtx {
                 }
                 self.diags.push(Diagnostic::error(
                     "E105",
-                    "indexing is only supported on `var.<map>[<key>]`",
+                    "indexing is only supported on `var.<map>[<key>]` (prefer dot-access `var.<map>.<key>`)",
                     expr.span,
                 ));
                 HclExpr::Null
@@ -775,6 +1066,260 @@ impl LowerCtx {
         }
     }
 
+    pub(super) fn check_secret_var_expr(&mut self, expr: &Spanned<Expr>, context: &str) {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("var") => {
+                let vname = &p.segments[1].value;
+                if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                    if !matches!(tf_var.var_type, VarType::Secret | VarType::Any) {
+                        self.diags.push(
+                            Diagnostic::error(
+                                "E105",
+                                format!(
+                                    "`var.{vname}` has type `{}` — expected `secret` for {context}",
+                                    tf_var.var_type.display_dsl()
+                                ),
+                                expr.span,
+                            )
+                            .with_help(format!("declare `var {vname}: secret`")),
+                        );
+                    }
+                }
+            }
+            Expr::Path(p) if p.segments.len() == 3 && p.first() == Some("var") => {
+                let vname = &p.segments[1].value;
+                if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                    let ok = match &tf_var.var_type {
+                        VarType::Map(inner) => {
+                            matches!(inner.as_ref(), VarType::Secret | VarType::Any)
+                        }
+                        VarType::Any
+                        | VarType::RawHcl {
+                            sensitive: true, ..
+                        } => true,
+                        _ => false,
+                    };
+                    if !ok {
+                        self.diags.push(
+                            Diagnostic::error(
+                                "E105",
+                                format!(
+                                    "`var.{vname}` has type `{}` — expected `map(secret)` for {context}",
+                                    tf_var.var_type.display_dsl()
+                                ),
+                                expr.span,
+                            )
+                            .with_help(format!("declare `var {vname}: map(secret)`")),
+                        );
+                    }
+                }
+            }
+            Expr::Index { target, .. } => {
+                if let Expr::Path(p) = &target.value
+                    && p.segments.len() == 2
+                    && p.first() == Some("var")
+                {
+                    let vname = &p.segments[1].value;
+                    if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                        let ok = match &tf_var.var_type {
+                            VarType::Map(inner) => {
+                                matches!(inner.as_ref(), VarType::Secret | VarType::Any)
+                            }
+                            VarType::Any => true,
+                            _ => false,
+                        };
+                        if !ok {
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "E105",
+                                    format!(
+                                        "`var.{vname}` has type `{}` — expected `map(secret)` for {context}",
+                                        tf_var.var_type.display_dsl()
+                                    ),
+                                    expr.span,
+                                )
+                                .with_help(format!("declare `var {vname}: map(secret)`")),
+                            );
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn check_url_var_expr(&mut self, expr: &Spanned<Expr>, context: &str) {
+        if let Expr::Path(p) = &expr.value
+            && p.segments.len() == 2
+            && p.first() == Some("var")
+        {
+            let vname = &p.segments[1].value;
+            if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                if !matches!(
+                    tf_var.var_type,
+                    VarType::Url | VarType::String | VarType::Any
+                ) {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "`var.{vname}` has type `{}` — expected `url` (or `string`) for {context}",
+                                tf_var.var_type.display_dsl()
+                            ),
+                            expr.span,
+                        )
+                        .with_help(format!("declare `var {vname}: url`")),
+                    );
+                }
+            }
+        }
+    }
+
+    pub(super) fn check_bool_var_expr(&mut self, expr: &Spanned<Expr>, context: &str) {
+        if let Expr::Path(p) = &expr.value
+            && p.segments.len() == 2
+            && p.first() == Some("var")
+        {
+            let vname = &p.segments[1].value;
+            if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                if !matches!(tf_var.var_type, VarType::Bool | VarType::Any) {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "`var.{vname}` has type `{}` — expected `bool` for {context}",
+                                tf_var.var_type.display_dsl()
+                            ),
+                            expr.span,
+                        )
+                        .with_help(format!("declare `var {vname}: bool`")),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Resolve a bare scope symbol (built-in OIDC scope, realm `client_scope`, realm `extern scope`,
+    /// or global `extern scope`) into its wire scope name, recording symbol references for LSP & W402.
+    pub(super) fn resolve_scope_symbol(
+        &mut self,
+        realm_name: &str,
+        expr: &Spanned<Expr>,
+    ) -> Option<ScopeName> {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() == 1 => {
+                let sym = &p.segments[0].value;
+                // 1. Realm-scoped `extern scope`
+                if let Some(ext) = self
+                    .program
+                    .realms
+                    .get(realm_name)
+                    .and_then(|r| r.extern_scopes.get(sym.as_str()))
+                {
+                    let wire = ext.wire_name.clone();
+                    self.program
+                        .symbols
+                        .record_ref(&format!("realm.{realm_name}.extern.scope.{sym}"), expr.span);
+                    return Some(ScopeName::from(wire));
+                }
+                // 2. Global `extern scope`
+                if let Some(ext) = self.program.extern_scopes.get(sym.as_str()) {
+                    let wire = ext.wire_name.clone();
+                    self.program
+                        .symbols
+                        .record_ref(&format!("extern.scope.{sym}"), expr.span);
+                    return Some(ScopeName::from(wire));
+                }
+                // 3. Built-in Keycloak OIDC scope
+                if is_builtin_scope(sym) {
+                    return Some(ScopeName::from(sym.clone()));
+                }
+                // 4. Realm `client_scope` (may be declared later in the realm; validated by E206 in lints)
+                self.program
+                    .symbols
+                    .record_ref(&format!("realm.{realm_name}.client_scope.{sym}"), expr.span);
+                Some(ScopeName::from(sym.clone()))
+            }
+            Expr::String(s) => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!("scope `{s}` must be a symbol, not a string literal"),
+                        expr.span,
+                    )
+                    .with_help(format!(
+                        "write `{s}` without quotes, or declare `extern scope <alias> = \"{s}\"` for external scopes"
+                    )),
+                );
+                None
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected OIDC scope symbol (e.g. `profile`, `email`, or a declared `client_scope` / `extern scope`)",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    pub(super) fn resolve_scope_list(
+        &mut self,
+        realm_name: &str,
+        expr: &Spanned<Expr>,
+    ) -> Option<Vec<ScopeName>> {
+        match &expr.value {
+            Expr::List(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for it in items {
+                    if let Some(s) = self.resolve_scope_symbol(realm_name, it) {
+                        out.push(s);
+                    }
+                }
+                Some(out)
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected list of OIDC scope symbols (e.g. `[profile, email, roles]`)",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    /// Resolve a claim symbol against realm/global `extern claim` declarations (or keep bare identifier).
+    pub(super) fn resolve_claim_symbol(
+        &mut self,
+        realm_name: &str,
+        claim: &Spanned<String>,
+    ) -> String {
+        let sym = &claim.value;
+        if let Some(ext) = self
+            .program
+            .realms
+            .get(realm_name)
+            .and_then(|r| r.extern_claims.get(sym.as_str()))
+        {
+            let wire = ext.wire_name.clone();
+            self.program.symbols.record_ref(
+                &format!("realm.{realm_name}.extern.claim.{sym}"),
+                claim.span,
+            );
+            return wire;
+        }
+        if let Some(ext) = self.program.extern_claims.get(sym.as_str()) {
+            let wire = ext.wire_name.clone();
+            self.program
+                .symbols
+                .record_ref(&format!("extern.claim.{sym}"), claim.span);
+            return wire;
+        }
+        sym.clone()
+    }
+
     pub(super) fn expect_string_list(&mut self, expr: &Spanned<Expr>) -> Option<Vec<String>> {
         match &expr.value {
             Expr::List(items) => {
@@ -859,8 +1404,8 @@ mod tests {
         let src = r#"
 realm "core" {
   client "boards" : spa {
-    default_scopes  = ["roles", "offline_access", "email"]
-    optional_scopes = ["offline_access"]
+    default_scopes  = [roles, offline_access, email]
+    optional_scopes = [offline_access]
   }
 }
 "#;
@@ -888,7 +1433,7 @@ realm "ledger" {
   }
   idp "core" from realm.core {
     allow_from_source_groups = [realm.core.group.ledger-admin]
-    map claim "groups" == realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
+    map realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
   }
 }
 "#;
@@ -913,6 +1458,110 @@ realm "ledger" {
                 .group_mappers
                 .iter()
                 .any(|m| m.claim_name == "groups")
+        );
+    }
+
+    #[test]
+    fn strong_typing_externs_and_template_cycles() {
+        let bad = r#"
+var bad_url: url = "not-a-url"
+var plain: string = "x"
+var not_a_map: string
+
+template client a : b {}
+template client b : a {}
+
+realm "r" {
+  client "web" : web {
+    secret         = var.plain
+    redirect       = ["https://app.example/*"]
+    default_scopes = ["profile"]
+  }
+  client "cyc" : a {
+    redirect = ["https://cyc.example/*"]
+  }
+  client "dot" : web {
+    secret   = var.not_a_map.key
+    redirect = ["https://dot.example/*"]
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), bad);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
+        assert!(codes.contains(&"E112"), "expected E112 in {codes:?}");
+        assert!(
+            res.diagnostics
+                .items()
+                .iter()
+                .filter(|d| d.code == "E105")
+                .count()
+                >= 4,
+            "expected multiple E105 type errors: {:?}",
+            res.diagnostics.items()
+        );
+
+        let good = r#"
+extern scope read_org = "read:org"
+extern claim acme_roles = "https://acme.example/roles"
+var secrets: map(secret)
+
+template client mcp_spa : spa {
+  redirect += ["http://localhost/*"]
+}
+
+realm "r" {
+  client_secrets = var.secrets
+  extern scope legacy_scope
+
+  client "app" : mcp_spa {
+    redirect       += ["https://app.example/*"]
+    default_scopes -= [web-origins, acr]
+    default_scopes += [read_org, legacy_scope]
+    map realm_roles -> claim acme_roles (access)
+  }
+
+  client "api" : service {}
+}
+"#;
+        let parsed = parse_source(FileId(0), good);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        assert!(
+            !res.diagnostics.has_errors(),
+            "{:?}",
+            res.diagnostics.items()
+        );
+        assert_eq!(
+            res.diagnostics.warning_count(),
+            0,
+            "{:?}",
+            res.diagnostics.items()
+        );
+        let realm = &res.program.realms["r"];
+        let app = &realm.clients["app"];
+        let scopes: Vec<&str> = app
+            .default_scopes
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|s| s.as_str())
+            .collect();
+        assert!(!scopes.contains(&"web-origins"));
+        assert!(!scopes.contains(&"acr"));
+        assert!(scopes.contains(&"read:org"));
+        assert!(scopes.contains(&"legacy_scope"));
+        assert_eq!(
+            app.realm_role_mappers[0].claim_name,
+            "https://acme.example/roles"
+        );
+        assert!(realm.clients["api"].secret.is_some());
+        assert!(
+            res.program.variables["secrets"]
+                .required_keys
+                .contains("api")
         );
     }
 }

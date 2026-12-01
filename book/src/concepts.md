@@ -4,7 +4,7 @@
 
 When you point `realmspec` at a directory, it recursively loads every `*.realm` file in sorted order into a **single workspace**. You don't need explicit `import` statements:
 
-- Put shared `provider`, `var`, `template realm`, `mixin client`, and `flow template` declarations in `globals.realm`.
+- Put shared `provider`, `var`, `extern scope`/`extern claim`, and `template realm` / `template client` / `template flow` declarations in `globals.realm`.
 - Put each realm in its own file (`core.realm`, `orbit.realm`, `ledger.realm`).
 - Cross-realm references like `idp "core" from realm.core` resolve automatically across files.
 
@@ -14,7 +14,7 @@ Instead of stringly-typed Terraform resource addresses, RealmSpec uses semantic 
 
 | Path | Resolves to |
 |---|---|
-| `var.<name>` | Input variable declared via `var "<name>"` |
+| `var.<name>` | Strongly-typed input variable (`var <name>: <type>`) |
 | `role.<name>` | Realm role in the current realm |
 | `client.<id>` | Client in the current realm |
 | `client.<id>.role.<name>` | Client-scoped role in the current realm |
@@ -33,29 +33,32 @@ RealmSpec converts them automatically to whatever the target provider field expe
 - Realm token lifespans (`tokens { session_idle = 14d }`) → Go duration string `"336h0m0s"`.
 - Numeric-second fields (`otp_policy.period`, `brute_force.*`, `events.expiration`) → integer seconds (`30`, `60`, `2592000`).
 
-## Inheritance: `=` vs `+=`
+## Inheritance: `=`, `+=` & `-=`
 
-Templates (`template realm`), archetypes (`: spa`, `: web`, `: service`, `: broker`), and mixins (`mixin client`) are composed left-to-right:
+Templates (`template realm`, `template client`) and client archetypes (`: spa`, `: web`, `: service`, `: broker`) are composed left-to-right:
 
 - `=` **replaces** the inherited value.
 - `+=` **appends** to inherited lists (e.g. `redirect += [...]`, `origins += [...]`, `default_scopes += [...]`).
+- `-=` **removes** elements from inherited lists (e.g. `default_scopes -= [web-origins, acr]`).
 
 ```realmspec
-mixin client local_dev {
+template client local_dev {
   redirect += ["http://localhost:3000/*"]
 }
 
 realm "dev" {
   client "portal" : spa, local_dev {
-    redirect += ["https://portal.acme.example/*"]
+    redirect       += ["https://portal.acme.example/*"]
+    default_scopes -= [web-origins, acr]
   }
 }
 ```
 
-## Values & Expressions
+## Values, Strong Types & External Symbols
 
-- **Comments**: `#` or `//`
+- **Comments**: `#`, `//`, and `///` doc comments (compiled to `description` on `var` declarations)
 - **Identifiers**: letters, digits, `_`, and `-` (hyphens work cleanly: `grafana-admin`, `wg-portal`)
 - **Special literal**: `none` (clears `theme = none`, disables `pkce = none`, or skips `all_group = none`)
-- **HCL expressions**: `var.client_secrets["grafana"]`, `var.partner_secret != ""`, `!a && b`
-- **Variable types**: native HCL type expressions work unquoted — `string`, `bool`, `number`, `any`, `map(string)`, `list(string)`, `set(string)`, `object({ host = string, port = number })`.
+- **Expressions**: `var.client_secrets.grafana`, `var.partner_secret != ""`, `!a && b`
+- **Strong variable types**: `secret`, `url`, `email`, `duration`, `string`, `bool`, `number`, `any`, `map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })` — statically checked and compiled to OpenTofu `sensitive` + `validation` blocks.
+- **External symbols**: declare external OIDC scopes or JWT claims with `extern scope read_org = "read:org"` / `extern claim acme_roles = "https://acme.example/roles"` so every scope and claim stays statically typed across the symbol graph.

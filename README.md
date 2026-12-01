@@ -26,10 +26,7 @@ Managing Keycloak directly in raw Terraform/OpenTofu HCL gets painful fast:
 ## What It Looks Like
 
 ```realmspec
-var "client_secrets" {
-  type      = map(string)
-  sensitive = true
-}
+var client_secrets: map(secret)
 
 template realm standard {
   enabled          = true
@@ -45,7 +42,7 @@ template realm standard {
 }
 
 # Parameterized authentication flow template (expanded at compile time)
-flow template gated(required_role, label) {
+template flow gated(required_role, label) {
   required subflow "auth" {
     alternative auth.cookie
     alternative subflow "forms" {
@@ -63,7 +60,8 @@ flow template gated(required_role, label) {
 }
 
 realm "core" : standard {
-  display_name = "Acme SSO"
+  display_name   = "Acme SSO"
+  client_secrets = var.client_secrets
 
   roles {
     grafana-admin "Grafana org admin"
@@ -73,15 +71,14 @@ realm "core" : standard {
     group "admins" { roles = [role.grafana-admin] }
   }
 
-  # Archetype `: web` sets confidential + standard_flow + PKCE S256
-  # and auto-derives `web_origins` from `redirect`
+  # Archetype `: web` sets confidential + standard_flow + PKCE S256,
+  # inherits `secret = var.client_secrets.grafana`, and auto-derives `web_origins`
   client "grafana" : web {
     name           = "Grafana"
-    secret         = var.client_secrets["grafana"]
     redirect       = ["https://grafana.acme.example/login/generic_oauth"]
-    default_scopes = ["roles", "profile", "email"]
+    default_scopes -= [web-origins, acr]
 
-    map realm_roles -> claim "roles" (id, access, userinfo)
+    map realm_roles -> claim roles (id, access, userinfo)
   }
 
   # 1 line generates: client role `access`, group `apps/grafana`,
@@ -113,9 +110,9 @@ This emits `providers.gen.tf`, `variables.gen.tf`, and one `<realm>.gen.tf` file
 
 | Area | Supported natively |
 |---|---|
-| **Realms & reuse** | `template realm`, `tokens` (`5m`, `14d`, `60d`), `themes`, `roles` (incl. `composite`), nested `group`, `default_roles`, `default_groups`, auto `builtin.<client>.<role>` data lookups |
-| **Clients & scopes** | Archetypes (`web`, `spa`, `service`, `broker`, `saml`), `mixin client`, `+=` inheritance, auto `web_origins`, `client_scope`, full OIDC mappers (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`, `audience`), `service_account_roles`, `scope_mappings`, `authorization` (UMA) |
-| **Flows & gating** | Tree-structured `flow`, parameterized `flow template`, `flow_bindings`, `required_action`, `access_gate` |
+| **Realms & reuse** | `template realm`, strongly-typed `var` (`secret`, `url`, `email`, `map(secret)`), realm `client_secrets`, `tokens` (`5m`, `14d`, `60d`), `themes`, `roles` (incl. `composite`), nested `group`, `default_roles`, `default_groups`, auto `builtin.<client>.<role>` data lookups |
+| **Clients & scopes** | Archetypes (`web`, `spa`, `service`, `broker`, `saml`), `template client`, `+=`/`-=` inheritance, auto `web_origins`, typed bare scope symbols, `client_scope`, `extern scope` / `extern claim`, full OIDC mappers (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`, `audience`), `service_account_roles`, `scope_mappings`, `authorization` (UMA) |
+| **Flows & gating** | Tree-structured `flow`, parameterized `template flow`, `flow_bindings`, `required_action`, `access_gate` |
 | **Federation & directory** | Intra-instance `idp "..." from realm.<src>` (auto broker client + secret + 6 OIDC URLs + `I204`), external OIDC (`issuer` auto-derivation), Social IdPs (`github`, `google`, `gitlab`, `microsoft`), SAML IdP, `ldap` (`map_attr`, `sync_groups`), `organization`, declarative `user` |
 | **Security & ops** | `smtp` (+ `W205`), `password_policy`, `otp_policy`, `brute_force`, `webauthn`, `webauthn_passwordless`, `events`, `user_profile`, `localization` |
 | **State & escape hatches** | Native `moved {}` & `import {}`, balanced-brace `hcl { ... }`, `hcl_resource { ... }`, `hcl in realm.<name> { ... }` |

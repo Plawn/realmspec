@@ -36,21 +36,22 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 |---|---|---|---|
 | `E001`–`E004` | error | — | Lexer errors (unexpected char, unterminated string/HCL block, integer/duration overflow) |
 | `E010`–`E021` | error | — | Syntax errors (with error recovery) |
-| [`E101`](#e101) | error | — | Unknown template, mixin, flow template, or client archetype |
+| [`E101`](#e101) | error | — | Unknown template (`realm`, `client`, `flow`) or client archetype |
 | [`E102`](#e102) | error | — | Duplicate top-level declaration |
 | [`E103`](#e103) | error | — | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
 | [`E104`](#e104) | error | — | Unknown flow authenticator or unknown parameter |
-| [`E105`](#e105) | error | — | Invalid value type for attribute or expression |
+| [`E105`](#e105) | error | — | Invalid value type for attribute, variable default, or expression |
 | [`E106`](#e106) | error | — | Unsupported provider or block construct in this context |
 | [`E107`](#e107) | error | — | Invalid enum value for attribute (e.g. `ssl`, IdP provider kind) |
 | [`E108`](#e108) | error | — | Invalid reference target (e.g. `audience`, `browser_flow`) |
 | [`E109`](#e109) | error | — | Too many arguments passed to flow template |
 | [`E110`](#e110) | error | — | Authenticator arguments must be named (`key = value`) |
 | [`E111`](#e111) | error | — | Missing required attribute on block (`smtp`, `idp`, `moved`, `import`) |
+| [`E112`](#e112) | error | — | Cyclic template inheritance (`template realm` or `template client`) |
 | [`E201`](#e201) | error | — | Scope listed in both `default_scopes` and `optional_scopes` |
 | [`E203`](#e203) | error | — | Cross-realm IdP references an undeclared source realm |
 | [`E205`](#e205) | error | — | `audience = client.<id>` references an unknown client |
-| [`E206`](#e206) | error | Yes | Unknown OIDC scope (neither built-in nor declared via `client_scope`) |
+| [`E206`](#e206) | error | Yes | Unknown OIDC scope (not built-in, `client_scope`, or `extern scope`) |
 | [`E207`](#e207) | error | — | Cyclic composite role inheritance |
 | [`W101`](#w101) | warning | Yes | Unknown attribute in a block (includes Levenshtein typo suggestion) |
 | [`W102`](#w102) | warning | — | Unknown protocol mapper flag or option |
@@ -119,16 +120,16 @@ Invalid protocol mapper syntax or unsupported mapper source.
 An `idp` declaration must specify either `from realm.<name>` (same-instance broker) or `: <provider_kind>` (external/social/SAML IdP).
 
 ### E020
-Expected an assignment operator (`=` or `+=`).
+Expected an assignment operator (`=`, `+=`, or `-=`).
 
 ### E021
 Expected a valid expression (string, boolean, integer, duration, list, map, or path).
 
 ### E101
-Unknown `template realm`, `mixin client`, `flow template`, or client archetype (`web`, `spa`, `service`, `broker`, `saml`). Check the spelling or declare the template/mixin in any `.realm` file in the workspace.
+Unknown `template realm`, `template client`, `template flow`, or client archetype (`web`, `spa`, `service`, `broker`, `saml`). Check the spelling or declare the template in any `.realm` file in the workspace.
 
 ### E102
-Duplicate top-level declaration (`realm`, `var`, `template`, `mixin`, or `flow template` with the same name).
+Duplicate declaration (`realm`, `var`, `extern scope`, `extern claim`, or `template` with the same name).
 
 ### E103
 Unresolved path reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, or `var.*`). Check the symbol name or declare it in the workspace.
@@ -137,7 +138,7 @@ Unresolved path reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`,
 Unknown flow authenticator or unsupported parameter on an authenticator. Use a built-in `auth.*` / `cond.*` path (see `realmspec schema`) or `raw.<keycloak-authenticator-id>`.
 
 ### E105
-Invalid value type passed to an attribute or expression (e.g. passing a string where a boolean, integer, duration, list, or map is required).
+Invalid value type passed to an attribute, variable default, or expression (e.g. passing a non-`secret` `var` to a secret field, an invalid `url`/`email` default, or quoting a scope string instead of using a bare symbol).
 
 ### E106
 Unsupported provider name or construct inside the current block (e.g. `roles` inside `client_scope` or `map claim` inside a SAML IdP).
@@ -149,13 +150,16 @@ Invalid enumeration value for an attribute (e.g. `ssl` must be `external`, `all`
 Invalid reference target for `audience` or `browser_flow`.
 
 ### E109
-More positional arguments were passed to a `flow template` invocation than parameters declared by the template.
+More positional arguments were passed to a `template flow` invocation than parameters declared by the template.
 
 ### E110
 Arguments passed to an authentication flow execution must use `key = value` syntax.
 
 ### E111
 A block is missing one or more required attributes (`smtp` requires `host` and `from`; external/social `idp` requires `client_id`, `secret`, and `issuer`; `moved` requires `from` and `to`; `import` requires `to` and `id`).
+
+### E112
+Circular template inheritance (`template realm a : b` and `template realm b : a`, or `template client` cycle). Break the inheritance cycle.
 
 ### E201
 Keycloak rejects attaching the same OIDC scope (commonly `offline_access`) to both `default_scopes` and `optional_scopes` on a client. Remove it from one of the two lists.
@@ -167,7 +171,7 @@ Keycloak rejects attaching the same OIDC scope (commonly `offline_access`) to bo
 `audience = client.<id>` references a client ID that does not exist in the current realm. Declare the client or pass a literal string audience.
 
 ### E206
-An OIDC scope listed in `default_scopes` or `optional_scopes` is neither a built-in Keycloak scope nor declared via `client_scope "<name>"` in the same realm.
+An OIDC scope symbol listed in `default_scopes` or `optional_scopes` is neither a built-in Keycloak scope nor declared via `client_scope "<name>"` or `extern scope <alias>` in the realm/workspace.
 - **Quick fix**: creates a stub `client_scope "<name>"` block inside the realm.
 
 ### W101
@@ -223,13 +227,13 @@ Inconsistent token/session durations: `tokens.access > tokens.session_idle` or `
 The realm enables self-registration (`registration = true`) without `verify_email = true`.
 
 ### W310
-A confidential client omits `secret`. Keycloak will auto-generate a secret stored only in OpenTofu state; set `secret = var.client_secrets["..."]` or acknowledge with `# realmspec:allow(W310)`.
+A confidential client omits `secret`. Keycloak will auto-generate a secret stored only in OpenTofu state; set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or acknowledge with `# realmspec:allow(W310)`.
 
 ### W401
 A `var` is declared but never referenced in any attribute, expression, or `hcl {}` block.
 
 ### W402
-A `client_scope` or `flow` is declared in a realm but never attached to any client, `flow_bindings`, or IdP.
+A `client_scope`, `flow`, `extern scope`, or `extern claim` is declared but never referenced.
 
 ### I204
 Informational notice: an Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles (such as `builtin.realm-management.realm-admin`). Because **Keycloak 26+** blocks IdP mappers from granting admin roles by default, RealmSpec automatically emitted `extra_config.allowAdminRoleMapping = "true"` on the IdP.

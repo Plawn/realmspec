@@ -10,8 +10,10 @@ pub struct FileAst {
 pub enum TopItem {
     Var(VarDecl),
     Provider(ProviderDecl),
+    ExternScope(ExternDecl),
+    ExternClaim(ExternDecl),
     RealmTemplate(RealmTemplateDecl),
-    ClientMixin(ClientMixinDecl),
+    ClientTemplate(ClientTemplateDecl),
     FlowTemplate(FlowTemplateDecl),
     Realm(RealmDecl),
     Hcl(TopHclDecl),
@@ -36,7 +38,18 @@ pub struct TopHclDecl {
 #[derive(Debug, Clone)]
 pub struct VarDecl {
     pub name: Spanned<String>,
-    pub attrs: Vec<Attr>,
+    pub var_type: Spanned<Expr>,
+    pub default: Option<Spanned<Expr>>,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
+/// External symbol declaration (`extern scope foo [= "wire:name"]` or `extern claim foo [= "https://..."]`).
+#[derive(Debug, Clone)]
+pub struct ExternDecl {
+    pub name: Spanned<String>,
+    pub wire_name: Option<Spanned<String>>,
+    pub doc: Option<String>,
     pub span: Span,
 }
 
@@ -50,13 +63,15 @@ pub struct ProviderDecl {
 #[derive(Debug, Clone)]
 pub struct RealmTemplateDecl {
     pub name: Spanned<String>,
+    pub bases: Vec<Spanned<String>>,
     pub items: Vec<RealmItem>,
     pub span: Span,
 }
 
 #[derive(Debug, Clone)]
-pub struct ClientMixinDecl {
+pub struct ClientTemplateDecl {
     pub name: Spanned<String>,
+    pub bases: Vec<Spanned<String>>,
     pub items: Vec<ClientItem>,
     pub span: Span,
 }
@@ -86,6 +101,8 @@ pub enum RealmItem {
     Group(GroupDecl),
     Client(ClientDecl),
     ClientScope(ClientScopeDecl),
+    ExternScope(ExternDecl),
+    ExternClaim(ExternDecl),
     Flow(FlowDecl),
     FlowBindings(BlockAttrs),
     RequiredAction(RequiredActionDecl),
@@ -344,7 +361,8 @@ pub enum IdpItem {
 
 #[derive(Debug, Clone)]
 pub struct IdpClaimMapperDecl {
-    pub claim: Spanned<String>,
+    /// `None` for intra-instance group mapping shorthand `map realm.<src>.group.<g> -> group.<dst>`.
+    pub claim: Option<Spanned<String>>,
     pub expected: Spanned<Expr>,
     pub target_group: Path,
     pub options: Vec<MapperOption>,
@@ -355,6 +373,7 @@ pub struct IdpClaimMapperDecl {
 pub enum AssignOp {
     Set,    // =
     Append, // +=
+    Remove, // -=
 }
 
 #[derive(Debug, Clone)]

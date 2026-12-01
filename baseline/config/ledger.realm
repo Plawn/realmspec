@@ -24,7 +24,7 @@ realm "ledger" : standard {
     trust_email              = true
     allow_from_source_groups = [realm.core.group.ledger-admin, realm.core.group.ledger-user]
 
-    map claim "groups" == realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
-    map claim "groups" == realm.core.group.ledger-user  -> group.ledger-users  (sync = force)
+    map realm.core.group.ledger-admin -> group.ledger-admins (sync = force)
+    map realm.core.group.ledger-user  -> group.ledger-users  (sync = force)
   }
 }

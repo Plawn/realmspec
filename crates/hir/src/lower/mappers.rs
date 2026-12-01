@@ -218,6 +218,7 @@ impl LowerCtx {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lower_protocol_mapper(
         &mut self,
+        realm_name: &str,
         m: &ClientMapperDecl,
         realm_role_mappers: &mut Vec<RealmRoleMapper>,
         client_role_mappers: &mut Vec<ClientRoleMapper>,
@@ -291,12 +292,15 @@ impl LowerCtx {
             add_userinfo = true;
         }
 
+        let claim_wire = self.resolve_claim_symbol(realm_name, &m.claim);
+        let claim_sym = &m.claim.value;
+
         match &m.source.value {
             ClientMapperSource::RealmRoles => {
                 realm_role_mappers.push(RealmRoleMapper {
                     name: custom_name
-                        .unwrap_or_else(|| format!("realm-roles-to-{}-claim", m.claim.value)),
-                    claim_name: m.claim.value.clone(),
+                        .unwrap_or_else(|| format!("realm-roles-to-{claim_sym}-claim")),
+                    claim_name: claim_wire,
                     multivalued: if multivalued_explicit {
                         multivalued
                     } else {
@@ -310,8 +314,8 @@ impl LowerCtx {
             ClientMapperSource::ClientRoles => {
                 client_role_mappers.push(ClientRoleMapper {
                     name: custom_name
-                        .unwrap_or_else(|| format!("client-roles-to-{}-claim", m.claim.value)),
-                    claim_name: m.claim.value.clone(),
+                        .unwrap_or_else(|| format!("client-roles-to-{claim_sym}-claim")),
+                    claim_name: claim_wire,
                     client_id_for_role_mappings: client_filter.map(ClientId::from),
                     multivalued: if multivalued_explicit {
                         multivalued
@@ -325,8 +329,8 @@ impl LowerCtx {
             }
             ClientMapperSource::Groups => {
                 group_mappers.push(GroupMapper {
-                    name: custom_name.unwrap_or_else(|| m.claim.value.clone()),
-                    claim_name: m.claim.value.clone(),
+                    name: custom_name.unwrap_or_else(|| claim_sym.clone()),
+                    claim_name: claim_wire,
                     full_path,
                     add_to_access_token: add_access,
                     add_to_id_token: add_id,
@@ -335,9 +339,9 @@ impl LowerCtx {
             }
             ClientMapperSource::UserAttribute(attr_name) => {
                 user_attribute_mappers.push(UserAttributeMapper {
-                    name: custom_name.unwrap_or_else(|| format!("attr-{}", m.claim.value)),
+                    name: custom_name.unwrap_or_else(|| format!("attr-{claim_sym}")),
                     user_attribute: attr_name.value.clone(),
-                    claim_name: m.claim.value.clone(),
+                    claim_name: claim_wire,
                     claim_value_type,
                     multivalued,
                     aggregate_attributes,
@@ -348,9 +352,9 @@ impl LowerCtx {
             }
             ClientMapperSource::UserProperty(prop_name) => {
                 user_property_mappers.push(UserPropertyMapper {
-                    name: custom_name.unwrap_or_else(|| format!("prop-{}", m.claim.value)),
+                    name: custom_name.unwrap_or_else(|| format!("prop-{claim_sym}")),
                     user_property: prop_name.value.clone(),
-                    claim_name: m.claim.value.clone(),
+                    claim_name: claim_wire,
                     claim_value_type,
                     add_to_access_token: add_access,
                     add_to_id_token: add_id,
@@ -359,8 +363,8 @@ impl LowerCtx {
             }
             ClientMapperSource::Hardcoded(val) => {
                 hardcoded_claim_mappers.push(HardcodedClaimMapper {
-                    name: custom_name.unwrap_or_else(|| format!("hardcoded-{}", m.claim.value)),
-                    claim_name: m.claim.value.clone(),
+                    name: custom_name.unwrap_or_else(|| format!("hardcoded-{claim_sym}")),
+                    claim_name: claim_wire,
                     claim_value: val.value.clone(),
                     claim_value_type,
                     add_to_access_token: add_access,

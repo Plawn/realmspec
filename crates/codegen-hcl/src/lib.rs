@@ -149,10 +149,94 @@ fn emit_variables(vars: &BTreeMap<VarName, TfVar>) -> String {
         }
         w.block(&format!("variable \"{}\"", escape_hcl(&var.name)), |w| {
             w.opt_str("description", var.description.as_deref());
-            w.attr_raw("type", &var.var_type);
+            w.attr_raw("type", &var.var_type.hcl_type());
             w.opt_expr("default", var.default.as_ref());
             if var.sensitive {
                 w.attr_bool("sensitive", true);
+            }
+
+            let allow_empty_default =
+                matches!(&var.default, Some(HclExpr::String(s)) if s.is_empty());
+            match &var.var_type {
+                VarType::Url => {
+                    let cond = if allow_empty_default {
+                        format!(
+                            "var.{} == \"\" || can(regex(\"^https?://\", var.{}))",
+                            var.name, var.name
+                        )
+                    } else {
+                        format!("can(regex(\"^https?://\", var.{}))", var.name)
+                    };
+                    w.blank();
+                    w.block("validation", |w| {
+                        w.attr_raw("condition", &cond);
+                        w.attr_str(
+                            "error_message",
+                            &format!("Variable {} must be a valid http:// or https:// URL.", var.name),
+                        );
+                    });
+                }
+                VarType::Email => {
+                    let cond = if allow_empty_default {
+                        format!(
+                            "var.{} == \"\" || can(regex(\"^[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+$\", var.{}))",
+                            var.name, var.name
+                        )
+                    } else {
+                        format!(
+                            "can(regex(\"^[^@\\\\s]+@[^@\\\\s]+\\\\.[^@\\\\s]+$\", var.{}))",
+                            var.name
+                        )
+                    };
+                    w.blank();
+                    w.block("validation", |w| {
+                        w.attr_raw("condition", &cond);
+                        w.attr_str(
+                            "error_message",
+                            &format!("Variable {} must be a valid email address.", var.name),
+                        );
+                    });
+                }
+                _ => {}
+            }
+
+            if !var.required_keys.is_empty() {
+                let default_satisfies = match &var.default {
+                    None => true,
+                    Some(HclExpr::Map(m)) => var.required_keys.iter().all(|k| m.contains_key(k)),
+                    _ => false,
+                };
+                if default_satisfies {
+                    let keys_hcl = var
+                        .required_keys
+                        .iter()
+                        .map(|k| format!("\"{}\"", escape_hcl(k)))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let keys_list = var
+                        .required_keys
+                        .iter()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    w.blank();
+                    w.block("validation", |w| {
+                        w.attr_raw(
+                            "condition",
+                            &format!(
+                                "alltrue([for k in [{keys_hcl}] : contains(keys(var.{}), k)])",
+                                var.name
+                            ),
+                        );
+                        w.attr_str(
+                            "error_message",
+                            &format!(
+                                "Missing required key(s) in {}: {keys_list}.",
+                                var.name
+                            ),
+                        );
+                    });
+                }
             }
         });
     }

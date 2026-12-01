@@ -9,7 +9,7 @@
 
 ## Real-World Examples
 
-- [baseline/config/globals.realm](baseline/config/globals.realm): Provider, input variables, realm template, client mixin, and parameterized flow template.
+- [baseline/config/globals.realm](baseline/config/globals.realm): Provider, strongly-typed variables, and reusable `template realm` / `template client` / `template flow` definitions.
 - [baseline/config/core.realm](baseline/config/core.realm): Primary realm with roles, nested groups, SPA/web/service clients, and `access_gate`.
 - [baseline/config/orbit.realm](baseline/config/orbit.realm): Multi-realm setup with intra-instance & external OIDC IdP federation.
 - [baseline/config/ledger.realm](baseline/config/ledger.realm): Cross-realm admin federation with `builtin.realm-management.realm-admin` and `I204`.

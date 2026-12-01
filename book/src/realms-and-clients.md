@@ -52,7 +52,7 @@ realm "core" : standard {
 
 ## Client Archetypes
 
-Every OIDC/SAML client starts from an archetype (plus optional `mixin client` bases):
+Every OIDC/SAML client starts from an archetype (plus optional `template client` bases):
 
 | Archetype | Access Type | Standard Flow | Service Account | PKCE | Notes |
 |---|---|---|---|---|---|
@@ -69,10 +69,7 @@ If you omit `origins`, RealmSpec automatically extracts unique `scheme://host[:p
 ## Client Scopes, Protocol Mappers & UMA Authorization
 
 ```realmspec
-var "api_secret" {
-  type      = string
-  sensitive = true
-}
+var api_secret: secret
 
 realm "apps" {
   roles {
@@ -83,8 +80,8 @@ realm "apps" {
     description            = "Shared tenant claims"
     include_in_token_scope = true
 
-    map user_attribute "tenant_id" -> claim "tenant_id" (id, access, userinfo)
-    map hardcoded "prod"           -> claim "env"       (access)
+    map user_attribute "tenant_id" -> claim tenant_id (id, access, userinfo)
+    map hardcoded "prod"           -> claim env       (access)
   }
 
   client "api" : service {
@@ -118,13 +115,13 @@ realm "apps" {
   client "web-portal" : spa {
     name            = "Web Portal"
     redirect        = ["https://portal.acme.example/*"]
-    default_scopes  = ["profile", "email", "roles", "tenant"]
-    optional_scopes = ["offline_access"]
+    default_scopes  = [profile, email, roles, tenant]
+    optional_scopes = [offline_access]
     audience        = client.api
 
-    map realm_roles           -> claim "roles"  (id, access, userinfo)
-    map groups                -> claim "groups" (full_path = false, id, access)
-    map user_property "email" -> claim "mail"   (id)
+    map realm_roles           -> claim roles  (id, access, userinfo)
+    map groups                -> claim groups (full_path = false, id, access)
+    map user_property "email" -> claim mail   (id)
   }
 
   client "legacy-sp" : saml {

@@ -89,7 +89,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E020",
         severity: Severity::Error,
-        summary: "Expected assignment operator (`=` or `+=`)",
+        summary: "Expected assignment operator (`=`, `+=`, or `-=`)",
     },
     DiagnosticSpec {
         code: "E021",
@@ -100,7 +100,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E101",
         severity: Severity::Error,
-        summary: "Unknown template, mixin, flow template, or client archetype",
+        summary: "Unknown template (`realm`, `client`, `flow`) or client archetype",
     },
     DiagnosticSpec {
         code: "E102",
@@ -152,6 +152,11 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
         severity: Severity::Error,
         summary: "Missing required attribute on block (`smtp`, `idp`, `moved`, `import`)",
     },
+    DiagnosticSpec {
+        code: "E112",
+        severity: Severity::Error,
+        summary: "Cyclic template inheritance (`template realm` or `template client`)",
+    },
     // ── Semantic Keycloak errors (E2xx) ─────────────────────────────────────
     DiagnosticSpec {
         code: "E201",
@@ -171,7 +176,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E206",
         severity: Severity::Error,
-        summary: "Unknown OIDC client scope (not built-in and not declared via `client_scope`)",
+        summary: "Unknown OIDC scope (not built-in and not declared via `client_scope` or `extern scope`)",
     },
     DiagnosticSpec {
         code: "E207",

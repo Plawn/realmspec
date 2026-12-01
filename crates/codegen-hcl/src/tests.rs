@@ -120,10 +120,7 @@ moved {
   to   = keycloak_role.core__role__admin
 }
 
-var "bot_secret" {
-  type      = string
-  sensitive = true
-}
+var bot_secret: secret
 
 realm "core" {
   roles {
@@ -141,16 +138,16 @@ realm "core" {
     description            = "Claims partagés Forge"
     include_in_token_scope = true
     audience               = client.forge
-    map user_attribute "org_id" -> claim "org_id" (type = String, access)
-    map user_property "email"   -> claim "mail"   (type = String, id, access)
-    map hardcoded "prod"        -> claim "env"    (access)
-    map client_roles            -> claim "app_roles" (client = "forge", access)
+    map user_attribute "org_id" -> claim org_id (type = String, access)
+    map user_property "email"   -> claim mail   (type = String, id, access)
+    map hardcoded "prod"        -> claim env    (access)
+    map client_roles            -> claim app_roles (client = "forge", access)
   }
 
   client "forge" : spa {
     full_scope_allowed = false
     redirect           = ["https://forge.acme.example/*"]
-    default_scopes     = ["roles", "profile", "email", "forge-api"]
+    default_scopes     = [roles, profile, email, forge-api]
     scope_mappings     = [role.admin]
   }
 
@@ -218,7 +215,7 @@ fn lints_e206_unknown_scope_and_w203_service_account_roles() {
 realm "core" {
   roles { admin "Admin" }
   client "app" : spa {
-    default_scopes        = ["roles", "nonexistent-scope"]
+    default_scopes        = [roles, nonexistent-scope]
     service_account_roles = [role.admin]
   }
 }
@@ -233,10 +230,7 @@ realm "core" {
 #[test]
 fn emits_v1_3_security_smtp_events_actions_and_flow_bindings() {
     let src = r#"
-var "smtp_password" {
-  type      = string
-  sensitive = true
-}
+var smtp_password: secret
 
 realm "secure" {
   display_name = "Secure Realm"
@@ -360,9 +354,11 @@ realm "no_smtp" {
 #[test]
 fn emits_v1_3b_and_v1_4_full_vocabulary() {
     let src = r#"
-var "gh_secret" { type = string, sensitive = true }
-var "ldap_pass" { type = string, sensitive = true }
-var "seed_pass" { type = string, sensitive = true }
+var gh_secret: secret
+var ldap_pass: secret
+var seed_pass: secret
+
+extern scope gh_user_email = "user:email"
 
 realm "enterprise" {
   display_name = "Enterprise"
@@ -411,9 +407,9 @@ realm "enterprise" {
   idp "github" : github {
     client_id               = "gh-client"
     secret                  = var.gh_secret
-    default_scopes          = "user:email"
+    default_scopes          = [gh_user_email]
     first_broker_login_flow = "first broker login"
-    map claim "org" == "acme" -> role.ops (sync = force)
+    map claim org == "acme" -> role.ops (sync = force)
   }
 
   idp "corp-saml" : saml {

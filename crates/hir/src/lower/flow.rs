@@ -51,7 +51,7 @@ impl LowerCtx {
             return Vec::new();
         };
         self.program.symbols.record_ref(
-            &format!("flow.template.{}", call.template.value),
+            &format!("template.flow.{}", call.template.value),
             call.template.span,
         );
 
@@ -204,7 +204,8 @@ impl LowerCtx {
         for attr in &decl.attrs {
             match AccessGateAttr::from_path(&attr.path) {
                 Some(AccessGateAttr::Enforced) => {
-                    enforced_expr = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                    self.check_bool_var_expr(&attr.value, "`access_gate.enforced`");
+                    enforced_expr = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
                 }
                 Some(AccessGateAttr::GroupPrefix) => {
                     if let Some(s) = self.expect_string_val(&attr.value) {
@@ -218,7 +219,20 @@ impl LowerCtx {
                     };
                 }
                 Some(AccessGateAttr::FlowTemplate) => {
-                    flow_template_name = self.expect_ident_or_string_val(&attr.value);
+                    if let Some(tpl_name) = self.expect_ident_or_string_val(&attr.value) {
+                        if self.flow_templates.contains_key(&tpl_name) {
+                            self.program
+                                .symbols
+                                .record_ref(&format!("template.flow.{tpl_name}"), attr.value.span);
+                        } else {
+                            self.diags.push(Diagnostic::error(
+                                "E101",
+                                format!("unknown flow template `{tpl_name}`"),
+                                attr.value.span,
+                            ));
+                        }
+                        flow_template_name = Some(tpl_name);
+                    }
                 }
                 None => self.warn_unknown_attr(&attr.path, "access_gate", AccessGateAttr::SPECS),
             }

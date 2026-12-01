@@ -65,7 +65,11 @@ impl LowerCtx {
                 Some(LdapAttr::UsersDn) => self.set_str(&mut users_dn, &attr.value),
                 Some(LdapAttr::BindDn) => bind_dn = self.expect_string_val(&attr.value),
                 Some(LdapAttr::BindCredential) => {
-                    bind_credential = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                    self.check_secret_var_expr(
+                        &attr.value,
+                        &format!("`ldap \"{name}\".bind_credential`"),
+                    );
+                    bind_credential = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
                 }
                 Some(LdapAttr::Vendor) => self.set_ident_or_str(&mut vendor, &attr.value),
                 Some(LdapAttr::EditMode) => self.set_ident_or_str(&mut edit_mode, &attr.value),
@@ -169,7 +173,11 @@ impl LowerCtx {
                     self.set_bool(&mut user.email_verified, &attr.value)
                 }
                 Some(UserAttr::InitialPassword) => {
-                    user.initial_password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                    self.check_secret_var_expr(
+                        &attr.value,
+                        &format!("`user \"{username}\".initial_password`"),
+                    );
+                    user.initial_password = Some(self.lower_hcl_expr(&attr.value, &HashMap::new()));
                 }
                 Some(UserAttr::Temporary) => {
                     self.set_bool(&mut user.temporary_password, &attr.value)

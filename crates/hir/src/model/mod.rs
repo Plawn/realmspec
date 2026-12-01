@@ -5,23 +5,36 @@ mod flow;
 mod idp;
 mod realm;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use realmspec_source::{FileId, Span};
-use realmspec_syntax::ast::BinaryOp;
+use realmspec_source::{FileId, Span, Spanned};
+use realmspec_syntax::ast::{BinaryOp, Expr};
 
-use crate::ids::{ClientId, RealmName, VarName};
+use crate::ids::{ClientId, RealmName, ScopeName, VarName};
 
 pub use client::*;
 pub use flow::*;
 pub use idp::*;
 pub use realm::*;
 
+/// External scope or claim symbol declared via `extern scope` / `extern claim`.
+#[derive(Debug, Clone)]
+pub struct ExternSymbol {
+    pub name: String,
+    pub wire_name: String,
+    pub doc: Option<String>,
+    pub span: Span,
+}
+
 /// Fully resolved, validated Intermediate Representation ready for HCL codegen and LSP queries.
 #[derive(Debug, Clone, Default)]
 pub struct Program {
     pub provider: Option<ProviderConfig>,
     pub variables: BTreeMap<VarName, TfVar>,
+    /// Global `extern scope <alias> [= "<wire>"]` declarations.
+    pub extern_scopes: BTreeMap<ScopeName, ExternSymbol>,
+    /// Global `extern claim <alias> [= "<wire>"]` declarations.
+    pub extern_claims: BTreeMap<String, ExternSymbol>,
     pub realms: BTreeMap<RealmName, Realm>,
     /// Verbatim top-level `hcl { ... }` blocks emitted into `raw.gen.tf`.
     pub hcl_blocks: Vec<String>,
@@ -47,8 +60,10 @@ pub struct ImportBlock {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SymbolKind {
     Var,
+    ExternScope,
+    ExternClaim,
     RealmTemplate,
-    ClientMixin,
+    ClientTemplate,
     FlowTemplate,
     Realm,
     RealmRole,
@@ -195,12 +210,172 @@ pub struct ProviderConfig {
     pub password_span: Span,
 }
 
+/// Strongly-typed variable type in RealmSpec, compiling to HCL type + `sensitive` + `validation`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VarType {
+    String,
+    Bool,
+    Number,
+    Any,
+    /// Sensitive string secret (`type = string`, `sensitive = true`).
+    Secret,
+    /// HTTP(S) URL string (`type = string` + OpenTofu regex validation).
+    Url,
+    /// Email address string (`type = string` + OpenTofu regex validation).
+    Email,
+    /// Keycloak duration string (`type = string`).
+    Duration,
+    List(Box<VarType>),
+    Set(Box<VarType>),
+    Map(Box<VarType>),
+    /// Complex structural HCL type (`object({...})`, `tuple([...])`).
+    RawHcl {
+        dsl: String,
+        hcl: String,
+        sensitive: bool,
+    },
+}
+
+impl VarType {
+    pub fn from_expr(expr: &Spanned<Expr>) -> Option<Self> {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() == 1 => match p.segments[0].value.as_str() {
+                "string" => Some(VarType::String),
+                "bool" => Some(VarType::Bool),
+                "number" => Some(VarType::Number),
+                "any" => Some(VarType::Any),
+                "secret" => Some(VarType::Secret),
+                "url" => Some(VarType::Url),
+                "email" => Some(VarType::Email),
+                "duration" => Some(VarType::Duration),
+                _ => None,
+            },
+            Expr::Call { callee, args } if callee.segments.len() == 1 => {
+                match callee.segments[0].value.as_str() {
+                    "list" if args.len() == 1 => {
+                        Some(VarType::List(Box::new(Self::from_expr(&args[0])?)))
+                    }
+                    "set" if args.len() == 1 => {
+                        Some(VarType::Set(Box::new(Self::from_expr(&args[0])?)))
+                    }
+                    "map" if args.len() == 1 => {
+                        Some(VarType::Map(Box::new(Self::from_expr(&args[0])?)))
+                    }
+                    "object" if args.len() == 1 => {
+                        if let Expr::Map(entries) = &args[0].value {
+                            let mut dsl_parts = Vec::with_capacity(entries.len());
+                            let mut hcl_parts = Vec::with_capacity(entries.len());
+                            let mut sensitive = false;
+                            for (k, v) in entries {
+                                let inner = Self::from_expr(v)?;
+                                sensitive |= inner.is_sensitive();
+                                dsl_parts.push(format!("{} = {}", k.value, inner.display_dsl()));
+                                hcl_parts.push(format!("{} = {}", k.value, inner.hcl_type()));
+                            }
+                            Some(VarType::RawHcl {
+                                dsl: format!("object({{ {} }})", dsl_parts.join(", ")),
+                                hcl: format!("object({{ {} }})", hcl_parts.join(", ")),
+                                sensitive,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    "tuple" if args.len() == 1 => {
+                        if let Expr::List(items) = &args[0].value {
+                            let mut dsl_parts = Vec::with_capacity(items.len());
+                            let mut hcl_parts = Vec::with_capacity(items.len());
+                            let mut sensitive = false;
+                            for it in items {
+                                let inner = Self::from_expr(it)?;
+                                sensitive |= inner.is_sensitive();
+                                dsl_parts.push(inner.display_dsl());
+                                hcl_parts.push(inner.hcl_type());
+                            }
+                            Some(VarType::RawHcl {
+                                dsl: format!("tuple([{}])", dsl_parts.join(", ")),
+                                hcl: format!("tuple([{}])", hcl_parts.join(", ")),
+                                sensitive,
+                            })
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn display_dsl(&self) -> String {
+        match self {
+            VarType::String => "string".to_string(),
+            VarType::Bool => "bool".to_string(),
+            VarType::Number => "number".to_string(),
+            VarType::Any => "any".to_string(),
+            VarType::Secret => "secret".to_string(),
+            VarType::Url => "url".to_string(),
+            VarType::Email => "email".to_string(),
+            VarType::Duration => "duration".to_string(),
+            VarType::List(t) => format!("list({})", t.display_dsl()),
+            VarType::Set(t) => format!("set({})", t.display_dsl()),
+            VarType::Map(t) => format!("map({})", t.display_dsl()),
+            VarType::RawHcl { dsl, .. } => dsl.clone(),
+        }
+    }
+
+    pub fn hcl_type(&self) -> String {
+        match self {
+            VarType::String
+            | VarType::Secret
+            | VarType::Url
+            | VarType::Email
+            | VarType::Duration => "string".to_string(),
+            VarType::Bool => "bool".to_string(),
+            VarType::Number => "number".to_string(),
+            VarType::Any => "any".to_string(),
+            VarType::List(t) => format!("list({})", t.hcl_type()),
+            VarType::Set(t) => format!("set({})", t.hcl_type()),
+            VarType::Map(t) => format!("map({})", t.hcl_type()),
+            VarType::RawHcl { hcl, .. } => hcl.clone(),
+        }
+    }
+
+    pub fn is_sensitive(&self) -> bool {
+        match self {
+            VarType::Secret => true,
+            VarType::List(t) | VarType::Set(t) | VarType::Map(t) => t.is_sensitive(),
+            VarType::RawHcl { sensitive, .. } => *sensitive,
+            _ => false,
+        }
+    }
+
+    pub fn is_secret(&self) -> bool {
+        matches!(self, VarType::Secret)
+    }
+
+    pub fn is_map(&self) -> bool {
+        matches!(self, VarType::Map(_))
+    }
+
+    pub fn map_value_type(&self) -> Option<&VarType> {
+        match self {
+            VarType::Map(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TfVar {
     pub name: VarName,
-    pub var_type: String,
+    pub var_type: VarType,
     pub description: Option<String>,
     pub default: Option<HclExpr>,
     pub sensitive: bool,
+    /// Statically known map keys referenced via `var.<name>.<key>`, `var.<name>["<key>"]`,
+    /// or `client_secrets = var.<name>`. Emitted as an OpenTofu `validation` block.
+    pub required_keys: BTreeSet<String>,
     pub span: Span,
 }

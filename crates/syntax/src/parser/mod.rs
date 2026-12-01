@@ -217,6 +217,32 @@ impl Parser {
         Some(Path { segments, span })
     }
 
+    pub(super) fn take_doc_comments(&mut self) -> Option<String> {
+        let mut lines = Vec::new();
+        while let TokenKind::DocComment(text) = &self.cur().kind {
+            lines.push(text.clone());
+            self.bump();
+        }
+        if lines.is_empty() {
+            None
+        } else {
+            Some(lines.join("\n"))
+        }
+    }
+
+    pub(super) fn parse_base_list(&mut self) -> Vec<Spanned<String>> {
+        let mut bases = Vec::new();
+        if self.eat(&TokenKind::Colon).is_some() {
+            while let Some(b) = self.expect_ident() {
+                bases.push(b);
+                if self.eat(&TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+        }
+        bases
+    }
+
     /// Error recovery: skip tokens until a plausible top-level keyword or EOF.
     fn recover_top_level(&mut self) {
         let mut depth: usize = 0;
@@ -237,14 +263,16 @@ impl Parser {
                         return;
                     }
                 }
+                TokenKind::DocComment(_) if depth == 0 => {
+                    return;
+                }
                 TokenKind::Ident(s)
                     if depth == 0
                         && matches!(
                             s.as_str(),
                             "realm"
                                 | "template"
-                                | "mixin"
-                                | "flow"
+                                | "extern"
                                 | "var"
                                 | "provider"
                                 | "hcl"
@@ -295,8 +323,12 @@ impl Parser {
     fn parse_file(&mut self) -> FileAst {
         let mut items = Vec::new();
         while !self.is_eof() {
+            let doc = self.take_doc_comments();
+            if self.is_eof() {
+                break;
+            }
             let before = self.pos;
-            if let Some(item) = self.parse_top_item() {
+            if let Some(item) = self.parse_top_item(doc) {
                 items.push(item);
             } else {
                 if self.pos == before {
@@ -308,27 +340,25 @@ impl Parser {
         FileAst { items }
     }
 
-    fn parse_top_item(&mut self) -> Option<Spanned<TopItem>> {
+    fn parse_top_item(&mut self, doc: Option<String>) -> Option<Spanned<TopItem>> {
         if self.at_kw("var") {
-            let v = self.parse_var_decl()?;
+            let v = self.parse_var_decl(doc)?;
             let span = v.span;
             Some(Spanned::new(TopItem::Var(v), span))
         } else if self.at_kw("provider") {
             let p = self.parse_provider_decl()?;
             let span = p.span;
             Some(Spanned::new(TopItem::Provider(p), span))
+        } else if self.at_kw("extern") {
+            let (is_scope, decl) = self.parse_extern_decl(doc)?;
+            let span = decl.span;
+            if is_scope {
+                Some(Spanned::new(TopItem::ExternScope(decl), span))
+            } else {
+                Some(Spanned::new(TopItem::ExternClaim(decl), span))
+            }
         } else if self.at_kw("template") {
-            let t = self.parse_realm_template()?;
-            let span = t.span;
-            Some(Spanned::new(TopItem::RealmTemplate(t), span))
-        } else if self.at_kw("mixin") {
-            let m = self.parse_client_mixin()?;
-            let span = m.span;
-            Some(Spanned::new(TopItem::ClientMixin(m), span))
-        } else if self.at_kw("flow") {
-            let f = self.parse_flow_template()?;
-            let span = f.span;
-            Some(Spanned::new(TopItem::FlowTemplate(f), span))
+            self.parse_template_decl()
         } else if self.at_kw("realm") {
             let r = self.parse_realm_decl()?;
             let span = r.span;
@@ -347,16 +377,60 @@ impl Parser {
             Some(Spanned::new(TopItem::Import(m), span))
         } else {
             let cur = self.cur().clone();
+            let hint = match &cur.kind {
+                TokenKind::Ident(s) if s == "mixin" => {
+                    " (`mixin client ...` was replaced by `template client ...`)"
+                }
+                TokenKind::Ident(s) if s == "flow" => {
+                    " (`flow template ...` was replaced by `template flow ...`)"
+                }
+                _ => "",
+            };
             self.diags.push(Diagnostic::error(
                 "E014",
                 format!(
-                    "expected top-level declaration (`realm`, `template`, `mixin`, `flow`, `var`, `provider`, `hcl`, `moved`, or `import`), found {}",
+                    "expected top-level declaration (`realm`, `template`, `extern`, `var`, `provider`, `hcl`, `moved`, or `import`), found {}{hint}",
                     cur.kind.display_name()
                 ),
                 cur.span,
             ));
             None
         }
+    }
+
+    pub(super) fn parse_extern_decl(&mut self, doc: Option<String>) -> Option<(bool, ExternDecl)> {
+        let start = self.expect_kw("extern")?;
+        let kind = self.expect_ident()?;
+        let is_scope = match kind.value.as_str() {
+            "scope" => true,
+            "claim" => false,
+            other => {
+                self.diags.push(Diagnostic::error(
+                    "E010",
+                    format!("expected `scope` or `claim` after `extern`, found `{other}`"),
+                    kind.span,
+                ));
+                return None;
+            }
+        };
+        let name = self.expect_ident()?;
+        let mut end = name.span;
+        let wire_name = if self.eat(&TokenKind::Eq).is_some() {
+            let s = self.expect_string()?;
+            end = s.span;
+            Some(s)
+        } else {
+            None
+        };
+        Some((
+            is_scope,
+            ExternDecl {
+                name,
+                wire_name,
+                doc,
+                span: start.merge(end),
+            },
+        ))
     }
 
     pub(super) fn parse_migration_block(&mut self, kw: &str) -> Option<MigrationBlock> {
@@ -384,13 +458,33 @@ impl Parser {
         })
     }
 
-    fn parse_var_decl(&mut self) -> Option<VarDecl> {
+    fn parse_var_decl(&mut self, doc: Option<String>) -> Option<VarDecl> {
         let start = self.expect_kw("var")?;
-        let name = self.expect_ident_or_string()?;
-        let (attrs, end) = self.parse_attr_block()?;
+        if matches!(self.cur().kind, TokenKind::String(_)) {
+            let cur = self.cur().clone();
+            self.diags.push(Diagnostic::error(
+                "E011",
+                "expected variable identifier after `var` (use `var name: type [= default]`, with `///` doc comments for description)",
+                cur.span,
+            ));
+            return None;
+        }
+        let name = self.expect_ident()?;
+        self.expect(&TokenKind::Colon)?;
+        let var_type = self.parse_expr()?;
+        let mut end = var_type.span;
+        let default = if self.eat(&TokenKind::Eq).is_some() {
+            let expr = self.parse_expr()?;
+            end = expr.span;
+            Some(expr)
+        } else {
+            None
+        };
         Some(VarDecl {
             name,
-            attrs,
+            var_type,
+            default,
+            doc,
             span: start.merge(end),
         })
     }
@@ -406,53 +500,77 @@ impl Parser {
         })
     }
 
-    fn parse_realm_template(&mut self) -> Option<RealmTemplateDecl> {
+    fn parse_template_decl(&mut self) -> Option<Spanned<TopItem>> {
         let start = self.expect_kw("template")?;
-        self.expect_kw("realm")?;
-        let name = self.expect_ident()?;
-        let (items, end) = self.parse_realm_body()?;
-        Some(RealmTemplateDecl {
-            name,
-            items,
-            span: start.merge(end),
-        })
-    }
-
-    fn parse_client_mixin(&mut self) -> Option<ClientMixinDecl> {
-        let start = self.expect_kw("mixin")?;
-        self.expect_kw("client")?;
-        let name = self.expect_ident()?;
-        let (items, end) = self.parse_client_body()?;
-        Some(ClientMixinDecl {
-            name,
-            items,
-            span: start.merge(end),
-        })
-    }
-
-    fn parse_flow_template(&mut self) -> Option<FlowTemplateDecl> {
-        let start = self.expect_kw("flow")?;
-        self.expect_kw("template")?;
-        let name = self.expect_ident()?;
-        self.expect(&TokenKind::LParen)?;
-        let mut params = Vec::new();
-        while !self.at(&TokenKind::RParen) && !self.is_eof() {
-            if let Some(p) = self.expect_ident() {
-                params.push(p);
-            } else {
-                break;
+        let kind = self.expect_ident()?;
+        match kind.value.as_str() {
+            "realm" => {
+                let name = self.expect_ident()?;
+                let bases = self.parse_base_list();
+                let (items, end) = self.parse_realm_body()?;
+                let span = start.merge(end);
+                Some(Spanned::new(
+                    TopItem::RealmTemplate(RealmTemplateDecl {
+                        name,
+                        bases,
+                        items,
+                        span,
+                    }),
+                    span,
+                ))
             }
-            if self.eat(&TokenKind::Comma).is_none() {
-                break;
+            "client" => {
+                let name = self.expect_ident()?;
+                let bases = self.parse_base_list();
+                let (items, end) = self.parse_client_body()?;
+                let span = start.merge(end);
+                Some(Spanned::new(
+                    TopItem::ClientTemplate(ClientTemplateDecl {
+                        name,
+                        bases,
+                        items,
+                        span,
+                    }),
+                    span,
+                ))
+            }
+            "flow" => {
+                let name = self.expect_ident()?;
+                self.expect(&TokenKind::LParen)?;
+                let mut params = Vec::new();
+                while !self.at(&TokenKind::RParen) && !self.is_eof() {
+                    if let Some(p) = self.expect_ident() {
+                        params.push(p);
+                    } else {
+                        break;
+                    }
+                    if self.eat(&TokenKind::Comma).is_none() {
+                        break;
+                    }
+                }
+                self.expect(&TokenKind::RParen)?;
+                let (steps, end) = self.parse_flow_steps_block()?;
+                let span = start.merge(end);
+                Some(Spanned::new(
+                    TopItem::FlowTemplate(FlowTemplateDecl {
+                        name,
+                        params,
+                        steps,
+                        span,
+                    }),
+                    span,
+                ))
+            }
+            other => {
+                self.diags.push(Diagnostic::error(
+                    "E010",
+                    format!(
+                        "expected `realm`, `client`, or `flow` after `template`, found `{other}`"
+                    ),
+                    kind.span,
+                ));
+                None
             }
         }
-        self.expect(&TokenKind::RParen)?;
-        let (steps, end) = self.parse_flow_steps_block()?;
-        Some(FlowTemplateDecl {
-            name,
-            params,
-            steps,
-            span: start.merge(end),
-        })
     }
 }

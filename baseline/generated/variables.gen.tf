@@ -23,11 +23,21 @@ variable "client_secrets" {
   description = "clientId => secret, pour chaque client confidentiel"
   type = map(string)
   sensitive = true
+
+  validation {
+    condition = alltrue([for k in ["forge-bot", "gitea", "grafana", "portainer", "victoriametrics", "wg-portal"] : contains(keys(var.client_secrets), k)])
+    error_message = "Missing required key(s) in client_secrets: forge-bot, gitea, grafana, portainer, victoriametrics, wg-portal."
+  }
 }
 
 variable "keycloak_url" {
   type = string
   default = "https://auth.acme.example"
+
+  validation {
+    condition = can(regex("^https?://", var.keycloak_url))
+    error_message = "Variable keycloak_url must be a valid http:// or https:// URL."
+  }
 }
 
 variable "partner_client_id" {

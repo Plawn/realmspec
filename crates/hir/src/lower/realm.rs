@@ -272,6 +272,47 @@ impl LowerCtx {
                 }
             }
         }
+
+        // Apply realm-level `client_secrets = var.<map>` convention to all user-declared
+        // confidential OIDC clients that did not specify an explicit `secret` (before auto-brokers
+        // are generated in `lower_cross_realm_idps`).
+        self.apply_realm_client_secrets();
+    }
+
+    fn apply_realm_client_secrets(&mut self) {
+        let realm_vars: Vec<(RealmName, VarName)> = self
+            .program
+            .realms
+            .iter()
+            .filter_map(|(rn, r)| {
+                r.client_secrets_var
+                    .as_ref()
+                    .map(|vn| (rn.clone(), vn.clone()))
+            })
+            .collect();
+
+        for (realm_name, var_name) in realm_vars {
+            let mut assigned_ids: Vec<String> = Vec::new();
+            if let Some(realm) = self.program.realms.get_mut(&realm_name) {
+                for client in realm.clients.values_mut() {
+                    if !client.public
+                        && client.secret.is_none()
+                        && (client.standard_flow || client.service_accounts)
+                    {
+                        client.secret = Some(HclExpr::VarIndex {
+                            var: var_name.clone(),
+                            index: Box::new(HclExpr::String(client.id.to_string())),
+                        });
+                        assigned_ids.push(client.id.to_string());
+                    }
+                }
+            }
+            if let Some(tf_var) = self.program.variables.get_mut(&var_name) {
+                for cid in assigned_ids {
+                    tf_var.required_keys.insert(cid);
+                }
+            }
+        }
     }
 
     fn lower_realm_decl(&mut self, decl: &RealmDecl) {
@@ -287,27 +328,65 @@ impl LowerCtx {
             );
         }
 
-        // Apply templates first
-        for tpl_ref in &decl.templates {
-            if let Some(tpl) = self.realm_templates.get(&tpl_ref.value).cloned() {
-                self.program
-                    .symbols
-                    .record_ref(&format!("template.realm.{}", tpl_ref.value), tpl_ref.span);
-                for item in &tpl.items {
-                    self.apply_realm_item(&name, item);
-                }
-            } else {
-                self.diags.push(Diagnostic::error(
-                    "E101",
-                    format!("unknown realm template `{}`", tpl_ref.value),
-                    tpl_ref.span,
-                ));
+        // Pre-pass: register realm-scoped `extern scope` / `extern claim` declarations
+        // before lowering clients/IdPs so order inside the realm does not matter.
+        for item in &decl.items {
+            match item {
+                RealmItem::ExternScope(e) => self.lower_extern_scope(Some(&name), e),
+                RealmItem::ExternClaim(e) => self.lower_extern_claim(Some(&name), e),
+                _ => {}
             }
         }
 
-        for item in &decl.items {
-            self.apply_realm_item(&name, item);
+        // Apply templates first (recursively supporting `template realm foo : bar`)
+        for tpl_ref in &decl.templates {
+            let mut visited = Vec::new();
+            self.apply_realm_template(&name, tpl_ref, &mut visited);
         }
+
+        for item in &decl.items {
+            if !matches!(item, RealmItem::ExternScope(_) | RealmItem::ExternClaim(_)) {
+                self.apply_realm_item(&name, item);
+            }
+        }
+    }
+
+    fn apply_realm_template(
+        &mut self,
+        realm_name: &str,
+        tpl_ref: &realmspec_source::Spanned<String>,
+        visited: &mut Vec<String>,
+    ) {
+        if visited.contains(&tpl_ref.value) {
+            self.diags.push(Diagnostic::error(
+                "E112",
+                format!(
+                    "cyclic realm template inheritance involving `{}`",
+                    tpl_ref.value
+                ),
+                tpl_ref.span,
+            ));
+            return;
+        }
+        let Some(tpl) = self.realm_templates.get(&tpl_ref.value).cloned() else {
+            self.diags.push(Diagnostic::error(
+                "E101",
+                format!("unknown realm template `{}`", tpl_ref.value),
+                tpl_ref.span,
+            ));
+            return;
+        };
+        self.program
+            .symbols
+            .record_ref(&format!("template.realm.{}", tpl_ref.value), tpl_ref.span);
+        visited.push(tpl_ref.value.clone());
+        for base in &tpl.bases {
+            self.apply_realm_template(realm_name, base, visited);
+        }
+        for item in &tpl.items {
+            self.apply_realm_item(realm_name, item);
+        }
+        visited.pop();
     }
 
     fn apply_realm_item(&mut self, realm_name: &str, item: &RealmItem) {
@@ -389,6 +468,8 @@ impl LowerCtx {
             RealmItem::Group(group) => self.lower_group(realm_name, None, group),
             RealmItem::Client(client) => self.lower_client(realm_name, client),
             RealmItem::ClientScope(scope) => self.lower_client_scope(realm_name, scope),
+            RealmItem::ExternScope(e) => self.lower_extern_scope(Some(realm_name), e),
+            RealmItem::ExternClaim(e) => self.lower_extern_claim(Some(realm_name), e),
             RealmItem::Flow(flow) => self.lower_flow(realm_name, flow),
             RealmItem::FlowBindings(block) => {
                 for attr in &block.attrs {
@@ -562,6 +643,50 @@ impl LowerCtx {
                     self.diags.push(Diagnostic::error(
                         "E105",
                         "`default_groups` must be a list of group references",
+                        attr.value.span,
+                    ));
+                }
+            }
+            Some(RealmAttr::ClientSecrets) => {
+                if let Expr::Path(p) = &attr.value.value
+                    && p.segments.len() == 2
+                    && p.first() == Some("var")
+                {
+                    let vname = &p.segments[1].value;
+                    if let Some(tf_var) = self.program.variables.get(vname.as_str()) {
+                        self.program
+                            .symbols
+                            .record_ref(&format!("var.{vname}"), p.span);
+                        let is_secret_map = matches!(
+                            &tf_var.var_type,
+                            VarType::Map(inner) if matches!(inner.as_ref(), VarType::Secret | VarType::Any)
+                        ) || matches!(tf_var.var_type, VarType::Any);
+                        if !is_secret_map {
+                            self.diags.push(
+                                Diagnostic::error(
+                                    "E105",
+                                    format!(
+                                        "`client_secrets` requires a `map(secret)` variable, but `var.{vname}` has type `{}`",
+                                        tf_var.var_type.display_dsl()
+                                    ),
+                                    attr.value.span,
+                                )
+                                .with_help(format!("declare `var {vname}: map(secret)`")),
+                            );
+                        } else if let Some(r) = self.program.realms.get_mut(realm_name) {
+                            r.client_secrets_var = Some(VarName::from(vname.clone()));
+                        }
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E103",
+                            format!("undeclared variable `var.{vname}`"),
+                            p.span,
+                        ));
+                    }
+                } else {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        "`client_secrets` must reference a `map(secret)` variable (e.g. `client_secrets = var.client_secrets`)",
                         attr.value.span,
                     ));
                 }

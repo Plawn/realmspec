@@ -4,7 +4,7 @@ use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{ClientAttr, ClientScopeAttr};
-use crate::catalogue::{extract_origin, is_builtin_scope};
+use crate::catalogue::extract_origin;
 use crate::ids::*;
 use crate::lower::LowerCtx;
 use crate::model::*;
@@ -24,80 +24,10 @@ impl LowerCtx {
 
         let mut client = Client::new(client_id.clone(), decl.span);
 
-        // Apply built-in archetypes and user-defined mixins in order
+        // Apply built-in archetypes and user-defined `template client` bases in order
         for base in &decl.bases {
-            match base.value.as_str() {
-                "web" => {
-                    client.public = false;
-                    client.standard_flow = true;
-                    client.post_logout_redirect_uris = vec!["+".to_string()];
-                    client.default_scopes = Some(vec![
-                        "web-origins".into(),
-                        "acr".into(),
-                        "roles".into(),
-                        "profile".into(),
-                        "basic".into(),
-                        "email".into(),
-                    ]);
-                }
-                "spa" => {
-                    client.public = true;
-                    client.pkce = Some("S256".to_string());
-                    client.standard_flow = true;
-                    client.post_logout_redirect_uris = vec!["+".to_string()];
-                    client.default_scopes = Some(vec![
-                        "web-origins".into(),
-                        "acr".into(),
-                        "roles".into(),
-                        "profile".into(),
-                        "basic".into(),
-                        "email".into(),
-                    ]);
-                }
-                "service" => {
-                    client.public = false;
-                    client.standard_flow = false;
-                    client.service_accounts = true;
-                    client.frontchannel_logout = true;
-                    client.redirect_uris = vec!["/*".to_string()];
-                    client.web_origins = vec!["/*".to_string()];
-                    client.web_origins_explicit = true;
-                    client.default_scopes = Some(vec![
-                        "web-origins".into(),
-                        "service_account".into(),
-                        "acr".into(),
-                        "roles".into(),
-                        "profile".into(),
-                        "basic".into(),
-                        "email".into(),
-                    ]);
-                }
-                "broker" => {
-                    client.public = false;
-                    client.standard_flow = true;
-                    client.implicit_flow = false;
-                    client.direct_access_grants = false;
-                    client.web_origins_explicit = true;
-                }
-                mixin_name => {
-                    if let Some(mixin) = self.client_mixins.get(mixin_name).cloned() {
-                        self.program
-                            .symbols
-                            .record_ref(&format!("mixin.client.{mixin_name}"), base.span);
-                        for item in &mixin.items {
-                            self.apply_client_item(realm_name, &mut client, item);
-                        }
-                    } else {
-                        self.diags.push(Diagnostic::error(
-                            "E101",
-                            format!(
-                                "unknown client archetype or mixin `{mixin_name}` (built-ins: `web`, `spa`, `service`, `broker`)"
-                            ),
-                            base.span,
-                        ));
-                    }
-                }
-            }
+            let mut visited = Vec::new();
+            self.apply_client_base(realm_name, &mut client, base, &mut visited);
         }
 
         for item in &decl.items {
@@ -227,6 +157,7 @@ impl LowerCtx {
                 },
                 ClientItem::Map(m) => {
                     self.lower_protocol_mapper(
+                        realm_name,
                         m,
                         &mut scope.realm_role_mappers,
                         &mut scope.client_role_mappers,
@@ -265,6 +196,100 @@ impl LowerCtx {
         }
     }
 
+    fn apply_client_base(
+        &mut self,
+        realm_name: &str,
+        client: &mut Client,
+        base: &realmspec_source::Spanned<String>,
+        visited: &mut Vec<String>,
+    ) {
+        match base.value.as_str() {
+            "web" => {
+                client.public = false;
+                client.standard_flow = true;
+                client.post_logout_redirect_uris = vec!["+".to_string()];
+                client.default_scopes = Some(vec![
+                    "web-origins".into(),
+                    "acr".into(),
+                    "roles".into(),
+                    "profile".into(),
+                    "basic".into(),
+                    "email".into(),
+                ]);
+            }
+            "spa" => {
+                client.public = true;
+                client.pkce = Some("S256".to_string());
+                client.standard_flow = true;
+                client.post_logout_redirect_uris = vec!["+".to_string()];
+                client.default_scopes = Some(vec![
+                    "web-origins".into(),
+                    "acr".into(),
+                    "roles".into(),
+                    "profile".into(),
+                    "basic".into(),
+                    "email".into(),
+                ]);
+            }
+            "service" => {
+                client.public = false;
+                client.standard_flow = false;
+                client.service_accounts = true;
+                client.frontchannel_logout = true;
+                client.redirect_uris = vec!["/*".to_string()];
+                client.web_origins = vec!["/*".to_string()];
+                client.web_origins_explicit = true;
+                client.default_scopes = Some(vec![
+                    "web-origins".into(),
+                    "service_account".into(),
+                    "acr".into(),
+                    "roles".into(),
+                    "profile".into(),
+                    "basic".into(),
+                    "email".into(),
+                ]);
+            }
+            "broker" => {
+                client.public = false;
+                client.standard_flow = true;
+                client.implicit_flow = false;
+                client.direct_access_grants = false;
+                client.web_origins_explicit = true;
+            }
+            tpl_name => {
+                if visited.contains(&base.value) {
+                    self.diags.push(Diagnostic::error(
+                        "E112",
+                        format!("cyclic client template inheritance involving `{tpl_name}`"),
+                        base.span,
+                    ));
+                    return;
+                }
+                if let Some(tpl) = self.client_templates.get(tpl_name).cloned() {
+                    self.program
+                        .symbols
+                        .record_ref(&format!("template.client.{tpl_name}"), base.span);
+                    visited.push(base.value.clone());
+                    for parent in &tpl.bases {
+                        self.apply_client_base(realm_name, client, parent, visited);
+                    }
+                    for item in &tpl.items {
+                        self.apply_client_item(realm_name, client, item);
+                    }
+                    visited.pop();
+                } else {
+                    self.diags.push(Diagnostic::error(
+                        "E101",
+                        format!(
+                            "unknown client archetype or template `{tpl_name}` (built-ins: `web`, `spa`, `service`, `broker`, `saml`)"
+                        ),
+                        base.span,
+                    ));
+                }
+            }
+        }
+    }
+
     fn apply_client_item(&mut self, realm_name: &str, client: &mut Client, item: &ClientItem) {
         match item {
             ClientItem::Attr(attr) => self.apply_client_attr(realm_name, client, attr),
@@ -300,6 +325,7 @@ impl LowerCtx {
             }
             ClientItem::Map(m) => {
                 self.lower_protocol_mapper(
+                    realm_name,
                     m,
                     &mut client.realm_role_mappers,
                     &mut client.client_role_mappers,
@@ -326,7 +352,13 @@ impl LowerCtx {
             Some(ClientAttr::Secret) => {
                 client.secret = match &attr.value.value {
                     Expr::None => None,
-                    _ => Some(self.lower_hcl_expr(&attr.value, &HashMap::new())),
+                    _ => {
+                        self.check_secret_var_expr(
+                            &attr.value,
+                            &format!("`client \"{}\".secret`", client.id),
+                        );
+                        Some(self.lower_hcl_expr(&attr.value, &HashMap::new()))
+                    }
                 };
             }
             Some(ClientAttr::Pkce) => {
@@ -366,6 +398,9 @@ impl LowerCtx {
                                 }
                             }
                         }
+                        AssignOp::Remove => {
+                            client.redirect_uris.retain(|s| !list.contains(s));
+                        }
                     }
                 }
             }
@@ -383,6 +418,9 @@ impl LowerCtx {
                                 }
                             }
                         }
+                        AssignOp::Remove => {
+                            client.web_origins.retain(|s| !list.contains(s));
+                        }
                     }
                 }
             }
@@ -397,24 +435,16 @@ impl LowerCtx {
                                 }
                             }
                         }
+                        AssignOp::Remove => {
+                            client
+                                .post_logout_redirect_uris
+                                .retain(|s| !list.contains(s));
+                        }
                     }
                 }
             }
             Some(ClientAttr::DefaultScopes) => {
-                if let Some(list) = self.expect_string_list(&attr.value) {
-                    if let Expr::List(items) = &attr.value.value {
-                        for it in items {
-                            if let Expr::String(s) = &it.value {
-                                if !is_builtin_scope(s) {
-                                    self.program.symbols.record_ref(
-                                        &format!("realm.{realm_name}.client_scope.{s}"),
-                                        it.span,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    let scopes: Vec<ScopeName> = list.into_iter().map(ScopeName::from).collect();
+                if let Some(scopes) = self.resolve_scope_list(realm_name, &attr.value) {
                     match attr.op {
                         AssignOp::Set => client.default_scopes = Some(scopes),
                         AssignOp::Append => {
@@ -425,24 +455,16 @@ impl LowerCtx {
                                 }
                             }
                         }
+                        AssignOp::Remove => {
+                            if let Some(target) = client.default_scopes.as_mut() {
+                                target.retain(|s| !scopes.contains(s));
+                            }
+                        }
                     }
                 }
             }
             Some(ClientAttr::OptionalScopes) => {
-                if let Some(list) = self.expect_string_list(&attr.value) {
-                    if let Expr::List(items) = &attr.value.value {
-                        for it in items {
-                            if let Expr::String(s) = &it.value {
-                                if !is_builtin_scope(s) {
-                                    self.program.symbols.record_ref(
-                                        &format!("realm.{realm_name}.client_scope.{s}"),
-                                        it.span,
-                                    );
-                                }
-                            }
-                        }
-                    }
-                    let scopes: Vec<ScopeName> = list.into_iter().map(ScopeName::from).collect();
+                if let Some(scopes) = self.resolve_scope_list(realm_name, &attr.value) {
                     match attr.op {
                         AssignOp::Set => client.optional_scopes = Some(scopes),
                         AssignOp::Append => {
@@ -451,6 +473,11 @@ impl LowerCtx {
                                 if !target.contains(&s) {
                                     target.push(s);
                                 }
+                            }
+                        }
+                        AssignOp::Remove => {
+                            if let Some(target) = client.optional_scopes.as_mut() {
+                                target.retain(|s| !scopes.contains(s));
                             }
                         }
                     }

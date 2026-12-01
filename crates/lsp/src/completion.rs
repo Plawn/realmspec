@@ -1,10 +1,11 @@
 use realmspec_hir::catalogue::{
-    AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS, VAR_TYPES,
+    AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS,
+    STANDARD_OIDC_CLAIMS, VAR_TYPES,
 };
 use realmspec_hir::{Realm, SymbolKind, specs_for_block};
 
 use crate::context::{
-    enclosing_assign_attr, enclosing_context, extract_prefix_before_cursor, is_in_comment,
+    enclosing_context, enclosing_list_assign_attr, extract_prefix_before_cursor, is_in_comment,
     is_inside_string,
 };
 use crate::protocol::{CompletionItem, CompletionItemKind, TextDocumentPositionParams};
@@ -59,11 +60,46 @@ impl LspServer {
                 items.push(CompletionItem {
                     label: v.name.as_str().to_string(),
                     kind: CompletionItemKind::Variable,
-                    detail: Some(v.var_type.clone()),
+                    detail: Some(v.var_type.display_dsl()),
                     documentation: v.description.clone(),
                 });
             }
             return items;
+        }
+
+        // `var.<map_var>.<cursor>` -> suggest known map keys and confidential client IDs
+        if let Some(after_var) = prefix.rsplit("var.").next()
+            && after_var.ends_with('.')
+            && after_var.matches('.').count() == 1
+        {
+            let vname = after_var.trim_end_matches('.');
+            if let Some(v) = snap.program.variables.get(vname)
+                && v.var_type.is_map()
+            {
+                let mut seen = std::collections::BTreeSet::new();
+                for k in &v.required_keys {
+                    seen.insert(k.clone());
+                    items.push(CompletionItem {
+                        label: k.clone(),
+                        kind: CompletionItemKind::Property,
+                        detail: Some(format!("key of `var.{vname}`")),
+                        documentation: None,
+                    });
+                }
+                for r in snap.program.realms.values() {
+                    for c in r.clients.values() {
+                        if !c.public && seen.insert(c.id.to_string()) {
+                            items.push(CompletionItem {
+                                label: c.id.to_string(),
+                                kind: CompletionItemKind::Property,
+                                detail: Some(format!("client ID in realm `{}`", r.name)),
+                                documentation: c.name.clone(),
+                            });
+                        }
+                    }
+                }
+                return items;
+            }
         }
 
         if prefix.ends_with("realm.") {
@@ -149,6 +185,25 @@ impl LspServer {
         }
 
         if prefix.trim_end().ends_with(':') {
+            // `var <name>: <cursor>` -> strongly-typed variable types
+            if prefix.trim_start().starts_with("var ") {
+                for (ty, doc) in VAR_TYPES {
+                    let insert = match *ty {
+                        "map" => "map(secret)".to_string(),
+                        "list" | "set" => format!("{ty}(string)"),
+                        "object" => "object({ key = string })".to_string(),
+                        "tuple" => "tuple([string, number])".to_string(),
+                        _ => (*ty).to_string(),
+                    };
+                    items.push(CompletionItem {
+                        label: insert,
+                        kind: CompletionItemKind::TypeParameter,
+                        detail: Some("RealmSpec variable type".to_string()),
+                        documentation: Some((*doc).to_string()),
+                    });
+                }
+                return items;
+            }
             if prefix.trim_start().starts_with("idp ") {
                 for (kind, doc) in IDP_PROVIDER_KINDS {
                     items.push(CompletionItem {
@@ -171,7 +226,7 @@ impl LspServer {
             for sym in &snap.program.symbols.symbols {
                 if matches!(
                     sym.kind,
-                    SymbolKind::RealmTemplate | SymbolKind::ClientMixin
+                    SymbolKind::RealmTemplate | SymbolKind::ClientTemplate
                 ) {
                     let short = sym
                         .qualified_name
@@ -189,52 +244,85 @@ impl LspServer {
             return items;
         }
 
-        // Inside `var "..." { type = <cursor> }` -> offer OpenTofu variable types
-        if block.as_deref() == Some("var")
-            && prefix.trim_start().starts_with("type")
-            && prefix.contains('=')
-        {
-            for (ty, doc) in VAR_TYPES {
-                let insert = match *ty {
-                    "map" | "list" | "set" => format!("{ty}(string)"),
-                    "object" => "object({ key = string })".to_string(),
-                    "tuple" => "tuple([string, number])".to_string(),
-                    _ => (*ty).to_string(),
-                };
+        // Inside a quoted string -> no symbol completion
+        if is_inside_string(&file.text, offset) {
+            return items;
+        }
+
+        // After `claim ` -> offer standard OIDC claims and declared `extern claim` symbols
+        if prefix.trim_end().ends_with("claim") || prefix.ends_with("claim ") {
+            for (claim, doc) in STANDARD_OIDC_CLAIMS {
                 items.push(CompletionItem {
-                    label: insert,
-                    kind: CompletionItemKind::TypeParameter,
-                    detail: Some("OpenTofu variable type".to_string()),
+                    label: (*claim).to_string(),
+                    kind: CompletionItemKind::Constant,
+                    detail: Some("standard OIDC claim".to_string()),
                     documentation: Some((*doc).to_string()),
                 });
+            }
+            for ext in snap.program.extern_claims.values() {
+                items.push(CompletionItem {
+                    label: ext.name.clone(),
+                    kind: CompletionItemKind::Constant,
+                    detail: Some(format!("extern claim (\"{}\")", ext.wire_name)),
+                    documentation: ext.doc.clone(),
+                });
+            }
+            for r in &target_realms {
+                for ext in r.extern_claims.values() {
+                    items.push(CompletionItem {
+                        label: ext.name.clone(),
+                        kind: CompletionItemKind::Constant,
+                        detail: Some(format!(
+                            "extern claim in `{}` (\"{}\")",
+                            r.name, ext.wire_name
+                        )),
+                        documentation: ext.doc.clone(),
+                    });
+                }
             }
             return items;
         }
 
-        // Inside a quoted string -> only offer OIDC scopes when editing scope attributes
-        if is_inside_string(&file.text, offset) {
-            let assign_attr = enclosing_assign_attr(&file.text, offset);
-            if matches!(
-                assign_attr.as_deref(),
-                Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
-            ) {
-                for (scope, doc) in BUILTIN_OIDC_SCOPES {
+        // Inside `default_scopes = [ ... ]` / `optional_scopes = [ ... ]` -> offer bare scope symbols
+        if matches!(
+            enclosing_list_assign_attr(&file.text, offset).as_deref(),
+            Some("default_scopes" | "optional_scopes" | "scopes.default" | "scopes.optional")
+        ) {
+            for (scope, doc) in BUILTIN_OIDC_SCOPES {
+                items.push(CompletionItem {
+                    label: (*scope).to_string(),
+                    kind: CompletionItemKind::Constant,
+                    detail: Some("built-in OIDC scope".to_string()),
+                    documentation: Some((*doc).to_string()),
+                });
+            }
+            for ext in snap.program.extern_scopes.values() {
+                items.push(CompletionItem {
+                    label: ext.name.clone(),
+                    kind: CompletionItemKind::Constant,
+                    detail: Some(format!("extern scope (\"{}\")", ext.wire_name)),
+                    documentation: ext.doc.clone(),
+                });
+            }
+            for r in &target_realms {
+                for scope_name in r.client_scopes.keys() {
                     items.push(CompletionItem {
-                        label: (*scope).to_string(),
+                        label: scope_name.as_str().to_string(),
                         kind: CompletionItemKind::Constant,
-                        detail: Some("built-in OIDC scope".to_string()),
-                        documentation: Some((*doc).to_string()),
+                        detail: Some(format!("custom client_scope in `{}`", r.name)),
+                        documentation: None,
                     });
                 }
-                for r in target_realms {
-                    for scope_name in r.client_scopes.keys() {
-                        items.push(CompletionItem {
-                            label: scope_name.as_str().to_string(),
-                            kind: CompletionItemKind::Constant,
-                            detail: Some(format!("custom client_scope in `{}`", r.name)),
-                            documentation: None,
-                        });
-                    }
+                for ext in r.extern_scopes.values() {
+                    items.push(CompletionItem {
+                        label: ext.name.clone(),
+                        kind: CompletionItemKind::Constant,
+                        detail: Some(format!(
+                            "extern scope in `{}` (\"{}\")",
+                            r.name, ext.wire_name
+                        )),
+                        documentation: ext.doc.clone(),
+                    });
                 }
             }
             return items;
@@ -273,7 +361,7 @@ impl LspServer {
 
 fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'static str)] {
     match block {
-        Some("client" | "mixin") => &[
+        Some("client" | "template_client") => &[
             ("roles", "Declare client-scoped roles"),
             (
                 "map",
@@ -293,7 +381,7 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
         Some("idp") => &[
             (
                 "map",
-                "Map IdP claim to a group or role (`map claim \"...\" == ... -> group.x`)",
+                "Map IdP claim or source realm group (`map realm.core.group.x -> group.y` or `map claim roles == ... -> role.x`)",
             ),
             ("hcl", "Verbatim balanced-brace HCL escape hatch"),
         ],
@@ -328,7 +416,7 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
             ("disabled", "Disabled step (`DISABLED`)"),
             ("subflow", "Nested authentication subflow"),
         ],
-        Some("realm" | "template") => &[
+        Some("realm" | "template_realm" | "template") => &[
             (
                 "tokens",
                 "Token and SSO session lifespans (`5m`, `14d`, `60d`)",
@@ -344,6 +432,10 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
             ("group", "Declare a group tree with role bindings"),
             ("client", "Declare an OIDC or SAML client"),
             ("client_scope", "Declare a reusable OIDC client scope"),
+            (
+                "extern",
+                "Declare an external OIDC scope or JWT claim (`extern scope ...` / `extern claim ...`)",
+            ),
             ("flow", "Declare an authentication flow"),
             ("flow_bindings", "Bind default realm authentication flows"),
             ("required_action", "Configure a realm required action"),
@@ -374,10 +466,18 @@ fn child_keywords_for_block(block: Option<&str>) -> &'static [(&'static str, &'s
         ],
         None => &[
             ("provider", "Configure `provider keycloak`"),
-            ("var", "Declare an OpenTofu input variable"),
-            ("template", "Declare a reusable `template realm <name>`"),
-            ("mixin", "Declare a reusable `mixin client <name>`"),
-            ("flow", "Declare a reusable `flow template <name>(...)`"),
+            (
+                "var",
+                "Declare a typed input variable (`var name: type [= default]`)",
+            ),
+            (
+                "extern",
+                "Declare an external OIDC scope or JWT claim (`extern scope` / `extern claim`)",
+            ),
+            (
+                "template",
+                "Declare a reusable template (`template realm`, `template client`, `template flow`)",
+            ),
             ("realm", "Declare a Keycloak realm"),
             (
                 "moved",

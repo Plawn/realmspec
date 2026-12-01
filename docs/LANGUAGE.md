@@ -18,7 +18,7 @@ realmspec build <path> -o <out> --clean   # Emit deterministic `*.gen.tf` files
 ```
 
 Key properties of RealmSpec:
-- **Multi-file workspace**: Passing a directory compiles all `*.realm` files recursively in sorted order into a single shared namespace (templates, mixins, flow templates, `var.*`, and cross-realm `realm.<name>` references work across files without explicit imports).
+- **Multi-file workspace**: Passing a directory compiles all `*.realm` files recursively in sorted order into a single shared namespace (templates, `extern` symbols, `var.*`, and cross-realm `realm.<name>` references work across files without explicit imports).
 - **One file per realm**: `realmspec build` emits `providers.gen.tf`, `variables.gen.tf`, `<realm>.gen.tf` (one per realm), plus `migrations.gen.tf` and `raw.gen.tf` when top-level `moved`/`import`/`hcl` blocks are present.
 - **100% provider coverage**: Anything not covered by native syntax can use balanced-brace `hcl { ... }` (injected into the enclosing resource) or `hcl_resource { ... }` (emitted as a sibling HCL resource).
 
@@ -26,23 +26,24 @@ Key properties of RealmSpec:
 
 ## 2. Lexical Rules, Types & Operators
 
-- **Comments**: `# line comment` or `// line comment`.
+- **Comments**: `# line comment`, `// line comment`, and `/// doc comment` (attached to `var` / `extern` declarations; compiles to `description` on OpenTofu variables).
 - **Identifiers**: ASCII letters, digits, `_`, `-` (hyphens are allowed in identifiers, e.g. `grafana-admin`, `client-roles`).
 - **Strings**: `"..."` with `\"`, `\\`, `\n`, `\t`. Supports `${...}` interpolation inside HCL expressions (e.g. `"https://${var.domain}/callback"`).
 - **Booleans / Null / None**: `true`, `false`, `none` (used for `theme = none`, `pkce = none`, `all_group = none`).
 - **Integers**: `6`, `30`, `587`, `1000`.
 - **Durations**: `<int><unit>` where unit is `s` (seconds), `m` (minutes), `h` (hours), `d` (days). Automatically converted to Keycloak's Go-style duration string (`14d` -> `"336h0m0s"`, `5m` -> `"5m0s"`) or seconds where Keycloak expects an integer (`otp_policy.period`, `brute_force.*`, `events.expiration`).
 - **Lists & Maps**: `["a", "b"]`, `{ key = "value", other = "x" }`.
-- **Expressions**: `var.<name>`, `var.<name>["key"]`, `!expr`, `a && b`, `a || b`, `a == b`, `a != b`.
+- **Expressions**: `var.<name>`, `var.<map>.<key>` (or `var.<map>["key"]`), `!expr`, `a && b`, `a || b`, `a == b`, `a != b`.
 - **Assignment operators**:
-  - `=` replaces the attribute value (overrides template/mixin/archetype defaults).
-  - `+=` appends to list attributes inherited from an archetype or mixin (e.g. `redirect += [...]`, `default_scopes += [...]`, `optional_scopes += [...]`, `origins += [...]`).
+  - `=` replaces the attribute value (overrides template/archetype defaults).
+  - `+=` appends to list attributes inherited from an archetype or template (e.g. `redirect += [...]`, `default_scopes += [...]`, `optional_scopes += [...]`, `origins += [...]`).
+  - `-=` removes items from inherited list attributes (e.g. `default_scopes -= [web-origins, acr]`).
 
 ### Reference Path Conventions
 
 | Prefix | Meaning | Example |
 |---|---|---|
-| `var.<name>` | OpenTofu input variable declared via `var "<name>"` | `var.client_secrets["app"]` |
+| `var.<name>` | Strongly-typed input variable (`var <name>: <type>`) | `var.client_secrets.app` |
 | `role.<name>` | Realm role in current realm | `role.admin` |
 | `client.<id>` | Client in current realm | `client.grafana` |
 | `client.<id>.role.<name>` | Client-scoped role in current realm | `client.api.role.writer` |
@@ -71,27 +72,19 @@ provider keycloak {
   password         = var.keycloak_admin_password
 }
 
-var "keycloak_url" {
-  type        = string
-  description = "Base URL of the Keycloak server"
-}
-
-var "keycloak_admin_user" {
-  type    = string
-  default = "admin"
-}
-
-var "keycloak_admin_password" {
-  type      = string
-  sensitive = true
-}
+/// Base URL of the Keycloak server
+var keycloak_url: url
+var keycloak_admin_user: string = "admin"
+var keycloak_admin_password: secret
 
 # realmspec:allow(W401)
-var "client_secrets" {
-  type      = map(string)
-  sensitive = true
-  default   = {}
-}
+var client_secrets: map(secret)
+
+# External OIDC scope or JWT claim with custom wire name (zero bare strings at call sites)
+# realmspec:allow(W402)
+extern scope read_org = "read:org"
+# realmspec:allow(W402)
+extern claim acme_roles = "https://acme.example/roles"
 
 # Reusable realm template (applied via `realm "name" : standard { ... }`)
 template realm standard {
@@ -110,13 +103,13 @@ template realm standard {
   }
 }
 
-# Reusable client mixin (applied via `client "id" : spa, local_dev { ... }`)
-mixin client local_dev {
+# Reusable client template (applied via `client "id" : spa, local_dev { ... }` or `: local_spa`)
+template client local_dev {
   redirect += ["http://localhost:3000/*"]
 }
 
 # Reusable parameterized flow template
-flow template role_gate(role_ref, error_msg) {
+template flow role_gate(role_ref, error_msg) {
   required auth.cookie
   alternative subflow "forms" {
     required auth.username_password
@@ -132,7 +125,7 @@ realm "demo" : standard {
 }
 ```
 
-> **Note on `var` types**: Both primitive types (`string`, `bool`, `number`, `any`) and collection/structural types (`map(string)`, `list(string)`, `set(string)`, `object({ host = string, port = number })`, `tuple([string, bool])`) are written unquoted. (Quoted strings like `"map(string)"` remain accepted for backwards compatibility.)
+> **Note on strong `var` types**: Supported types include domain types (`secret`, `url`, `email`, `duration`), primitives (`string`, `bool`, `number`, `any`), and collections/structural types (`map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })`, `tuple([string, bool])`). `secret` / `map(secret)` automatically emit `sensitive = true` and are enforced statically on secret/password fields; `url`, `email`, and statically indexed `map(...)` variables automatically emit OpenTofu `validation` blocks.
 
 ---
 
@@ -200,28 +193,26 @@ realm "acme" {
 
 ## 5. Clients (OIDC & SAML), Scopes & Protocol Mappers
 
-### Client Archetypes (`client "<id>" : <archetype> [, <mixin>...]`)
+### Client Archetypes (`client "<id>" : <archetype> [, <template>...]`)
 
 | Archetype | Public | Standard Flow | Service Accounts | PKCE | Typical Use |
 |---|---|---|---|---|---|
-| `web` | `false` | `true` | `false` | `S256` | Confidential server-side web app (requires `secret`) |
+| `web` | `false` | `true` | `false` | `S256` | Confidential server-side web app (requires `secret` or realm `client_secrets`) |
 | `spa` | `true` | `true` | `false` | `S256` | Browser SPA / mobile / CLI (never set `secret` -> `W202`) |
 | `service` | `false` | `false` | `true` | `none` | Machine-to-machine `client_credentials` backend |
 | `broker` | `false` | `true` | `false` | `S256` | Cross-realm broker client |
 | `saml` | — | — | — | — | SAML 2.0 Service Provider (`keycloak_saml_client`) |
 
 ### Automatic Client Behaviors
-1. **`web_origins` auto-derivation**: If `origins` is omitted, RealmSpec extracts unique `scheme://host[:port]` origins from `redirect` (ignoring wildcards like `urn:*`). Set `origins = [...]` or `origins += [...]` to override/extend.
-2. **Scope conflict prevention (`E201`)**: A scope cannot appear in both `default_scopes` and `optional_scopes`.
-3. **Scope validation (`E206`)**: Every scope name must be either a built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `web-origins`, `acr`, `basic`, `microprofile-jwt`, `address`, `phone`, `offline_access`, `organization`, `service_account`) or declared via `client_scope "<name>"` in the same realm.
+1. **`web_origins` auto-derivation**: If `origins` is omitted, RealmSpec extracts unique `scheme://host[:port]` origins from `redirect` (ignoring wildcards like `urn:*`). Set `origins = [...]`, `origins += [...]`, or `origins -= [...]` to override/adjust.
+2. **Realm-level `client_secrets`**: Setting `client_secrets = var.client_secrets` on a `realm` or `template realm` automatically wires `secret = var.client_secrets.<client_id>` for every confidential client that doesn't specify an explicit `secret`, and emits a key-presence `validation` block in `variables.gen.tf`.
+3. **Scope conflict prevention (`E201`)**: A scope cannot appear in both `default_scopes` and `optional_scopes`.
+4. **Typed scope validation (`E206`)**: Scopes are bare symbols (never strings). Every scope symbol must be either a built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `web-origins`, `acr`, `basic`, `microprofile-jwt`, `address`, `phone`, `offline_access`, `organization`, `service_account`), declared via `client_scope "<name>"` in the same realm, or declared via `extern scope <alias> [= "<wire>"]`.
 
 ### Complete OIDC Client, `client_scope`, Mappers & Authorization (UMA)
 
 ```realmspec
-var "api_secret" {
-  type      = string
-  sensitive = true
-}
+var api_secret: secret
 
 realm "apps" {
   roles {
@@ -234,8 +225,8 @@ realm "apps" {
     include_in_token_scope = true
     gui_order              = 10
 
-    map user_attribute "tenant_id" -> claim "tenant_id" (id, access, userinfo)
-    map hardcoded "acme"           -> claim "org"       (access)
+    map user_attribute "tenant_id" -> claim tenant_id (id, access, userinfo)
+    map hardcoded "acme"           -> claim org       (access)
   }
 
   client "api" : service {
@@ -276,14 +267,14 @@ realm "apps" {
     root_url        = "https://app.example.com"
     redirect        = ["https://app.example.com/*"]
     post_logout     = ["+"]
-    default_scopes  = ["profile", "email", "roles", "tenant"]
-    optional_scopes = ["offline_access"]
+    default_scopes  = [profile, email, roles, tenant]
+    optional_scopes = [offline_access]
     audience        = client.api
 
-    map realm_roles                -> claim "roles"  (id, access, userinfo)
-    map client_roles               -> claim "c_roles" (client = "api", access)
-    map groups                     -> claim "groups" (full_path = false, id, access)
-    map user_property "email"      -> claim "mail"   (id)
+    map realm_roles                -> claim roles   (id, access, userinfo)
+    map client_roles               -> claim c_roles (client = "api", access)
+    map groups                     -> claim groups  (full_path = false, id, access)
+    map user_property "email"      -> claim mail    (id)
   }
 
   client "legacy-sp" : saml {
@@ -299,12 +290,13 @@ realm "apps" {
 ```
 
 **Mapper syntax**:
-- `map realm_roles -> claim "<name>" [(options...)]`
-- `map client_roles -> claim "<name>" [(client = "<id>", ...)]`
-- `map groups -> claim "<name>" [(full_path = true|false, ...)]`
-- `map user_attribute "<attr>" -> claim "<name>" [(multivalued = true|false, aggregate_attributes = true|false, type = "String", ...)]`
-- `map user_property "<prop>" -> claim "<name>" [(type = "String", ...)]`
-- `map hardcoded "<val>" -> claim "<name>" [(type = "String", ...)]`
+- `map realm_roles -> claim <symbol> [(options...)]`
+- `map client_roles -> claim <symbol> [(client = "<id>", ...)]`
+- `map groups -> claim <symbol> [(full_path = true|false, ...)]`
+- `map user_attribute "<attr>" -> claim <symbol> [(multivalued = true|false, aggregate_attributes = true|false, type = "String", ...)]`
+- `map user_property "<prop>" -> claim <symbol> [(type = "String", ...)]`
+- `map hardcoded "<val>" -> claim <symbol> [(type = "String", ...)]`
+- For non-identifier JWT claim names (e.g. URIs), declare `extern claim my_claim = "https://acme.example/roles"` and reference `claim my_claim`.
 - Flags: `id`, `access`, `userinfo` (if none are given, all 3 default to `true`). Optional `name = "<custom mapper name>"`.
 
 ---
@@ -312,12 +304,9 @@ realm "apps" {
 ## 6. Authentication Flows, `flow_bindings` & `access_gate`
 
 ```realmspec
-var "enforce_gates" {
-  type    = bool
-  default = true
-}
+var enforce_gates: bool = true
 
-flow template app_gate(role_ref, app_label) {
+template flow app_gate(role_ref, app_label) {
   required auth.cookie
   alternative subflow "login" {
     required auth.username_password
@@ -373,15 +362,8 @@ realm "gated" {
 ## 7. Identity Providers (Intra-Instance, External OIDC, Social, SAML)
 
 ```realmspec
-var "github_secret" {
-  type      = string
-  sensitive = true
-}
-
-var "ext_secret" {
-  type      = string
-  sensitive = true
-}
+var github_secret: secret
+var ext_secret: secret
 
 realm "hub" {
   group "tenant-admins" {}
@@ -406,7 +388,7 @@ realm "spoke" {
     trust_email              = true
     allow_from_source_groups = [realm.hub.group.tenant-admins]
 
-    map claim "groups" == realm.hub.group.tenant-admins -> group.admins (sync = force)
+    map realm.hub.group.tenant-admins -> group.admins (sync = force)
   }
 
   # 2. External OIDC IdP (`issuer` auto-derives authorization/token/userinfo/logout/jwks URLs)
@@ -417,7 +399,7 @@ realm "spoke" {
     secret       = var.ext_secret
     sync         = force
 
-    map claim "role" == "admin" -> role.spoke-admin (sync = force)
+    map claim role == "admin" -> role.spoke-admin (sync = force)
   }
 
   # 3. Social IdP (: github | : google | : gitlab | : microsoft)
@@ -427,7 +409,7 @@ realm "spoke" {
     secret       = var.github_secret
     sync         = import
 
-    map claim "org" == "acme" -> role.contributor (sync = force)
+    map claim org == "acme" -> role.contributor (sync = force)
   }
 
   # 4. SAML 2.0 IdP
@@ -445,20 +427,9 @@ realm "spoke" {
 ## 8. Security Policies, SMTP, Events, User Profile, Localization & Directory
 
 ```realmspec
-var "smtp_password" {
-  type      = string
-  sensitive = true
-}
-
-var "ldap_password" {
-  type      = string
-  sensitive = true
-}
-
-var "seed_password" {
-  type      = string
-  sensitive = true
-}
+var smtp_password: secret
+var ldap_password: secret
+var seed_password: secret
 
 realm "enterprise" {
   verify_email = true
@@ -641,15 +612,17 @@ hcl in realm.demo {
 
 | Code | Severity | Meaning & Fix |
 |---|---|---|
-| `E101` | error | Unknown template, mixin, flow template, or client archetype |
+| `E101` | error | Unknown template (`realm`, `client`, `flow`) or client archetype |
 | `E102` | error | Duplicate top-level declaration |
 | `E103` | error | Unresolved reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `var.*`) |
 | `E104` | error | Unknown flow authenticator or unknown authenticator parameter |
+| `E105` | error | Invalid value type (e.g. non-`secret` var in secret field, invalid `url` default, string in `default_scopes`) |
 | `E111` | error | `smtp` block missing required `host` or `from` |
+| `E112` | error | Cyclic template inheritance (`template realm` or `template client`) |
 | `E201` | error | Scope present in both `default_scopes` and `optional_scopes` — remove from one |
 | `E203` | error | Cross-realm IdP references an undeclared source realm |
 | `E205` | error | `audience = client.<id>` references an unknown client |
-| `E206` | error | Unknown OIDC scope (neither built-in nor declared via `client_scope`) |
+| `E206` | error | Unknown OIDC scope (not built-in, `client_scope`, or `extern scope`) |
 | `E207` | error | Cyclic composite role inheritance |
 | `W101` | warning | Unknown attribute in a block (includes Levenshtein "did you mean ...?" hint) |
 | `W102` | warning | Unknown protocol mapper flag or option |
@@ -657,7 +630,7 @@ hcl in realm.demo {
 | `W203` | warning | `service_account_roles` set while `service_accounts = false` — enable `service_accounts = true` or use `: service` |
 | `W204` | warning | IdP maps users to a group with `builtin.realm-management.*` while `allow_admin_role_mapping = false` |
 | `W205` | warning | Realm sets `verify_email = true` without an `smtp { ... }` block |
-| `W301` | warning | Hardcoded secret/password literal instead of a sensitive `var.*` |
+| `W301` | warning | Hardcoded secret/password literal instead of a `var <name>: secret` |
 | `W302` | warning | Dangerous global wildcard (`*`, `http://*`, `https://*`) in `redirect` or `origins` |
 | `W303` | warning | Realm disables TLS (`ssl = none`) |
 | `W304` | warning | Public client disables PKCE (`pkce = none`) |
@@ -666,17 +639,18 @@ hcl in realm.demo {
 | `W307` | warning | `smtp` configured without `starttls = true` or `ssl = true` |
 | `W308` | warning | Inconsistent `tokens` durations (`access > session_idle` or `session_idle > session_max`) |
 | `W309` | warning | Self-registration (`registration = true`) without `verify_email = true` |
-| `W310` | warning | Confidential client omits `secret` |
+| `W310` | warning | Confidential client omits `secret` (or realm `client_secrets`) |
 | `W401` | warning | Variable `var` declared but never referenced |
-| `W402` | warning | `client_scope` or `flow` declared but never referenced |
+| `W402` | warning | `client_scope`, `flow`, `extern scope`, or `extern claim` declared but never referenced |
 | `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an IdP granting `realm-management.*` |
 
 > **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `# realmspec:allow(W305)` above a declaration (or `# realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.
 
 ### Top Pitfalls to Avoid
 1. **Do NOT use `=` inside `roles { ... }`** — write `admin "Description"`, not `admin = "Description"`.
-2. **Do NOT put `offline_access` (or any scope) in both `default_scopes` and `optional_scopes`** (`E201`).
-3. **Do NOT set `secret` on `: spa` clients** (`W202`).
-4. **Do NOT declare `builtin.*` roles manually** — just reference `builtin.realm-management.realm-admin` directly.
-5. **Do NOT invent attribute names** — check `realmspec schema --block <name>` and run `realmspec check --deny-warnings` (any typo triggers `W101` with a suggestion).
-6. **Use native HCL type expressions in `var`** (`type = string`, `type = map(string)`, `type = list(string)`).
+2. **Do NOT quote OIDC scopes or claim names** — write `default_scopes = [profile, email]` and `claim roles`; declare `extern scope alias = "wire:name"` or `extern claim alias = "https://..."` for non-identifier wire names.
+3. **Do NOT put `offline_access` (or any scope) in both `default_scopes` and `optional_scopes`** (`E201`).
+4. **Do NOT set `secret` on `: spa` clients** (`W202`).
+5. **Do NOT declare `builtin.*` roles manually** — just reference `builtin.realm-management.realm-admin` directly.
+6. **Do NOT invent attribute names** — check `realmspec schema --block <name>` and run `realmspec check --deny-warnings` (any typo triggers `W101` with a suggestion).
+7. **Declare typed `var` entries on one line** (`var admin_password: secret`, `var keycloak_url: url = "https://..."`, `var client_secrets: map(secret)`), using `///` doc comments for descriptions.

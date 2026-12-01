@@ -1,6 +1,6 @@
 use realmspec_hir::catalogue::{
-    CLIENT_ARCHETYPES, lookup_authenticator, lookup_claim_value_type, lookup_idp_kind,
-    lookup_var_type,
+    CLIENT_ARCHETYPES, is_builtin_scope, lookup_authenticator, lookup_claim_value_type,
+    lookup_idp_kind, lookup_var_type,
 };
 use realmspec_hir::{SymbolKind, lookup_attr_doc};
 use realmspec_source::{FileId, Span};
@@ -150,7 +150,9 @@ fn symbol_kind_token(kind: SymbolKind) -> (u32, u32) {
     match kind {
         SymbolKind::Realm | SymbolKind::Group => (TOK_NAMESPACE, 0),
         SymbolKind::Var => (TOK_VARIABLE, MOD_READONLY),
-        SymbolKind::RealmTemplate | SymbolKind::ClientMixin | SymbolKind::FlowTemplate => {
+        SymbolKind::ExternScope => (TOK_CLASS, MOD_READONLY),
+        SymbolKind::ExternClaim => (TOK_PROPERTY, MOD_READONLY),
+        SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
             (TOK_TYPE, 0)
         }
         SymbolKind::Client | SymbolKind::ClientScope => (TOK_CLASS, 0),
@@ -196,26 +198,56 @@ fn collect_lexer_tokens(
     let (tokens, _) = lex(fid, text);
     let blocks = block_context_per_token(&tokens);
 
+    let mut in_var_type = false;
+    let mut var_type_paren_depth: usize = 0;
+
     for (i, tok) in tokens.iter().enumerate() {
         let block = blocks.get(i).and_then(|b| b.as_deref());
         match &tok.kind {
-            TokenKind::Duration { .. } => {
-                push_span_token(out, lines, text, tok.span, TOK_NUMBER, 0, 1);
+            TokenKind::Colon
+                if i >= 2 && matches!(&tokens[i - 2].kind, TokenKind::Ident(kw) if kw == "var") =>
+            {
+                in_var_type = true;
+                var_type_paren_depth = 0;
             }
-            TokenKind::String(_) => {
-                // Quoted HCL type expression in `var "..." { type = "map(string)" }`
-                if i >= 2
-                    && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
-                    && matches!(
-                        tokens.get(i - 2).map(|t| &t.kind),
-                        Some(TokenKind::Ident(k)) if k == "type"
-                    )
-                    && block == Some("var")
-                {
-                    push_span_token(out, lines, text, tok.span, TOK_TYPE, MOD_DEFAULT_LIBRARY, 1);
+            TokenKind::LParen if in_var_type => {
+                var_type_paren_depth += 1;
+            }
+            TokenKind::RParen if in_var_type => {
+                var_type_paren_depth = var_type_paren_depth.saturating_sub(1);
+                if var_type_paren_depth == 0 {
+                    in_var_type = false;
                 }
             }
+            TokenKind::Eq if in_var_type && var_type_paren_depth == 0 => {
+                in_var_type = false;
+            }
+            TokenKind::Duration { .. } => {
+                in_var_type = false;
+                push_span_token(out, lines, text, tok.span, TOK_NUMBER, 0, 1);
+            }
             TokenKind::Ident(ident) => {
+                if in_var_type {
+                    if lookup_var_type(ident).is_some() {
+                        push_span_token(
+                            out,
+                            lines,
+                            text,
+                            tok.span,
+                            TOK_TYPE,
+                            MOD_DEFAULT_LIBRARY,
+                            1,
+                        );
+                        let next_opens_call =
+                            matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::LParen));
+                        if var_type_paren_depth == 0 && !next_opens_call {
+                            in_var_type = false;
+                        }
+                        continue;
+                    } else if var_type_paren_depth == 0 {
+                        in_var_type = false;
+                    }
+                }
                 if ident == "builtin"
                     && matches!(tokens.get(i + 1).map(|t| &t.kind), Some(TokenKind::Dot))
                 {
@@ -249,7 +281,7 @@ fn collect_lexer_tokens(
                     }
                 } else if matches!(
                     tokens.get(i + 1).map(|t| &t.kind),
-                    Some(TokenKind::Eq | TokenKind::PlusEq)
+                    Some(TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq)
                 ) {
                     if let Some(block_name) = block {
                         if lookup_attr_doc(block_name, ident).is_some() {
@@ -257,8 +289,6 @@ fn collect_lexer_tokens(
                         }
                     }
                 } else {
-                    let is_var_type_ident =
-                        block == Some("var") && lookup_var_type(ident).is_some();
                     let is_claim_type_val = i >= 2
                         && matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Eq))
                         && matches!(
@@ -273,13 +303,36 @@ fn collect_lexer_tokens(
                         )
                         && (CLIENT_ARCHETYPES.iter().any(|(a, _)| a == ident)
                             || lookup_idp_kind(ident).is_some());
-                    if is_var_type_ident || is_claim_type_val || is_base_type {
+                    let is_builtin_scope_sym =
+                        matches!(block, Some("client" | "template_client" | "idp"))
+                            && is_builtin_scope(ident)
+                            && !matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Dot))
+                            && !matches!(
+                                tokens.get(i + 1).map(|t| &t.kind),
+                                Some(
+                                    TokenKind::Dot
+                                        | TokenKind::Eq
+                                        | TokenKind::PlusEq
+                                        | TokenKind::MinusEq
+                                )
+                            );
+                    if is_claim_type_val || is_base_type {
                         push_span_token(
                             out,
                             lines,
                             text,
                             tok.span,
                             TOK_TYPE,
+                            MOD_DEFAULT_LIBRARY,
+                            1,
+                        );
+                    } else if is_builtin_scope_sym {
+                        push_span_token(
+                            out,
+                            lines,
+                            text,
+                            tok.span,
+                            TOK_CLASS,
                             MOD_DEFAULT_LIBRARY,
                             1,
                         );

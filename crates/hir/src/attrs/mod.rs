@@ -75,7 +75,6 @@ macro_rules! define_attrs {
 /// Canonical block keywords that carry typed [`AttrSpec`] tables.
 pub const DOCUMENTED_BLOCKS: &[&str] = &[
     "provider",
-    "var",
     "moved",
     "import",
     "realm",
@@ -113,11 +112,10 @@ pub const DOCUMENTED_BLOCKS: &[&str] = &[
 /// Look up the static attribute specs for a block keyword (used by LSP completion & hover).
 pub fn specs_for_block(block: &str) -> Option<&'static [AttrSpec]> {
     match block {
-        "var" => Some(VarAttr::SPECS),
         "provider" => Some(ProviderAttr::SPECS),
         "moved" => Some(MovedAttr::SPECS),
         "import" => Some(ImportAttr::SPECS),
-        "realm" | "template" => Some(RealmAttr::SPECS),
+        "realm" | "template_realm" | "template" => Some(RealmAttr::SPECS),
         "tokens" => Some(TokenAttr::SPECS),
         "themes" => Some(ThemeAttr::SPECS),
         "flow_bindings" => Some(FlowBindingAttr::SPECS),
@@ -136,7 +134,7 @@ pub fn specs_for_block(block: &str) -> Option<&'static [AttrSpec]> {
         "sync_groups" => Some(LdapGroupSyncAttr::SPECS),
         "user" => Some(UserAttr::SPECS),
         "group" => Some(GroupAttr::SPECS),
-        "client" | "mixin" => Some(ClientAttr::SPECS),
+        "client" | "template_client" => Some(ClientAttr::SPECS),
         "saml_client" => Some(SamlClientAttr::SPECS),
         "client_scope" => Some(ClientScopeAttr::SPECS),
         "authorization" => Some(AuthzAttr::SPECS),

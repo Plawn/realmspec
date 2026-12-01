@@ -12,6 +12,7 @@ impl LowerCtx {
     pub(super) fn validate_program(&mut self) {
         self.check_provider_lints();
         self.check_unused_vars();
+        self.check_unused_externs();
 
         let auto_brokers = self.collect_auto_brokers();
         let realms: Vec<(RealmName, Realm)> = self
@@ -26,6 +27,36 @@ impl LowerCtx {
         }
     }
 
+    fn check_unused_externs(&mut self) {
+        for sym in &self.program.symbols.symbols {
+            if matches!(sym.kind, SymbolKind::ExternScope | SymbolKind::ExternClaim)
+                && sym.references.is_empty()
+                && !sym.def_span.is_dummy()
+            {
+                let label = match sym.kind {
+                    SymbolKind::ExternScope => "extern scope",
+                    SymbolKind::ExternClaim => "extern claim",
+                    _ => unreachable!(),
+                };
+                let short = sym
+                    .qualified_name
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or(&sym.qualified_name);
+                self.diags.push(
+                    Diagnostic::warning(
+                        "W402",
+                        format!("{label} `{short}` is declared but never referenced"),
+                        sym.def_span,
+                    )
+                    .with_help(format!(
+                        "reference `{short}`, remove the unused `{label}`, or suppress with `# realmspec:allow(W402)`"
+                    )),
+                );
+            }
+        }
+    }
+
     fn check_provider_lints(&mut self) {
         if let Some(provider) = &self.program.provider {
             if is_hardcoded_secret(&provider.password) {
@@ -35,7 +66,7 @@ impl LowerCtx {
                         "hardcoded `password` literal in `provider keycloak` — never commit secrets to git",
                         provider.password_span,
                     )
-                    .with_help("declare a sensitive `var \"admin_password\" { type = string, sensitive = true }` and reference `var.admin_password`"),
+                    .with_help("declare `var admin_password: secret` and reference `var.admin_password`"),
                 );
             }
         }
@@ -395,7 +426,15 @@ impl LowerCtx {
             .flatten()
             .chain(client.optional_scopes.iter().flatten())
         {
-            if !is_builtin_scope(scope) && !realm.client_scopes.contains_key(scope) {
+            let is_known_extern = realm
+                .extern_scopes
+                .values()
+                .chain(self.program.extern_scopes.values())
+                .any(|e| e.wire_name == scope.as_str());
+            if !is_builtin_scope(scope)
+                && !realm.client_scopes.contains_key(scope)
+                && !is_known_extern
+            {
                 self.diags.push(
                     Diagnostic::error(
                         "E206",
@@ -403,7 +442,7 @@ impl LowerCtx {
                         client.span,
                     )
                     .with_help(format!(
-                        "declare `client_scope \"{scope}\" {{ ... }}` in realm `{realm_name}` or use a built-in Keycloak scope"
+                        "declare `client_scope \"{scope}\" {{ ... }}` or `extern scope {scope}` in realm `{realm_name}`, or use a built-in Keycloak scope"
                     ))
                     .with_fix(DiagnosticFix::InsertBeforeLine {
                         title: format!("Create `client_scope \"{scope}\"` in this realm"),
@@ -446,7 +485,7 @@ impl LowerCtx {
                         ),
                         client.span,
                     )
-                    .with_help("use `var.client_secrets[\"...\"]` or a sensitive `var.*` instead"),
+                    .with_help("use `var.client_secrets.<id>`, `client_secrets = var.client_secrets` on the realm, or a `var <name>: secret` instead"),
                 );
             }
         }
@@ -467,7 +506,7 @@ impl LowerCtx {
                     ),
                     client.span,
                 )
-                .with_help("set `secret = var.client_secrets[\"...\"]`, or suppress with `# realmspec:allow(W310)` if Keycloak-generated secrets are intentional"),
+                .with_help("set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or suppress with `# realmspec:allow(W310)` if Keycloak-generated secrets are intentional"),
             );
         }
 
@@ -798,9 +837,8 @@ mod tests {
     #[test]
     fn security_and_dead_code_lints_fire_accurately() {
         let src = r#"
-var "unused_var" {
-  type = string
-}
+var unused_var: string
+extern scope unused_ext_scope
 
 realm "insecure" {
   ssl          = none
@@ -865,8 +903,8 @@ realm "insecure" {
     #[test]
     fn w401_does_not_match_prefix_var_in_raw_hcl_and_e207_catches_client_role_cycles() {
         let src = r#"
-var "foo" { type = string }
-var "foobar" { type = string }
+var foo: string
+var foobar: string
 
 realm "demo" {
   hcl {
