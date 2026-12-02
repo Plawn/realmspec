@@ -458,8 +458,57 @@ pub(crate) fn complete_dotted_path(
             false
         }
 
-        // `<extern_idp>.group.<cursor>` -> groups declared on `extern idp <ext>`
-        [ext_name, "group"] => {
+        // `extern.<cursor>` -> `idp`
+        ["extern"] => {
+            out.add(
+                "idp",
+                CompletionItemKind::Keyword,
+                0,
+                Some("External IdP contracts (`extern.idp.<name>`)".into()),
+                None,
+                None,
+                true,
+            );
+            true
+        }
+
+        // `extern.idp.<cursor>` -> declared `extern idp` contracts
+        ["extern", "idp"] => {
+            for ext in env.program.extern_idps.values() {
+                out.add(
+                    &ext.name,
+                    CompletionItemKind::Interface,
+                    0,
+                    Some(format!("extern idp : {}", ext.kind)),
+                    ext.doc.clone(),
+                    None,
+                    false,
+                );
+            }
+            true
+        }
+
+        // `extern.idp.<ext>.<cursor>` -> `group`
+        ["extern", "idp", ext_name] => {
+            if let Some(ext_idp) = env.program.extern_idps.get(*ext_name)
+                && !ext_idp.groups.is_empty()
+            {
+                out.add(
+                    "group",
+                    CompletionItemKind::Keyword,
+                    0,
+                    Some(format!("groups in `extern idp {ext_name}`")),
+                    None,
+                    None,
+                    true,
+                );
+                return true;
+            }
+            false
+        }
+
+        // `extern.idp.<ext>.group.<cursor>` -> groups declared on `extern idp <ext>`
+        ["extern", "idp", ext_name, "group"] => {
             let Some(ext) = env.program.extern_idps.get(*ext_name) else {
                 return false;
             };
@@ -477,22 +526,73 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        // `<extern_idp>.<cursor>` or `<extern_claim>.<cursor>`
-        [alias] => {
-            if let Some(ext_idp) = env.program.extern_idps.get(*alias)
-                && !ext_idp.groups.is_empty()
-            {
-                out.add(
-                    "group",
-                    CompletionItemKind::Keyword,
-                    0,
-                    Some(format!("groups in `extern idp {alias}`")),
-                    None,
-                    None,
-                    true,
-                );
+        // `idp.<cursor>` -> IdPs declared in current realm (e.g. `auth.idp_redirector(default_provider = idp.<alias>)`)
+        ["idp"] => {
+            for r in &env.target_realms {
+                for idp in r.idps.values() {
+                    out.simple(
+                        idp.alias.as_str(),
+                        CompletionItemKind::Property,
+                        0,
+                        Some(format!("OIDC IdP in `{}`", r.name)),
+                        idp.display_name.clone(),
+                    );
+                }
+                for idp in r.saml_idps.values() {
+                    out.simple(
+                        idp.alias.as_str(),
+                        CompletionItemKind::Property,
+                        0,
+                        Some(format!("SAML IdP in `{}`", r.name)),
+                        idp.display_name.clone(),
+                    );
+                }
+            }
+            true
+        }
+
+        // `resource.<cursor>` -> authorization resources on enclosing client
+        ["resource"] => {
+            if let Some(authz) = super::values::enclosing_client_authz(env) {
+                for r in &authz.resources {
+                    let full = format!("resource.{}", r.name);
+                    if !is_already_in_list(env, &full) {
+                        out.simple(
+                            &r.name,
+                            CompletionItemKind::Property,
+                            0,
+                            Some("authorization resource".into()),
+                            None,
+                        );
+                    }
+                }
                 return true;
             }
+            false
+        }
+
+        // `policy.<cursor>` -> authorization role_policies on enclosing client
+        ["policy"] => {
+            if let Some(authz) = super::values::enclosing_client_authz(env) {
+                for p in &authz.role_policies {
+                    let full = format!("policy.{}", p.name);
+                    if !is_already_in_list(env, &full) {
+                        out.simple(
+                            &p.name,
+                            CompletionItemKind::Interface,
+                            0,
+                            Some("authorization role_policy".into()),
+                            None,
+                        );
+                    }
+                }
+                return true;
+            }
+            false
+        }
+
+        // `<extern_claim>.<cursor>` -> typed enum values on an `extern claim`
+        [alias] => {
             let idp_ext = env
                 .ctx
                 .enclosing_idp_extern_source
@@ -684,7 +784,7 @@ pub(crate) fn authenticator_snippet(short: &str, spec: &AuthenticatorSpec) -> Op
             "{short}(role = ${{1:role.name}}, negate = ${{2|true,false|}})"
         )),
         "auth.deny" => Some(format!("{short}(message = \"${{1:Access denied}}\")")),
-        "auth.idp_redirector" => Some(format!("{short}(default_provider = \"${{1:alias}}\")")),
+        "auth.idp_redirector" => Some(format!("{short}(default_provider = idp.${{1:alias}})")),
         "cond.user_attribute" => Some(format!(
             "{short}(attribute = \"${{1:attr}}\", value = \"${{2:expected}}\")"
         )),

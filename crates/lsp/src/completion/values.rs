@@ -136,51 +136,6 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
     };
 
     match (env.effective_block, rhs.attr.as_str()) {
-        (Some("permission"), "resources") => {
-            if let Some(authz) = enclosing_client_authz(env) {
-                for r in &authz.resources {
-                    if !rhs.existing_list_items.contains(&r.name) {
-                        out.simple(
-                            &r.name,
-                            CompletionItemKind::Property,
-                            0,
-                            Some("authorization resource".into()),
-                            None,
-                        );
-                    }
-                }
-            }
-        }
-        (Some("permission"), "policies") => {
-            if let Some(authz) = enclosing_client_authz(env) {
-                for p in &authz.role_policies {
-                    if !rhs.existing_list_items.contains(&p.name) {
-                        out.simple(
-                            &p.name,
-                            CompletionItemKind::Property,
-                            0,
-                            Some("authorization role_policy".into()),
-                            None,
-                        );
-                    }
-                }
-            }
-        }
-        (Some("permission" | "resource"), "scopes") => {
-            if let Some(authz) = enclosing_client_authz(env) {
-                for s in &authz.scopes {
-                    if !rhs.existing_list_items.contains(s) {
-                        out.simple(
-                            s,
-                            CompletionItemKind::Constant,
-                            0,
-                            Some("authorization scope".into()),
-                            None,
-                        );
-                    }
-                }
-            }
-        }
         (Some("events"), "listeners") => {
             for &(l, doc) in &[
                 (
@@ -244,6 +199,59 @@ pub(crate) fn complete_assign_rhs(
 
     if matches!(attr, "default_scopes" | "optional_scopes") {
         complete_scope_values(env, rhs, out);
+        return;
+    }
+
+    if block == Some("permission") && attr == "resources" {
+        if let Some(authz) = enclosing_client_authz(env) {
+            for r in &authz.resources {
+                let full = format!("resource.{}", r.name);
+                if !rhs.existing_list_items.contains(&full) {
+                    out.simple(
+                        full,
+                        CompletionItemKind::Property,
+                        0,
+                        Some("authorization resource".into()),
+                        None,
+                    );
+                }
+            }
+        }
+        return;
+    }
+
+    if block == Some("permission") && attr == "policies" {
+        if let Some(authz) = enclosing_client_authz(env) {
+            for p in &authz.role_policies {
+                let full = format!("policy.{}", p.name);
+                if !rhs.existing_list_items.contains(&full) {
+                    out.simple(
+                        full,
+                        CompletionItemKind::Interface,
+                        0,
+                        Some("authorization role_policy".into()),
+                        None,
+                    );
+                }
+            }
+        }
+        return;
+    }
+
+    if matches!(block, Some("permission" | "resource")) && attr == "scopes" {
+        if let Some(authz) = enclosing_client_authz(env) {
+            for s in &authz.scopes {
+                if !rhs.existing_list_items.contains(s) {
+                    out.simple(
+                        s,
+                        CompletionItemKind::Constant,
+                        0,
+                        Some("authorization scope".into()),
+                        None,
+                    );
+                }
+            }
+        }
         return;
     }
 
@@ -796,7 +804,7 @@ fn active_string_interpolation(line_prefix: &str) -> Option<&str> {
     }
 }
 
-fn enclosing_client_authz<'a>(
+pub(super) fn enclosing_client_authz<'a>(
     env: &'a CompletionEnv<'a>,
 ) -> Option<&'a realmspec_hir::ClientAuthorization> {
     let realm = env.current_realm()?;

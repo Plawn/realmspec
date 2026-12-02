@@ -112,13 +112,31 @@ fn complete_authenticator_call(
                 }
             }
             "default_provider" => {
+                for param in &env.ctx.enclosing_flow_params {
+                    out.simple(
+                        param,
+                        CompletionItemKind::Variable,
+                        0,
+                        Some("flow template parameter".into()),
+                        None,
+                    );
+                }
                 for r in &env.target_realms {
                     for idp in r.idps.values() {
                         out.simple(
-                            format!("\"{}\"", idp.alias),
-                            CompletionItemKind::Value,
-                            0,
-                            Some(format!("IdP in `{}`", r.name)),
+                            format!("idp.{}", idp.alias),
+                            CompletionItemKind::Property,
+                            1,
+                            Some(format!("OIDC IdP in `{}`", r.name)),
+                            idp.display_name.clone(),
+                        );
+                    }
+                    for idp in r.saml_idps.values() {
+                        out.simple(
+                            format!("idp.{}", idp.alias),
+                            CompletionItemKind::Property,
+                            1,
+                            Some(format!("SAML IdP in `{}`", r.name)),
                             idp.display_name.clone(),
                         );
                     }
@@ -145,7 +163,7 @@ fn complete_authenticator_call(
         }
         let snippet = match param.dsl_name {
             "negate" | "regex" => format!("{} = ${{1|true,false|}}", param.dsl_name),
-            "role" => format!("{} = $0", param.dsl_name),
+            "role" | "default_provider" => format!("{} = $0", param.dsl_name),
             _ => format!("{} = \"$1\"", param.dsl_name),
         };
         out.snippet(

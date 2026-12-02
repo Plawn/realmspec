@@ -231,7 +231,9 @@ fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
             LspSymbolKind::Interface
         }
         SymbolKind::Client => LspSymbolKind::Class,
-        SymbolKind::ClientScope => LspSymbolKind::Struct,
+        SymbolKind::ClientScope | SymbolKind::AuthzScope => LspSymbolKind::Struct,
+        SymbolKind::AuthzResource => LspSymbolKind::Field,
+        SymbolKind::AuthzPolicy => LspSymbolKind::Interface,
         SymbolKind::Group => LspSymbolKind::Namespace,
         SymbolKind::RealmRole | SymbolKind::ClientRole => LspSymbolKind::EnumMember,
         SymbolKind::Flow => LspSymbolKind::Function,

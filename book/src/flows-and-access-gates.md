@@ -33,7 +33,7 @@ RealmSpec automatically computes sequential execution priorities (`10`, `20`, `3
 | DSL Path | Keycloak Provider ID | Parameters |
 |---|---|---|
 | `auth.cookie` | `auth-cookie` | — |
-| `auth.idp_redirector` | `identity-provider-redirector` | `default_provider` |
+| `auth.idp_redirector` | `identity-provider-redirector` | `default_provider` (`idp.<alias>`) |
 | `auth.username_password` | `auth-username-password-form` | — |
 | `auth.otp_form` | `auth-otp-form` | — |
 | `auth.deny` | `deny-access-authenticator` | `message` |
@@ -145,8 +145,8 @@ realm "core" {
 For `gate client.grafana as "grafana"`, RealmSpec emits:
 
 1. **Client role**: `client.grafana.role.access` (`keycloak_role` scoped to `grafana`).
-2. **Per-app group**: `apps/grafana` (`keycloak_group` under `apps`) with `keycloak_group_roles` granting `client.grafana.role.access`.
-3. **Catch-all group** (unless `grouped = false` or `all_group = none`): adds `client.grafana.role.access` to `apps/all` so admins can grant access to all regular apps in one group membership.
+2. **Per-app group** (unless `{ grouped = false }`): `apps/grafana` (`keycloak_group` under `apps`) with `keycloak_group_roles` granting `client.grafana.role.access`.
+3. **Catch-all group** (unless `{ grouped = false }` or `all_group = none`): adds `client.grafana.role.access` to `apps/all` so admins can grant access to all regular apps in one group membership.
 4. **Authentication flow**: instantiates `gated-grafana` from `flow_template = gated(client.grafana.role.access, label)`.
 5. **Client browser flow binding**: sets `authentication_flow_binding_overrides.browser_id` on `client.grafana`:
    - Controlled by `enforced` (e.g. `var.access_gate_enforced ? flow.id : null` so you can populate `apps/*` groups *before* flipping enforcement on!),

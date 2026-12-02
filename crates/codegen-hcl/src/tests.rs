@@ -408,7 +408,7 @@ realm "enterprise" {
     }
   }
 
-  idp from github {
+  idp from extern.idp.github {
     client_id               = "gh-client"
     secret                  = var.gh_secret
     default_scopes          = [gh_user_email]
@@ -416,7 +416,7 @@ realm "enterprise" {
     map claim org == "acme" -> role.ops (sync = force)
   }
 
-  idp from corp_saml as "corp-saml" {}
+  idp from extern.idp.corp_saml as "corp-saml" {}
 
   client "legacy-erp" : saml {
     name     = "Legacy ERP"
@@ -429,18 +429,18 @@ realm "enterprise" {
     redirect = ["https://api.corp.local/cb"]
     authorization {
       policy_enforcement_mode = ENFORCING
-      scopes                  = ["read", "write"]
+      scopes                  = [read, write]
       resource "project" {
         uris   = ["/api/projects/*"]
-        scopes = ["read", "write"]
+        scopes = [read, write]
       }
       role_policy "ops-only" {
         roles = [role.ops]
       }
       permission "project-write" {
-        resources = ["project"]
-        scopes    = ["write"]
-        policies  = ["ops-only"]
+        resources = [resource.project]
+        scopes    = [write]
+        policies  = [policy.ops-only]
       }
     }
   }

@@ -32,7 +32,7 @@ realm "orbit" : standard {
     trust_email   = true
   }
 
-  idp from partner {
+  idp from extern.idp.partner {
     when        = var.partner_client_secret != ""
     client_id   = var.partner_client_id
     secret      = var.partner_client_secret

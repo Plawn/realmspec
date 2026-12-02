@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use realmspec_source::Diagnostic;
+use realmspec_source::{Diagnostic, Spanned};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{AccessGateAttr, GateOptionAttr};
@@ -21,7 +21,7 @@ impl LowerCtx {
         let steps = if let Some(call) = &decl.from_template {
             self.instantiate_flow_template(realm_name, &alias, call)
         } else {
-            self.lower_flow_steps(&alias, &decl.steps, &HashMap::new())
+            self.lower_flow_steps(realm_name, &alias, &decl.steps, &HashMap::new())
         };
 
         if let Some(realm) = self.program.realms.get_mut(realm_name) {
@@ -70,17 +70,35 @@ impl LowerCtx {
                 ));
                 continue;
             };
-            if let Some(s) = self.eval_template_arg_str(&arg.value, &HashMap::new()) {
+            if let Expr::Path(p) = &arg.value.value
+                && p.segments.len() >= 2
+                && p.first() == Some("idp")
+            {
+                let alias = p.segments[1..]
+                    .iter()
+                    .map(|s| s.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                self.program
+                    .symbols
+                    .record_ref(&format!("realm.{realm_name}.idp.{alias}"), p.span);
+                self.pending_flow_idp_refs.push((
+                    RealmName::from(realm_name),
+                    Spanned::new(alias.clone(), p.span),
+                ));
+                env.insert(param_name, format!("idp.{alias}"));
+            } else if let Some(s) = self.eval_template_arg_str(&arg.value, &HashMap::new()) {
                 env.insert(param_name, s);
             }
         }
         let param_names: Vec<String> = tpl.params.iter().map(|p| p.value.clone()).collect();
         let expanded_steps = self.expand_flow_steps_for_realm(realm_name, &tpl.steps, &param_names);
-        self.lower_flow_steps(flow_alias, &expanded_steps, &env)
+        self.lower_flow_steps(realm_name, flow_alias, &expanded_steps, &env)
     }
 
     fn lower_flow_steps(
         &mut self,
+        realm_name: &str,
         flow_prefix: &str,
         steps: &[FlowStep],
         env: &HashMap<String, String>,
@@ -95,7 +113,8 @@ impl LowerCtx {
                     ..
                 } => {
                     let sub_alias = format!("{flow_prefix} {}", interpolate(&name.value, env));
-                    let lowered_children = self.lower_flow_steps(flow_prefix, children, env);
+                    let lowered_children =
+                        self.lower_flow_steps(realm_name, flow_prefix, children, env);
                     out.push(HirFlowStep::Subflow {
                         requirement: requirement.value,
                         alias: sub_alias,
@@ -134,14 +153,22 @@ impl LowerCtx {
                             ));
                             continue;
                         };
-                        let val_str = self
-                            .eval_template_arg_str(&arg.value, env)
-                            .unwrap_or_default();
 
                         if let Some(spec) = spec {
                             if let Some(param) =
                                 spec.params.iter().find(|p| p.dsl_name == arg_name.value)
                             {
+                                if param.is_idp_ref {
+                                    if let Some(alias) =
+                                        self.resolve_flow_idp_ref(realm_name, &arg.value, env)
+                                    {
+                                        config.insert(param.keycloak_key.to_string(), alias);
+                                    }
+                                    continue;
+                                }
+                                let val_str = self
+                                    .eval_template_arg_str(&arg.value, env)
+                                    .unwrap_or_default();
                                 if param.is_role_ref {
                                     if let Some((cid, rname)) = val_str.split_once('.') {
                                         depends_on_client_roles
@@ -160,6 +187,9 @@ impl LowerCtx {
                                 ));
                             }
                         } else {
+                            let val_str = self
+                                .eval_template_arg_str(&arg.value, env)
+                                .unwrap_or_default();
                             config.insert(arg_name.value.clone(), val_str);
                         }
                     }
@@ -181,6 +211,111 @@ impl LowerCtx {
             }
         }
         out
+    }
+
+    fn resolve_flow_idp_ref(
+        &mut self,
+        realm_name: &str,
+        expr: &Spanned<Expr>,
+        env: &HashMap<String, String>,
+    ) -> Option<String> {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() >= 2 && p.first() == Some("idp") => {
+                let alias = p.segments[1..]
+                    .iter()
+                    .map(|s| s.value.as_str())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                self.program
+                    .symbols
+                    .record_ref(&format!("realm.{realm_name}.idp.{alias}"), p.span);
+                self.pending_flow_idp_refs.push((
+                    RealmName::from(realm_name),
+                    Spanned::new(alias.clone(), p.span),
+                ));
+                Some(alias)
+            }
+            Expr::Path(p) if p.segments.len() == 1 => {
+                let name = &p.segments[0].value;
+                if let Some(bound) = env.get(name) {
+                    if let Some(alias) = bound.strip_prefix("idp.") {
+                        return Some(alias.to_string());
+                    }
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "flow template parameter `{name}` passed to `default_provider` must be an IdP reference (`idp.<alias>`), got `{bound}`"
+                            ),
+                            p.span,
+                        )
+                        .with_help("pass `idp.<alias>` when instantiating the flow template"),
+                    );
+                    return None;
+                }
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!("`default_provider` must use the `idp.` prefix (`idp.{name}`)"),
+                        p.span,
+                    )
+                    .with_help(format!("write `default_provider = idp.{name}`")),
+                );
+                None
+            }
+            Expr::String(s) => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!(
+                            "`default_provider` must be a typed IdP reference (`idp.{s}`), not a string literal"
+                        ),
+                        expr.span,
+                    )
+                    .with_help(format!(
+                        "write `default_provider = idp.{s}` referencing an `idp` declared in realm `{realm_name}`"
+                    )),
+                );
+                None
+            }
+            _ => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        "expected an IdP reference (`idp.<alias>`) for `default_provider`",
+                        expr.span,
+                    )
+                    .with_help("write `default_provider = idp.<alias>`"),
+                );
+                None
+            }
+        }
+    }
+
+    pub(super) fn resolve_pending_flow_idp_refs(&mut self) {
+        let pending = std::mem::take(&mut self.pending_flow_idp_refs);
+        for (realm_name, alias) in pending {
+            let exists = self.program.realms.get(&realm_name).is_some_and(|r| {
+                r.idps.contains_key(alias.value.as_str())
+                    || r.saml_idps.contains_key(alias.value.as_str())
+            });
+            if !exists {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E103",
+                        format!(
+                            "unknown Identity Provider `{}` in realm `{realm_name}`",
+                            alias.value
+                        ),
+                        alias.span,
+                    )
+                    .with_help(format!(
+                        "declare an `idp from ...` with alias `{}` inside `realm \"{realm_name}\"`",
+                        alias.value
+                    )),
+                );
+            }
+        }
     }
 
     pub(super) fn lower_access_gates(&mut self, files: &[FileAst]) {
@@ -381,7 +516,7 @@ impl LowerCtx {
                         tpl.params.iter().map(|p| p.value.clone()).collect();
                     let expanded_steps =
                         self.expand_flow_steps_for_realm(realm_name, &tpl.steps, &param_names);
-                    self.lower_flow_steps(&flow_alias, &expanded_steps, &env)
+                    self.lower_flow_steps(realm_name, &flow_alias, &expanded_steps, &env)
                 } else {
                     self.diags.push(Diagnostic::error(
                         "E101",

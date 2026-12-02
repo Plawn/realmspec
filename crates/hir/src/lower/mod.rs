@@ -31,6 +31,7 @@ pub fn lower(files: &[FileAst]) -> LowerResult {
     ctx.lower_realms(&expanded);
     ctx.lower_cross_realm_idps(&expanded);
     ctx.lower_access_gates(&expanded);
+    ctx.resolve_pending_flow_idp_refs();
     ctx.lower_top_raw_hcl(&expanded);
     ctx.validate_program();
     LowerResult {
@@ -71,6 +72,8 @@ pub(super) struct LowerCtx {
     pub(super) pending_user_groups: Vec<(RealmName, String, Spanned<Expr>)>,
     /// Deferred authz role policy roles: `(realm, client_id, policy_idx, role_expr)`.
     pub(super) pending_authz_policy_roles: Vec<(RealmName, ClientId, usize, Spanned<Expr>)>,
+    /// Deferred flow authenticator IdP references (`idp.<alias>`) verified after IdPs are lowered.
+    pub(super) pending_flow_idp_refs: Vec<(RealmName, Spanned<String>)>,
 }
 
 impl LowerCtx {
@@ -1972,7 +1975,7 @@ realm "r" {
     operator    "Operator"
   }
 
-  idp from corp {
+  idp from extern.idp.corp {
     client_id = "r-client"
     secret    = var.ext_secret
 
@@ -2015,7 +2018,7 @@ extern claim b = "b" { y }
 
 realm "r" {
   roles { r1 "R1" }
-  idp from corp {
+  idp from extern.idp.corp {
     client_id = "r-client"
     secret    = var.ext_secret
 
@@ -2074,18 +2077,18 @@ realm "orbit" {
     roles = [role.admin]
   }
 
-  idp from partner {
+  idp from extern.idp.partner {
     client_id      = "orbit-broker"
     secret         = var.partner_secret
     default_scopes = [openid, profile, email, read_org]
     sync           = import
 
-    map claim roles == roles.ops   -> role.operator (sync = force)
-    map claim roles == roles.admin -> role.admin    (sync = force)
-    map partner.group.infra.ops    -> group.admins  (sync = force)
+    map claim roles == roles.ops            -> role.operator (sync = force)
+    map claim roles == roles.admin          -> role.admin    (sync = force)
+    map extern.idp.partner.group.infra.ops  -> group.admins  (sync = force)
   }
 
-  idp from corp_saml as "corp" {
+  idp from extern.idp.corp_saml as "corp" {
     sync = force
   }
 }
@@ -2155,21 +2158,21 @@ extern idp other : oidc {
 realm "r" {
   group "dst" {}
 
-  idp from ghost as "missing" {
+  idp from extern.idp.ghost as "missing" {
     client_id = "c"
     secret    = var.sec
   }
 
-  idp from partner as "p" {
+  idp from extern.idp.partner as "p" {
     client_id = "c"
     secret    = var.sec
-    map partner.group.unknown -> group.dst (sync = force)
+    map extern.idp.partner.group.unknown -> group.dst (sync = force)
   }
 
-  idp from other {
+  idp from extern.idp.other {
     client_id = "c"
     secret    = var.sec
-    map partner.group.known -> group.dst (sync = force)
+    map extern.idp.partner.group.known -> group.dst (sync = force)
   }
 }
 "#;
@@ -2178,6 +2181,175 @@ realm "r" {
         let res = lower(&[parsed.ast]);
         let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
         assert!(codes.contains(&"W402"), "expected W402 unused in {codes:?}");
+        assert!(codes.contains(&"E103"), "expected E103 in {codes:?}");
+        assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
+    }
+
+    #[test]
+    fn extern_idp_rejects_unprefixed_syntax() {
+        let bare_from = r#"
+extern idp partner : oidc { issuer = "https://idp.partner.example" }
+realm "r" {
+  idp from partner { client_id = "c" }
+}
+"#;
+        let parsed = parse_source(FileId(0), bare_from);
+        assert!(
+            parsed.diagnostics.iter().any(|d| d.code == "E019"),
+            "expected E019 on bare `idp from partner`: {:?}",
+            parsed.diagnostics
+        );
+
+        let bare_group = r#"
+var sec: secret
+extern idp partner : oidc {
+  issuer = "https://idp.partner.example"
+  group "ops"
+}
+realm "r" {
+  group "admins" {}
+  idp from extern.idp.partner {
+    client_id = "c"
+    secret    = var.sec
+    map partner.group.ops -> group.admins (sync = force)
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), bare_group);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        assert!(
+            res.diagnostics.items().iter().any(|d| d.code == "E105"),
+            "expected E105 on unprefixed `partner.group.ops`: {:?}",
+            res.diagnostics.items()
+        );
+    }
+
+    #[test]
+    fn typed_default_provider_and_authorization_symbols() {
+        let good = r#"
+var sec: secret
+extern idp partner : oidc { issuer = "https://idp.partner.example" }
+
+template flow idp_first(target_idp) {
+  required auth.cookie
+  alternative auth.idp_redirector(default_provider = target_idp)
+}
+
+realm "r" {
+  roles { admin "Admin" }
+
+  idp from extern.idp.partner {
+    client_id = "c"
+    secret    = var.sec
+  }
+
+  flow "direct" {
+    required auth.cookie
+    alternative auth.idp_redirector(default_provider = idp.partner)
+  }
+
+  flow "templated" from idp_first(idp.partner)
+
+  flow_bindings {
+    browser      = flow.direct
+    direct_grant = flow.templated
+  }
+
+  client "api" : service {
+    secret = var.sec
+    authorization {
+      policy_enforcement_mode = ENFORCING
+      scopes                  = [read, write]
+
+      resource "projects" {
+        uris   = ["/api/projects/*"]
+        scopes = [read, write]
+      }
+
+      role_policy "admins" {
+        roles = [role.admin]
+      }
+
+      permission "projects-write" {
+        resources = [resource.projects]
+        scopes    = [write]
+        policies  = [policy.admins]
+      }
+    }
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), good);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        assert!(
+            !res.diagnostics.has_errors(),
+            "{:?}",
+            res.diagnostics.items()
+        );
+        assert_eq!(
+            res.diagnostics.warning_count(),
+            0,
+            "{:?}",
+            res.diagnostics.items()
+        );
+        assert!(
+            res.program.symbols.unresolved_refs().is_empty(),
+            "{:?}",
+            res.program.symbols.unresolved_refs()
+        );
+
+        let idp_sym = res
+            .program
+            .symbols
+            .lookup("realm.r.idp.partner")
+            .expect("idp symbol defined");
+        assert_eq!(idp_sym.references.len(), 2);
+
+        let res_sym = res
+            .program
+            .symbols
+            .lookup("realm.r.client.api.authz.resource.projects")
+            .expect("authz resource symbol defined");
+        assert_eq!(res_sym.references.len(), 1);
+
+        let pol_sym = res
+            .program
+            .symbols
+            .lookup("realm.r.client.api.authz.policy.admins")
+            .expect("authz policy symbol defined");
+        assert_eq!(pol_sym.references.len(), 1);
+
+        let bad = r#"
+var sec: secret
+realm "r" {
+  flow "bad-str" {
+    alternative auth.idp_redirector(default_provider = "partner")
+  }
+  flow "bad-missing" {
+    alternative auth.idp_redirector(default_provider = idp.ghost)
+  }
+  client "api" : service {
+    secret = var.sec
+    authorization {
+      scopes = ["read"]
+      resource "projects" {
+        uris   = ["/api/projects/*"]
+        scopes = [unknown_scope]
+      }
+      permission "p" {
+        resources = [resource.missing, "projects"]
+        policies  = [policy.missing]
+      }
+    }
+  }
+}
+"#;
+        let parsed = parse_source(FileId(0), bad);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let res = lower(&[parsed.ast]);
+        let codes: Vec<&str> = res.diagnostics.items().iter().map(|d| d.code).collect();
         assert!(codes.contains(&"E103"), "expected E103 in {codes:?}");
         assert!(codes.contains(&"E105"), "expected E105 in {codes:?}");
     }

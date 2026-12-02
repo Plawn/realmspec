@@ -219,11 +219,13 @@ pub(crate) fn classify_block_header(
     };
 
     let extern_idp_name = if first == "idp" {
-        header.windows(2).enumerate().find_map(|(idx, w)| {
+        header.windows(6).find_map(|w| {
             if matches!(&w[0].kind, TokenKind::Ident(k) if k == "from")
-                && let TokenKind::Ident(name) = &w[1].kind
-                && !matches!(header.get(idx + 2).map(|t| &t.kind), Some(TokenKind::Dot))
-                && name != "realm"
+                && matches!(&w[1].kind, TokenKind::Ident(e) if e == "extern")
+                && matches!(w[2].kind, TokenKind::Dot)
+                && matches!(&w[3].kind, TokenKind::Ident(i) if i == "idp")
+                && matches!(w[4].kind, TokenKind::Dot)
+                && let TokenKind::Ident(name) = &w[5].kind
             {
                 Some(name.clone())
             } else {

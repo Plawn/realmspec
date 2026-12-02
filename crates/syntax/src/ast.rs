@@ -384,7 +384,7 @@ pub struct GateEntry {
 pub enum IdpOrigin {
     /// `idp from realm.<src> [as "<alias>"]`
     Realm(Path),
-    /// `idp from <extern_idp> [as "<alias>"]`
+    /// `idp from extern.idp.<name> [as "<alias>"]`
     ExternIdp(Spanned<String>),
 }
 

@@ -110,6 +110,9 @@ pub enum SymbolKind {
     Group,
     Client,
     ClientScope,
+    AuthzScope,
+    AuthzResource,
+    AuthzPolicy,
     Flow,
     Idp,
 }

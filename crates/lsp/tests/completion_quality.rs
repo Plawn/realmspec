@@ -456,7 +456,7 @@ fn flow_mapper_and_gate_statement_completions() {
 }
 realm "spoke" {
   roles { spoke-admin "Admin" }
-  idp from corp {
+  idp from extern.idp.corp {
     map claim <|>
   }
 }
@@ -474,7 +474,7 @@ realm "spoke" {
   }
 }
 realm "spoke" {
-  idp from corp {
+  idp from extern.idp.corp {
     map claim roles == <|>
   }
 }
@@ -608,7 +608,7 @@ fn block_filtering_archetypes_raw_hcl_strings_and_snippets() {
         "must not dump keywords mid-header: {items:?}"
     );
 
-    // 8. Targeted string-enum completions: `required_action "<cursor>"` and `permission.resources`
+    // 8. Targeted completions: `required_action "<cursor>"`, `authorization` typed refs, and `default_provider = `
     let items = complete_at(
         r#"realm "core" {
   required_action "<|>"
@@ -621,16 +621,53 @@ fn block_filtering_archetypes_raw_hcl_strings_and_snippets() {
         r#"realm "core" {
   client "api" : service {
     authorization {
-      scopes = ["read", "write"]
+      scopes = [read, write]
       resource "projects" { uris = ["/api/projects/*"] }
       role_policy "admins-only" { roles = [] }
       permission "p" {
-        resources = ["<|>"]
+        resources = [<|>]
       }
     }
   }
 }
 "#,
     );
-    assert_eq!(labels(&items), vec!["projects"]);
+    assert_eq!(labels(&items), vec!["resource.projects"]);
+
+    let items = complete_at(
+        r#"realm "core" {
+  client "api" : service {
+    authorization {
+      scopes = [read, write]
+      resource "projects" { uris = ["/api/projects/*"] }
+      role_policy "admins-only" { roles = [] }
+      permission "p" {
+        policies = [policy.<|>]
+      }
+    }
+  }
+}
+"#,
+    );
+    assert_eq!(labels(&items), vec!["admins-only"]);
+
+    let items = complete_at(
+        r#"var sec: secret
+extern idp partner : oidc { issuer = "https://idp.partner.example" }
+realm "core" {
+  idp from extern.idp.partner {
+    client_id = "c"
+    secret    = var.sec
+  }
+  flow "browser" {
+    alternative auth.idp_redirector(default_provider = <|>)
+  }
+}
+"#,
+    );
+    assert!(
+        labels(&items).contains(&"idp.partner"),
+        "{:?}",
+        labels(&items)
+    );
 }

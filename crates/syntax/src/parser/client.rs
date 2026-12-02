@@ -394,7 +394,7 @@ impl Parser {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
                 "E019",
-                "unexpected string alias after `idp` — use `idp from realm.<name> [as \"<alias>\"]` or `idp from <extern_idp> [as \"<alias>\"]`",
+                "unexpected string alias after `idp` — use `idp from realm.<name> [as \"<alias>\"]` or `idp from extern.idp.<name> [as \"<alias>\"]`",
                 cur.span,
             ));
             return None;
@@ -403,17 +403,58 @@ impl Parser {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
                 "E019",
-                "expected `from realm.<name>` or `from <extern_idp>` after `idp`",
+                "expected `from realm.<name>` or `from extern.idp.<name>` after `idp`",
                 cur.span,
             ));
             return None;
         }
         let path = self.parse_path()?;
         let default_alias_name = path.segments.last()?.value.clone();
-        let origin = if path.segments.len() == 1 {
-            IdpOrigin::ExternIdp(path.segments.into_iter().next().unwrap())
-        } else {
+        let origin = if path.segments.len() == 3
+            && path.segments[0].value == "extern"
+            && path.segments[1].value == "idp"
+        {
+            IdpOrigin::ExternIdp(Spanned::new(path.segments[2].value.clone(), path.span))
+        } else if path.segments.len() == 2 && path.segments[0].value == "realm" {
             IdpOrigin::Realm(path)
+        } else if path.segments.len() == 1 {
+            let name = &path.segments[0].value;
+            self.diags.push(
+                Diagnostic::error(
+                    "E019",
+                    format!(
+                        "external IdP reference `{name}` must be prefixed as `extern.idp.{name}`"
+                    ),
+                    path.span,
+                )
+                .with_help(format!(
+                    "write `idp from extern.idp.{name} {{ ... }}` (or `idp from realm.<name>` for an intra-instance realm)"
+                )),
+            );
+            return None;
+        } else if path.segments.len() == 2 && path.segments[0].value == "extern" {
+            let name = &path.segments[1].value;
+            self.diags.push(
+                Diagnostic::error(
+                    "E019",
+                    format!(
+                        "expected `extern.idp.{name}` instead of `extern.{name}` after `idp from`"
+                    ),
+                    path.span,
+                )
+                .with_help(format!("write `idp from extern.idp.{name} {{ ... }}`")),
+            );
+            return None;
+        } else {
+            self.diags.push(Diagnostic::error(
+                "E019",
+                format!(
+                    "expected `from realm.<name>` or `from extern.idp.<name>` after `idp`, found `{}`",
+                    path.as_dotted()
+                ),
+                path.span,
+            ));
+            return None;
         };
         let alias = if self.eat_kw("as").is_some() {
             self.expect_string()?

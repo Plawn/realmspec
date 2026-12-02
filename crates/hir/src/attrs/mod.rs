@@ -246,7 +246,7 @@ realm "demo" {
     from = "noreply@example.com"
     strttls = true
   }
-  idp from corp {
+  idp from extern.idp.corp {
     client_id = "demo"
     secret = "s3cr3t"
     syn = force

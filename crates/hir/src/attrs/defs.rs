@@ -290,14 +290,14 @@ define_attrs! {
     pub enum AuthzAttr {
         PolicyEnforcementMode("policy_enforcement_mode") => "`ENFORCING`, `PERMISSIVE`, or `DISABLED`",
         DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
-        Scopes("scopes") => "Authorization scopes (`[\"read\", \"write\"]`)",
+        Scopes("scopes") => "Authorization scope symbols (`[read, write]`)",
     }
 }
 
 define_attrs! {
     pub enum AuthzResourceAttr {
         Uris("uris") => "Protected resource URI patterns (`[\"/api/projects/*\"]`)",
-        Scopes("scopes") => "Scopes applicable to this resource",
+        Scopes("scopes") => "Authorization scope symbols applicable to this resource (`[read, write]`)",
     }
 }
 
@@ -312,9 +312,9 @@ define_attrs! {
 define_attrs! {
     pub enum AuthzPermAttr {
         DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
-        Resources("resources") => "Protected resource names",
-        Scopes("scopes") => "Protected scope names",
-        Policies("policies") => "Policy names governing this permission",
+        Resources("resources") => "Protected authorization resource references (`[resource.<name>, ...]`)",
+        Scopes("scopes") => "Authorization scope symbols (`[read, write]`)",
+        Policies("policies") => "Policy references governing this permission (`[policy.<name>, ...]`)",
     }
 }
 

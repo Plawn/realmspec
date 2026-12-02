@@ -117,7 +117,7 @@ Unexpected token or item inside a `client` or `client_scope` block.
 Invalid protocol mapper syntax or unsupported mapper source.
 
 ### E019
-An `idp` declaration must specify either `from realm.<name>` (same-instance broker) or `: <provider_kind>` (external/social/SAML IdP).
+An `idp` declaration must specify either `from realm.<name>` (same-instance broker) or `from extern.idp.<name>` (reusable external/social/SAML IdP contract).
 
 ### E020
 Expected an assignment operator (`=`, `+=`, or `-=`).
@@ -129,10 +129,10 @@ Expected a valid expression (string, boolean, integer, duration, list, map, or p
 Unknown `template realm`, `template client`, `template flow`, or client archetype (`web`, `spa`, `service`, `broker`, `saml`). Check the spelling or declare the template in any `.realm` file in the workspace.
 
 ### E102
-Duplicate declaration (`realm`, `var`, `extern scope`, `extern claim`, or `template` with the same name).
+Duplicate declaration (`realm`, `var`, `let`, `extern idp`, `extern scope`, `extern claim`, or `template` with the same name).
 
 ### E103
-Unresolved path reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, or `var.*`). Check the symbol name or declare it in the workspace.
+Unresolved path reference (`role.*`, `group.*`, `client.*`, `realm.*`, `flow.*`, `idp.*`, `extern.idp.*`, `resource.*`, `policy.*`, `var.*`, or `let.*`). Check the symbol name or declare it in the workspace.
 
 ### E104
 Unknown flow authenticator or unsupported parameter on an authenticator. Use a built-in `auth.*` / `cond.*` path (see `realmspec schema`) or `raw.<keycloak-authenticator-id>`.
@@ -156,7 +156,7 @@ More positional arguments were passed to a `template flow` invocation than param
 Arguments passed to an authentication flow execution must use `key = value` syntax.
 
 ### E111
-A block is missing one or more required attributes (`smtp` requires `host` and `from`; external/social `idp` requires `client_id`, `secret`, and `issuer`; `moved` requires `from` and `to`; `import` requires `to` and `id`).
+A block is missing one or more required attributes (`smtp` requires `host` and `from`; external OIDC/social `idp` requires `client_id` and `secret` and non-social OIDC `extern idp` requires `issuer`; SAML `extern idp` requires `entity_id` and `sso_url`; `moved` requires `from` and `to`; `import` requires `to` and `id`).
 
 ### E112
 Circular template inheritance (`template realm a : b` and `template realm b : a`, or `template client` cycle) or cyclic compile-time `let` binding (`let a = let.b`, `let b = let.a`). Break the cycle.
@@ -165,7 +165,7 @@ Circular template inheritance (`template realm a : b` and `template realm b : a`
 Keycloak rejects attaching the same OIDC scope (commonly `offline_access`) to both `default_scopes` and `optional_scopes` on a client. Remove it from one of the two lists.
 
 ### E203
-`idp "<alias>" from realm.<src>` references a source realm that is not declared in the workspace.
+`idp from realm.<src> [as "<alias>"]` references a source realm that is not declared in the workspace.
 
 ### E205
 `audience = client.<id>` references a client ID that does not exist in the current realm. Declare the client or pass a literal string audience.
@@ -179,7 +179,7 @@ An attribute name is not recognized in the enclosing block. When a close match e
 - **Quick fix**: replaces the misspelled attribute with the suggested canonical name.
 
 ### W102
-An unrecognized flag or named option was passed to a `map ... -> claim "..." (...)` protocol mapper.
+An unrecognized flag or named option was passed to a `map ... -> claim <name> (...)` protocol mapper.
 
 ### W202
 A public client (such as `: spa`) defines a `secret`, which Keycloak ignores for public clients. Remove `secret` or switch to `: web` / `public = false` for a confidential client.
@@ -206,13 +206,13 @@ A secret or password (`provider.password`, `client.secret`, `idp.secret`, `smtp.
 A browser-facing OIDC/SAML client uses a global wildcard (`*`, `/*`, `http://*`, `https://*`) in `redirect` or `origins`, enabling open redirects and OAuth2 token theft. Restrict URIs to explicit hostnames (`https://app.example.com/*`).
 
 ### W303
-The realm sets `ssl = none`, allowing tokens and credentials over plain HTTP. Use `ssl = external` or `ssl = all` in production (or `# realmspec:allow(W303)` in local dev).
+The realm sets `ssl = none`, allowing tokens and credentials over plain HTTP. Use `ssl = external` or `ssl = all` in production (or `// realmspec:allow(W303)` in local dev).
 
 ### W304
 A public OIDC client (`: spa` or `public = true`) disables PKCE (`pkce = none`), violating OAuth 2.1 / RFC 9700. Set `pkce = S256`.
 
 ### W305
-A client enables legacy OAuth2 grants (`implicit_flow = true` or `direct_access_grants = true`), deprecated by OAuth 2.1. Prefer Authorization Code + PKCE (`standard_flow = true`) or suppress with `# realmspec:allow(W305)` for legacy clients.
+A client enables legacy OAuth2 grants (`implicit_flow = true` or `direct_access_grants = true`), deprecated by OAuth 2.1. Prefer Authorization Code + PKCE (`standard_flow = true`) or suppress with `// realmspec:allow(W305)` for legacy clients.
 
 ### W306
 An OIDC client enables `standard_flow = true` with an empty `redirect` list; Keycloak will reject all browser logins until at least one redirect URI is configured.
@@ -227,7 +227,7 @@ Inconsistent token/session durations: `tokens.access > tokens.session_idle` or `
 The realm enables self-registration (`registration = true`) without `verify_email = true`.
 
 ### W310
-A confidential client omits `secret`. Keycloak will auto-generate a secret stored only in OpenTofu state; set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or acknowledge with `# realmspec:allow(W310)`.
+A confidential client omits `secret`. Keycloak will auto-generate a secret stored only in OpenTofu state; set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or acknowledge with `// realmspec:allow(W310)`.
 
 ### W401
 A `var` is declared but never referenced in any attribute, expression, or `hcl {}` block.

@@ -84,7 +84,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "E019",
         severity: Severity::Error,
-        summary: "Expected `from realm.<name>` or `: <provider_kind>` after `idp` alias",
+        summary: "Expected `from realm.<name>` or `from extern.idp.<name>` after `idp`",
     },
     DiagnosticSpec {
         code: "E020",

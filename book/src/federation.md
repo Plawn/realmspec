@@ -46,7 +46,7 @@ realm "ledger" {
 
 ## External IdP Contracts (`extern idp`), Social IdPs & SAML IdPs
 
-- **External IdP contract (`extern idp <name> : <kind> { ... }`)**: declare any external Keycloak realm, OIDC, social (`github`, `google`, `gitlab`, `microsoft`), or SAML 2.0 provider once — including its `issuer` (auto-derives all 5 OIDC endpoints) or SAML `entity_id`/`sso_url`, custom `scope`s, `claim`s (with typed enum values), and `group`s — and consume it across realms with `idp from <name> [as "<alias>"]`.
+- **External IdP contract (`extern idp <name> : <kind> { ... }`)**: declare any external Keycloak realm, OIDC, social (`github`, `google`, `gitlab`, `microsoft`), or SAML 2.0 provider once — including its `issuer` (auto-derives all 5 OIDC endpoints) or SAML `entity_id`/`sso_url`, custom `scope`s, `claim`s (with typed enum values), and `group`s — and consume it across realms with `idp from extern.idp.<name> [as "<alias>"]`.
 - **Claim & group mappers**: map to either a group (`-> group.<path>`) or a role (`-> role.<name>`).
 
 ```realmspec
@@ -88,24 +88,24 @@ realm "collab" {
     roles = [role.contributor]
   }
 
-  idp from partner {
+  idp from extern.idp.partner {
     client_id      = "collab-broker"
     secret         = var.partner_secret
     default_scopes = [openid, profile, email, read_org]
     sync           = import
 
-    map claim corp_roles == corp_roles.ops -> role.contributor    (sync = force)
-    map partner.group.platform-admins      -> group.collab-admins (sync = force)
+    map claim corp_roles == corp_roles.ops       -> role.contributor    (sync = force)
+    map extern.idp.partner.group.platform-admins -> group.collab-admins (sync = force)
   }
 
-  idp from github {
+  idp from extern.idp.github {
     client_id      = "Iv1.123456"
     secret         = var.github_secret
     default_scopes = [gh_user_email]
     sync           = import
   }
 
-  idp from corp_saml as "corp-saml" {}
+  idp from extern.idp.corp_saml as "corp-saml" {}
 }
 ```
 

@@ -157,7 +157,9 @@ fn symbol_kind_token(kind: SymbolKind) -> (u32, u32) {
         SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
             (TOK_TYPE, 0)
         }
-        SymbolKind::Client | SymbolKind::ClientScope => (TOK_CLASS, 0),
+        SymbolKind::Client | SymbolKind::ClientScope | SymbolKind::AuthzScope => (TOK_CLASS, 0),
+        SymbolKind::AuthzResource => (TOK_PROPERTY, 0),
+        SymbolKind::AuthzPolicy => (TOK_TYPE, 0),
         SymbolKind::RealmRole | SymbolKind::ClientRole => (TOK_ENUM_MEMBER, 0),
         SymbolKind::Flow => (TOK_FUNCTION, 0),
         SymbolKind::Idp => (TOK_PROPERTY, 0),

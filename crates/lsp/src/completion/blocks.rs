@@ -534,7 +534,7 @@ fn child_keywords_for_block(
                 "resource",
                 "block",
                 "Declare a protected authorization resource",
-                "resource \"${1:name}\" {\n  uris   = [\"${2:/api/*}\"]\n  scopes = [\"${3:read}\"]\n}",
+                "resource \"${1:name}\" {\n  uris   = [\"${2:/api/*}\"]\n  scopes = [${3:read}]\n}",
             ),
             (
                 "role_policy",
@@ -546,7 +546,7 @@ fn child_keywords_for_block(
                 "permission",
                 "block",
                 "Declare an authorization permission binding resources/scopes to policies",
-                "permission \"${1:name}\" {\n  resources = [\"${2:resource}\"]\n  policies  = [\"${3:policy}\"]\n}",
+                "permission \"${1:name}\" {\n  resources = [resource.${2:name}]\n  policies  = [policy.${3:name}]\n}",
             ),
         ],
         Some("access_gate") => &[(

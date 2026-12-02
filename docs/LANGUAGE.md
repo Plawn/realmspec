@@ -10,7 +10,7 @@ Always follow this loop when creating or editing `.realm` files:
 
 ```bash
 realmspec doc                             # Print this complete guide
-realmspec schema --block <block_name>     # Inspect exact typed attributes & aliases for any block
+realmspec schema --block <block_name>     # Inspect exact typed attributes for any block
 realmspec fmt <path>                      # Format `.realm` canonically
 realmspec check <path> --format json      # Parse, resolve cross-file refs, run static Keycloak lints
 realmspec verify <path> --deny-warnings   # Compile to temp dir + run `tofu init -backend=false && tofu validate`
@@ -50,6 +50,10 @@ Key properties of RealmSpec:
 | `client.<id>.role.<name>` | Client-scoped role in current realm | `client.api.role.writer` |
 | `group.<path>` | Group in current realm (nested groups use `.`) | `group.admins`, `group.apps.grafana` |
 | `flow.<alias>` | Authentication flow in current realm | `flow.browser-mfa` |
+| `idp.<alias>` | Identity Provider in current realm (e.g. `auth.idp_redirector`) | `idp.core`, `idp.partner` |
+| `extern.idp.<name>` | Reusable top-level `extern idp` contract | `extern.idp.partner` |
+| `extern.idp.<name>.group.<path>` | Group declared inside `extern idp <name>` | `extern.idp.partner.group.ops` |
+| `resource.<name>` / `policy.<name>` | Client UMA authorization resource / `role_policy` | `resource.projects`, `policy.admins` |
 | `builtin.<client>.<role>` | Built-in Keycloak role (auto-emits `data` lookups) | `builtin.realm-management.realm-admin` |
 | `realm.<name>` | Another realm declared in the workspace | `realm.core` |
 | `realm.<name>.client.<id>` | Client in another realm (used by `broker_client`) | `realm.core.client.ledger-broker` |
@@ -254,11 +258,11 @@ realm "apps" {
     authorization {
       policy_enforcement_mode = ENFORCING
       decision_strategy       = UNANIMOUS
-      scopes                  = ["read", "write"]
+      scopes                  = [read, write]
 
       resource "projects" {
         uris   = ["/api/projects/*"]
-        scopes = ["read", "write"]
+        scopes = [read, write]
       }
 
       role_policy "admins-only" {
@@ -266,9 +270,9 @@ realm "apps" {
       }
 
       permission "projects-write" {
-        resources = ["projects"]
-        scopes    = ["write"]
-        policies  = ["admins-only"]
+        resources = [resource.projects]
+        scopes    = [write]
+        policies  = [policy.admins-only]
       }
     }
   }
@@ -357,15 +361,15 @@ realm "gated" {
 ```
 
 **Built-in authenticators & conditions** (run `realmspec schema` for the full live list):
-- `auth.cookie`, `auth.idp_redirector(default_provider = "...")`, `auth.username_password`, `auth.otp_form`, `auth.deny(message = "...")`
+- `auth.cookie`, `auth.idp_redirector(default_provider = idp.<alias>)`, `auth.username_password`, `auth.otp_form`, `auth.deny(message = "...")`
 - `cond.user_role(role = ..., negate = true|false)`, `cond.user_configured`, `cond.user_attribute(attribute = "...", value = "...", regex = true|false, negate = true|false)`
 - Any other Keycloak authenticator ID: `raw.<keycloak-authenticator-id>(...)`
 - Requirements: `required`, `alternative`, `conditional`, `disabled`.
 
 **What `access_gate` generates automatically** for each `gate client.<id> as "<app>"`:
-1. Realm role `access-<app>`,
-2. Group `<group_prefix>/<app>` holding `role.access-<app>` (and adds it to `<group_prefix>/<all_group>` unless `{ grouped = false }` or `all_group = none`),
-3. Authentication flow instantiated from `flow_template(role.access-<app>, label)`,
+1. Client role `client.<id>.role.access`,
+2. Group `<group_prefix>/<app>` holding `client.<id>.role.access` (and adds it to `<group_prefix>/<all_group>`, or skips both groups when `{ grouped = false }`; set `all_group = none` to skip only `<group_prefix>/<all_group>`),
+3. Authentication flow `gated-<app>` instantiated from `flow_template(client.<id>.role.access, label)`,
 4. Binds the client's `browser_flow` to that flow (conditionally via `enforced`, or always if `{ always = true }`).
 
 ---
@@ -433,19 +437,19 @@ realm "spoke" {
   }
 
   // 2. External OIDC IdP consuming `extern idp corp` (inherits kind, display_name, issuer, scopes, claims, groups)
-  idp from corp {
+  idp from extern.idp.corp {
     client_id      = "spoke-client"
     secret         = var.ext_secret
     default_scopes = [openid, profile, email, corp_api]
     sync           = force
 
-    map claim corp_roles == corp_roles.admin -> role.spoke-admin (sync = force)
-    map claim corp_roles == corp_roles.ops   -> group.admins     (sync = force)
-    map corp.group.platform-admins           -> group.admins     (sync = force)
+    map claim corp_roles == corp_roles.admin  -> role.spoke-admin (sync = force)
+    map claim corp_roles == corp_roles.ops    -> group.admins     (sync = force)
+    map extern.idp.corp.group.platform-admins -> group.admins     (sync = force)
   }
 
   // 3. Social IdP consuming `extern idp github`
-  idp from github {
+  idp from extern.idp.github {
     client_id      = "Iv1.abcdef"
     secret         = var.github_secret
     default_scopes = [gh_user_email]
@@ -455,7 +459,7 @@ realm "spoke" {
   }
 
   // 4. SAML 2.0 IdP consuming `extern idp adfs`
-  idp from adfs {
+  idp from extern.idp.adfs {
     sync = import
   }
 }

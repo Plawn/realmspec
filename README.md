@@ -110,13 +110,13 @@ This emits `providers.gen.tf`, `variables.gen.tf`, and one `<realm>.gen.tf` file
 
 | Area | Supported natively |
 |---|---|
-| **Realms & reuse** | `template realm`, strongly-typed `var` (`secret`, `url`, `email`, `map(secret)`), realm `client_secrets`, `tokens` (`5m`, `14d`, `60d`), `themes`, `roles` (incl. `composite`), nested `group`, `default_roles`, `default_groups`, auto `builtin.<client>.<role>` data lookups |
-| **Clients & scopes** | Archetypes (`web`, `spa`, `service`, `broker`, `saml`), `template client`, `+=`/`-=` inheritance, auto `web_origins`, typed bare scope symbols, `client_scope`, `extern scope` / `extern claim`, full OIDC mappers (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`, `audience`), `service_account_roles`, `scope_mappings`, `authorization` (UMA) |
-| **Flows & gating** | Tree-structured `flow`, parameterized `template flow`, `flow_bindings`, `required_action`, `access_gate` |
-| **Federation & directory** | Intra-instance `idp from realm.<src>` (auto broker client + secret + 6 OIDC URLs + `I204`), reusable `extern idp <name> : <kind>` contracts (`oidc`, `keycloak_oidc`, `github`, `google`, `gitlab`, `microsoft`, `saml`), `ldap` (`map_attr`, `sync_groups`), `organization`, declarative `user` |
+| **Realms & reuse** | `template realm`, compile-time `let` bindings, strongly-typed `var` (`secret`, `url`, `email`, `map(secret)`), realm `client_secrets`, `tokens` (`5m`, `14d`, `60d`), `themes`, `roles` (incl. `composite`), nested `group`, `default_roles`, `default_groups`, auto `builtin.<client>.<role>` data lookups |
+| **Clients & scopes** | Archetypes (`web`, `spa`, `service`, `broker`, `saml`), `template client`, `+=`/`-=` inheritance, auto `web_origins`, typed bare scope symbols, `client_scope`, `extern scope` / `extern claim`, full OIDC mappers (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`, `audience`), `service_account_roles`, `scope_mappings`, typed `authorization` (UMA `resource.*` / `policy.*`) |
+| **Flows & gating** | Tree-structured `flow`, parameterized `template flow`, typed `idp.<alias>` redirector refs, `flow_bindings`, `required_action`, `access_gate` |
+| **Federation & directory** | Intra-instance `idp from realm.<src>` (auto broker client + secret + 6 OIDC URLs + `I204`), reusable `extern idp <name> : <kind>` contracts (`idp from extern.idp.<name>`, `oidc`, `keycloak_oidc`, `github`, `google`, `gitlab`, `microsoft`, `saml`), `ldap` (`map_attr`, `sync_groups`), `organization`, declarative `user` |
 | **Security & ops** | `smtp` (+ `W205`), `password_policy`, `otp_policy`, `brute_force`, `webauthn`, `webauthn_passwordless`, `events`, `user_profile`, `localization` |
 | **State & escape hatches** | Native `moved {}` & `import {}`, balanced-brace `hcl { ... }` & `hcl_resource { ... }` |
-| **Tooling** | `realmspec fmt`, `realmspec check [--format json]`, `realmspec verify`, `realmspec doc`, `realmspec schema`, `realmspec inspect`, `realmspec lsp` (LSP 3.17 + semantic tokens + quick fixes + rename), VS Code extension (`editors/vscode`) |
+| **Tooling** | `realmspec fmt`, `realmspec check [--format json|sarif] [--allow ...]`, `realmspec verify`, `realmspec doc`, `realmspec schema`, `realmspec inspect`, `realmspec lsp` (LSP 3.17 + semantic tokens + quick fixes + rename), VS Code extension (`editors/vscode`) |
 
 ---
 
@@ -153,7 +153,7 @@ Or build from source with Bun:
 ```bash
 cd editors/vscode
 bun install && bun run package
-code --install-extension realmspec-vscode-0.1.0.vsix --force
+code --install-extension realmspec-vscode-*.vsix --force
 ```
 
 ---
@@ -161,7 +161,7 @@ code --install-extension realmspec-vscode-0.1.0.vsix --force
 ## CLI Quick Reference
 
 ```bash
-realmspec check baseline/config --deny-warnings      # Lint & resolve (terminal or --format json)
+realmspec check baseline/config --deny-warnings      # Lint & resolve (`--format text|json|sarif`, `--allow W303`)
 realmspec build baseline/config -o out --clean       # Emit deterministic *.gen.tf (one per realm)
 realmspec verify baseline/config --deny-warnings     # Compile to temp dir + `tofu validate`
 realmspec fmt baseline/config                        # Format .realm files (--check in CI)

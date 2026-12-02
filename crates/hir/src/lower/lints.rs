@@ -49,10 +49,10 @@ impl LowerCtx {
                     .rsplit('.')
                     .next()
                     .unwrap_or(&sym.qualified_name);
-                let ref_hint = if sym.kind == SymbolKind::Let {
-                    format!("let.{short}")
-                } else {
-                    short.to_string()
+                let ref_hint = match sym.kind {
+                    SymbolKind::Let => format!("let.{short}"),
+                    SymbolKind::ExternIdp => format!("extern.idp.{short}"),
+                    _ => short.to_string(),
                 };
                 self.diags.push(
                     Diagnostic::warning(
@@ -126,7 +126,7 @@ impl LowerCtx {
                             format!("variable `var.{vname}` is declared but never referenced"),
                             sym.def_span,
                         )
-                        .with_help("remove the unused `var` declaration or suppress with `# realmspec:allow(W401)`"),
+                        .with_help("remove the unused `var` declaration or suppress with `// realmspec:allow(W401)`"),
                     );
                 }
             }
@@ -291,7 +291,7 @@ impl LowerCtx {
                     ),
                     realm.span,
                 )
-                .with_help("set `ssl = external` (or `ssl = all`), or suppress in dev with `# realmspec:allow(W303)`"),
+                .with_help("set `ssl = external` (or `ssl = all`), or suppress in dev with `// realmspec:allow(W303)`"),
             );
         }
 
@@ -518,7 +518,7 @@ impl LowerCtx {
                     ),
                     client.span,
                 )
-                .with_help("set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or suppress with `# realmspec:allow(W310)` if Keycloak-generated secrets are intentional"),
+                .with_help("set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or suppress with `// realmspec:allow(W310)` if Keycloak-generated secrets are intentional"),
             );
         }
 
@@ -564,7 +564,7 @@ impl LowerCtx {
                     ),
                     client.span,
                 )
-                .with_help("set `pkce = S256` (the default for `: spa`), or suppress with `# realmspec:allow(W304)`"),
+                .with_help("set `pkce = S256` (the default for `: spa`), or suppress with `// realmspec:allow(W304)`"),
             );
         }
 
@@ -586,7 +586,7 @@ impl LowerCtx {
                     ),
                     client.span,
                 )
-                .with_help("prefer Authorization Code + PKCE (`standard_flow = true`), or suppress with `# realmspec:allow(W305)` for legacy clients"),
+                .with_help("prefer Authorization Code + PKCE (`standard_flow = true`), or suppress with `// realmspec:allow(W305)` for legacy clients"),
             );
         }
 
@@ -662,7 +662,7 @@ impl LowerCtx {
                         ),
                         scope.span,
                     )
-                    .with_help("attach it to a client, remove it, or suppress with `# realmspec:allow(W402)`"),
+                    .with_help("attach it to a client, remove it, or suppress with `// realmspec:allow(W402)`"),
                 );
             }
         }
@@ -677,7 +677,7 @@ impl LowerCtx {
                         ),
                         flow.span,
                     )
-                    .with_help("bind it in `flow_bindings { ... }` or a client's `browser_flow`, or suppress with `# realmspec:allow(W402)`"),
+                    .with_help("bind it in `flow_bindings { ... }` or a client's `browser_flow`, or suppress with `// realmspec:allow(W402)`"),
                 );
             }
         }

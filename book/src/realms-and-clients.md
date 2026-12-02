@@ -96,11 +96,11 @@ realm "apps" {
 
     authorization {
       policy_enforcement_mode = ENFORCING
-      scopes                  = ["read", "write"]
+      scopes                  = [read, write]
 
       resource "projects" {
         uris   = ["/api/projects/*"]
-        scopes = ["read", "write"]
+        scopes = [read, write]
       }
 
       role_policy "admins" {
@@ -108,9 +108,9 @@ realm "apps" {
       }
 
       permission "projects-write" {
-        resources = ["projects"]
-        scopes    = ["write"]
-        policies  = ["admins"]
+        resources = [resource.projects]
+        scopes    = [write]
+        policies  = [policy.admins]
       }
     }
   }

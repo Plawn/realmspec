@@ -21,10 +21,14 @@ Instead of stringly-typed Terraform resource addresses, RealmSpec uses semantic 
 | `client.<id>.role.<name>` | Client-scoped role in the current realm |
 | `group.<path>` | Group (nested groups use dots: `group.infra.admins`) |
 | `flow.<alias>` | Authentication flow in the current realm |
+| `idp.<alias>` | Identity Provider in the current realm (e.g. `auth.idp_redirector`) |
+| `resource.<name>` / `policy.<name>` | Client UMA authorization resource / `role_policy` |
 | `builtin.<client>.<role>` | Built-in Keycloak role (auto-emits `data` blocks) |
 | `realm.<name>` | Another realm in the workspace |
+| `realm.<name>.client.<id>` | Client in another realm (for `broker_client`) |
 | `realm.<name>.group.<path>` | Group in another realm (for cross-realm IdP rules) |
-| `<ext>.group.<path>` | Group declared inside `extern idp <ext>` (for external IdP rules) |
+| `extern.idp.<name>` | External IdP contract declared via `extern idp <name>` |
+| `extern.idp.<name>.group.<path>` | Group declared inside `extern idp <name>` (for external IdP rules) |
 | `auth.<name>` / `cond.<name>` | Built-in Keycloak flow authenticator or condition |
 
 ## Human-Friendly Durations
@@ -63,7 +67,7 @@ realm "dev" {
 - **Special literal**: `none` (clears `theme = none`, disables `pkce = none`, or skips `all_group = none`)
 - **Expressions**: `var.client_secrets.grafana`, `var.partner_secret != ""`, `!a && b`
 - **Strong variable types**: `secret`, `url`, `email`, `duration`, `string`, `bool`, `number`, `any`, `map(secret)`, `list(string)`, `set(string)`, `object({ host = string, port = number })` — statically checked and compiled to OpenTofu `sensitive` + `validation` blocks.
-- **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp from partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.
+- **External contracts & symbols**: declare reusable external IdPs with `extern idp partner : keycloak_oidc { issuer = "...", scope ..., claim ... { ... }, group "..." }` (consumed via `idp from extern.idp.partner`), or standalone `extern scope` / `extern claim` symbols so every provider, scope, claim, and group stays statically typed across the symbol graph.
 
 ## Compile-Time Constants (`let`)
 

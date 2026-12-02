@@ -479,9 +479,14 @@ impl LowerCtx {
                         .unwrap_or_default();
                     ("groups".to_string(), leaf.clone(), leaf)
                 }
-                // 2. External IdP group `map <ext>.group.<g> -> group.<dst>`
-                Expr::Path(p) if p.segments.len() >= 3 && p.segments[1].value == "group" => {
-                    let ext_name = &p.segments[0].value;
+                // 2. External IdP group `map extern.idp.<ext>.group.<g> -> group.<dst>`
+                Expr::Path(p)
+                    if p.segments.len() >= 5
+                        && p.segments[0].value == "extern"
+                        && p.segments[1].value == "idp"
+                        && p.segments[3].value == "group" =>
+                {
+                    let ext_name = &p.segments[2].value;
                     let Some((val, label)) = self.resolve_extern_idp_group_ref(p) else {
                         return;
                     };
@@ -489,13 +494,35 @@ impl LowerCtx {
                         self.diags.push(Diagnostic::error(
                             "E105",
                             format!(
-                                "group mapping `map {ext_name}.group.<g> -> <target>` is only valid inside `idp from {ext_name}`"
+                                "group mapping `map extern.idp.{ext_name}.group.<g> -> <target>` is only valid inside `idp from extern.idp.{ext_name}`"
                             ),
                             m.span,
                         ));
                         return;
                     }
                     ("groups".to_string(), val, label)
+                }
+                Expr::Path(p) if p.segments.len() >= 3 && p.segments[1].value == "group" => {
+                    let ext_name = &p.segments[0].value;
+                    let gp = p.segments[2..]
+                        .iter()
+                        .map(|s| s.value.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".");
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "external IdP group mapping `{}` must use the `extern.idp.` prefix",
+                                p.as_dotted()
+                            ),
+                            p.span,
+                        )
+                        .with_help(format!(
+                            "write `map extern.idp.{ext_name}.group.{gp} -> ...`"
+                        )),
+                    );
+                    return;
                 }
                 Expr::Path(p) if p.segments.len() == 2 => {
                     let claim_alias = &p.segments[0].value;
@@ -514,7 +541,7 @@ impl LowerCtx {
                 _ => {
                     self.diags.push(Diagnostic::error(
                         "E105",
-                        "expected `map realm.<src>.group.<g> -> ...`, `map <ext>.group.<g> -> ...`, or `map claim <name> == ... -> ...`",
+                        "expected `map realm.<src>.group.<g> -> ...`, `map extern.idp.<ext>.group.<g> -> ...`, or `map claim <name> == ... -> ...`",
                         m.expected.span,
                     ));
                     return;
@@ -999,8 +1026,8 @@ impl LowerCtx {
     }
 
     fn resolve_extern_idp_group_ref(&mut self, p: &Path) -> Option<(String, String)> {
-        let ext_name = &p.segments[0].value;
-        let gp = p.segments[2..]
+        let ext_name = &p.segments[2].value;
+        let gp = p.segments[4..]
             .iter()
             .map(|s| s.value.as_str())
             .collect::<Vec<_>>()
@@ -1009,7 +1036,7 @@ impl LowerCtx {
             self.diags.push(Diagnostic::error(
                 "E103",
                 format!("unknown `extern idp` `{ext_name}` in `{}`", p.as_dotted()),
-                p.segments[0].span,
+                p.segments[2].span,
             ));
             return None;
         };

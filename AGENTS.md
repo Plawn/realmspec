@@ -6,7 +6,7 @@ RealmSpec is a Rust 2024 Keycloak-native declarative DSL compiler targeting dete
 
 ```text
 crates/
-  source/       SourceDb (FileId, Span, UTF-16 LineIndex), diagnostics, `# realmspec:allow(...)` suppression
+  source/       SourceDb (FileId, Span, UTF-16 LineIndex), diagnostics, `// realmspec:allow(...)` suppression
   syntax/       Lexer (balanced `hcl {}`), spanned AST, error-recovering parser, `realmspec fmt`
   hir/          Multi-file resolution, domain NewTypes (`ids.rs`), `define_attrs!` (`attrs/`), catalogue, lints, SymbolTable
   codegen-hcl/  Deterministic HCL emitter (1 `<realm>.gen.tf` per realm + providers/variables/migrations/raw)

@@ -178,7 +178,7 @@
       ]
     },
     "namespaces": {
-      "match": "\\b(var|let|role|group|client|realm|flow|builtin|auth|cond|raw)(\\.)([a-zA-Z_][a-zA-Z0-9_.-]*)",
+      "match": "\\b(var|let|role|group|client|realm|flow|idp|extern|resource|policy|builtin|auth|cond|raw)(\\.)([a-zA-Z_][a-zA-Z0-9_.-]*)",
       "captures": {
         "1": { "name": "support.variable.namespace.realmspec" },
         "2": { "name": "punctuation.accessor.realmspec" },

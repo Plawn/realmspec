@@ -383,7 +383,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
         {
             for gp in ext.groups.keys() {
                 let dotted = gp.replace('/', ".");
-                let path = format!("{ext_name}.group.{dotted}");
+                let path = format!("extern.idp.{ext_name}.group.{dotted}");
                 out.snippet(
                     path.clone(),
                     CompletionItemKind::Struct,
@@ -641,6 +641,13 @@ fn complete_idp_from(env: &CompletionEnv<'_>, out: &mut CompletionList) {
         Some("intra-instance Keycloak realm".into()),
         Some("Broker authentication from another realm declared in this workspace.".into()),
     );
+    out.simple(
+        "extern.idp.",
+        CompletionItemKind::Keyword,
+        0,
+        Some("external IdP contract".into()),
+        Some("Consume a top-level `extern idp <name> : <kind>` contract.".into()),
+    );
     for r in env.program.realms.values() {
         if env.ctx.enclosing_realm.as_deref() == Some(r.name.as_str()) {
             continue;
@@ -659,7 +666,7 @@ fn complete_idp_from(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     }
     for ext in env.program.extern_idps.values() {
         out.simple(
-            &ext.name,
+            format!("extern.idp.{}", ext.name),
             CompletionItemKind::Interface,
             0,
             Some(format!("extern idp : {}", ext.kind)),

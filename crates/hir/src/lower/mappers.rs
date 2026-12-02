@@ -1,4 +1,4 @@
-use realmspec_source::Diagnostic;
+use realmspec_source::{Diagnostic, Spanned};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{AuthzAttr, AuthzPermAttr, AuthzPolicyAttr, AuthzResourceAttr, SamlClientAttr};
@@ -99,9 +99,11 @@ impl LowerCtx {
         client: &mut Client,
         decl: &AuthorizationDecl,
     ) {
+        let cid = client.id.clone();
         let mut policy_enforcement_mode = "ENFORCING".to_string();
         let mut decision_strategy = "UNANIMOUS".to_string();
         let mut scopes = Vec::new();
+        let mut declared_scopes = std::collections::BTreeSet::new();
         for attr in &decl.attrs {
             match AuthzAttr::from_path(&attr.path) {
                 Some(AuthzAttr::PolicyEnforcementMode) => self.set_enum(
@@ -116,18 +118,59 @@ impl LowerCtx {
                     "decision_strategy",
                     &["UNANIMOUS", "AFFIRMATIVE"],
                 ),
-                Some(AuthzAttr::Scopes) => self.set_str_list(&mut scopes, &attr.value),
+                Some(AuthzAttr::Scopes) => {
+                    if let Expr::List(items) = &attr.value.value {
+                        for it in items {
+                            if let Some(name) = self.expect_authz_scope_symbol(it) {
+                                if declared_scopes.insert(name.clone()) {
+                                    self.program.symbols.define(
+                                        SymbolKind::AuthzScope,
+                                        format!(
+                                            "realm.{realm_name}.client.{cid}.authz.scope.{name}"
+                                        ),
+                                        it.span,
+                                    );
+                                    scopes.push(name);
+                                }
+                            }
+                        }
+                    } else {
+                        self.diags.push(Diagnostic::error(
+                            "E105",
+                            "`authorization.scopes` must be a list of scope symbols (e.g. `[read, write]`)",
+                            attr.value.span,
+                        ));
+                    }
+                }
                 None => self.warn_unknown_attr(&attr.path, "authorization", AuthzAttr::SPECS),
             }
         }
         let mut resources = Vec::new();
+        let mut declared_resources = std::collections::BTreeSet::new();
         for r in &decl.resources {
+            declared_resources.insert(r.name.value.clone());
+            self.program.symbols.define(
+                SymbolKind::AuthzResource,
+                format!(
+                    "realm.{realm_name}.client.{cid}.authz.resource.{}",
+                    r.name.value
+                ),
+                r.name.span,
+            );
             let mut uris = Vec::new();
             let mut rscopes = Vec::new();
             for attr in &r.attrs {
                 match AuthzResourceAttr::from_path(&attr.path) {
                     Some(AuthzResourceAttr::Uris) => self.set_str_list(&mut uris, &attr.value),
-                    Some(AuthzResourceAttr::Scopes) => self.set_str_list(&mut rscopes, &attr.value),
+                    Some(AuthzResourceAttr::Scopes) => {
+                        self.resolve_authz_scope_refs(
+                            realm_name,
+                            cid.as_str(),
+                            &declared_scopes,
+                            &attr.value,
+                            &mut rscopes,
+                        );
+                    }
                     None => self.warn_unknown_attr(
                         &attr.path,
                         &format!("resource `{}`", r.name.value),
@@ -142,7 +185,17 @@ impl LowerCtx {
             });
         }
         let mut role_policies = Vec::new();
+        let mut declared_policies = std::collections::BTreeSet::new();
         for (pol_idx, p) in decl.role_policies.iter().enumerate() {
+            declared_policies.insert(p.name.value.clone());
+            self.program.symbols.define(
+                SymbolKind::AuthzPolicy,
+                format!(
+                    "realm.{realm_name}.client.{cid}.authz.policy.{}",
+                    p.name.value
+                ),
+                p.name.span,
+            );
             let mut ds = "UNANIMOUS".to_string();
             let mut logic = "POSITIVE".to_string();
             for attr in &p.attrs {
@@ -202,9 +255,37 @@ impl LowerCtx {
                         "decision_strategy",
                         &["UNANIMOUS", "AFFIRMATIVE"],
                     ),
-                    Some(AuthzPermAttr::Resources) => self.set_str_list(&mut pres, &attr.value),
-                    Some(AuthzPermAttr::Scopes) => self.set_str_list(&mut pscopes, &attr.value),
-                    Some(AuthzPermAttr::Policies) => self.set_str_list(&mut policies, &attr.value),
+                    Some(AuthzPermAttr::Resources) => {
+                        self.resolve_authz_prefixed_refs(
+                            realm_name,
+                            cid.as_str(),
+                            "resource",
+                            "resource",
+                            &declared_resources,
+                            &attr.value,
+                            &mut pres,
+                        );
+                    }
+                    Some(AuthzPermAttr::Scopes) => {
+                        self.resolve_authz_scope_refs(
+                            realm_name,
+                            cid.as_str(),
+                            &declared_scopes,
+                            &attr.value,
+                            &mut pscopes,
+                        );
+                    }
+                    Some(AuthzPermAttr::Policies) => {
+                        self.resolve_authz_prefixed_refs(
+                            realm_name,
+                            cid.as_str(),
+                            "policy",
+                            "role_policy",
+                            &declared_policies,
+                            &attr.value,
+                            &mut policies,
+                        );
+                    }
                     None => self.warn_unknown_attr(
                         &attr.path,
                         &format!("permission `{}`", p.name.value),
@@ -230,6 +311,156 @@ impl LowerCtx {
             role_policies,
             permissions,
         });
+    }
+
+    fn expect_authz_scope_symbol(&mut self, expr: &Spanned<Expr>) -> Option<String> {
+        match &expr.value {
+            Expr::Path(p) if p.segments.len() == 1 => Some(p.segments[0].value.clone()),
+            Expr::String(s) => {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E105",
+                        format!(
+                            "authorization scope `{s}` must be a bare symbol (`{s}`), not a string literal"
+                        ),
+                        expr.span,
+                    )
+                    .with_help(format!("remove quotes and write `{s}`")),
+                );
+                None
+            }
+            _ => {
+                self.diags.push(Diagnostic::error(
+                    "E105",
+                    "expected a bare authorization scope symbol (e.g. `read` or `write`)",
+                    expr.span,
+                ));
+                None
+            }
+        }
+    }
+
+    fn resolve_authz_scope_refs(
+        &mut self,
+        realm_name: &str,
+        cid: &str,
+        declared_scopes: &std::collections::BTreeSet<String>,
+        expr: &Spanned<Expr>,
+        out: &mut Vec<String>,
+    ) {
+        let Expr::List(items) = &expr.value else {
+            self.diags.push(Diagnostic::error(
+                "E105",
+                "authorization `scopes` must be a list of scope symbols (e.g. `[read, write]`)",
+                expr.span,
+            ));
+            return;
+        };
+        for it in items {
+            let Some(name) = self.expect_authz_scope_symbol(it) else {
+                continue;
+            };
+            if !declared_scopes.contains(&name) {
+                self.diags.push(
+                    Diagnostic::error(
+                        "E103",
+                        format!(
+                            "unknown authorization scope `{name}` on client `{realm_name}/{cid}`"
+                        ),
+                        it.span,
+                    )
+                    .with_help(format!(
+                        "declare `{name}` in `authorization {{ scopes = [..., {name}] }}`"
+                    )),
+                );
+                continue;
+            }
+            self.program.symbols.record_ref(
+                &format!("realm.{realm_name}.client.{cid}.authz.scope.{name}"),
+                it.span,
+            );
+            out.push(name);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_authz_prefixed_refs(
+        &mut self,
+        realm_name: &str,
+        cid: &str,
+        prefix: &str,
+        decl_keyword: &str,
+        declared: &std::collections::BTreeSet<String>,
+        expr: &Spanned<Expr>,
+        out: &mut Vec<String>,
+    ) {
+        let Expr::List(items) = &expr.value else {
+            self.diags.push(Diagnostic::error(
+                "E105",
+                format!("expected a list of `{prefix}.<name>` references"),
+                expr.span,
+            ));
+            return;
+        };
+        for it in items {
+            match &it.value {
+                Expr::Path(p) if p.segments.len() == 2 && p.first() == Some(prefix) => {
+                    let name = &p.segments[1].value;
+                    if !declared.contains(name) {
+                        self.diags.push(
+                            Diagnostic::error(
+                                "E103",
+                                format!(
+                                    "unknown authorization `{decl_keyword}` `{name}` on client `{realm_name}/{cid}`"
+                                ),
+                                p.span,
+                            )
+                            .with_help(format!(
+                                "declare `{decl_keyword} \"{name}\" {{ ... }}` inside `authorization {{ ... }}`"
+                            )),
+                        );
+                        continue;
+                    }
+                    self.program.symbols.record_ref(
+                        &format!("realm.{realm_name}.client.{cid}.authz.{prefix}.{name}"),
+                        p.span,
+                    );
+                    out.push(name.clone());
+                }
+                Expr::Path(p) if p.segments.len() == 1 => {
+                    let name = &p.segments[0].value;
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "authorization reference `{name}` must use the `{prefix}.` prefix (`{prefix}.{name}`)"
+                            ),
+                            p.span,
+                        )
+                        .with_help(format!("write `{prefix}.{name}`")),
+                    );
+                }
+                Expr::String(s) => {
+                    self.diags.push(
+                        Diagnostic::error(
+                            "E105",
+                            format!(
+                                "expected typed reference `{prefix}.{s}` instead of string literal `\"{s}\"`"
+                            ),
+                            it.span,
+                        )
+                        .with_help(format!("write `{prefix}.{s}`")),
+                    );
+                }
+                _ => {
+                    self.diags.push(Diagnostic::error(
+                        "E105",
+                        format!("expected a `{prefix}.<name>` reference"),
+                        it.span,
+                    ));
+                }
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

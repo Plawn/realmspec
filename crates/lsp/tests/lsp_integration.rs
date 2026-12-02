@@ -497,7 +497,7 @@ extern claim corp_roles = "https://corp.example/roles" {
 }
 realm "r" {
   roles { contributor "Contributor" }
-  idp from corp {
+  idp from extern.idp.corp {
     client_id = "c"
     secret    = var.s
     map claim corp_roles == corp_roles.ops -> role.contributor (sync = force)
@@ -782,12 +782,12 @@ realm "orbit" {
   }
   group "admins" {}
 
-  idp from partner {
+  idp from extern.idp.partner {
     client_id      = "orbit-broker"
     secret         = var.sec
     default_scopes = [openid, read_org]
-    map claim roles == roles.ops      -> role.op      (sync = force)
-    map partner.group.platform-admins -> group.admins (sync = force)
+    map claim roles == roles.ops                 -> role.op      (sync = force)
+    map extern.idp.partner.group.platform-admins -> group.admins (sync = force)
   }
 }
 "#;
@@ -809,14 +809,14 @@ realm "orbit" {
         "params": {}
     }));
 
-    // 1. Go-to-definition on `partner` in `idp from partner` (line 18, col 12)
+    // 1. Go-to-definition on `extern.idp.partner` in `idp from extern.idp.partner` (line 18, col 24)
     let def_idp = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 2,
         "method": "textDocument/definition",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 18, "character": 12 }
+            "position": { "line": 18, "character": 24 }
         }
     }));
     assert_eq!(def_idp[0]["result"]["range"]["start"]["line"], 2);
@@ -845,32 +845,32 @@ realm "orbit" {
     }));
     assert_eq!(def_val[0]["result"]["range"]["start"]["line"], 7);
 
-    // 4. Go-to-definition on `partner.group.platform-admins` (line 23, col 26)
+    // 4. Go-to-definition on `extern.idp.partner.group.platform-admins` (line 23, col 36)
     let def_grp = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 5,
         "method": "textDocument/definition",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 23, "character": 26 }
+            "position": { "line": 23, "character": 36 }
         }
     }));
     assert_eq!(def_grp[0]["result"]["range"]["start"]["line"], 9);
 
-    // 5. Hover on `partner` in `idp from partner` mentions `ExternIdp`
+    // 5. Hover on `extern.idp.partner` in `idp from extern.idp.partner` mentions `ExternIdp`
     let hover = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 6,
         "method": "textDocument/hover",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 18, "character": 12 }
+            "position": { "line": 18, "character": 24 }
         }
     }));
     let hover_md = hover[0]["result"]["contents"]["value"].as_str().unwrap();
     assert!(hover_md.contains("ExternIdp"), "{hover_md}");
 
-    // 6. Completions: `from `, `default_scopes = [`, `claim `, `roles.`, `partner.group.`
+    // 6. Completions: `from `, `default_scopes = [`, `claim `, `roles.`, `extern.idp.partner.group.`
     let comp_from = server.handle_message(&json!({
         "jsonrpc": "2.0",
         "id": 7,
@@ -886,7 +886,11 @@ realm "orbit" {
         .iter()
         .filter_map(|i| i["label"].as_str())
         .collect();
-    assert!(from_labels.contains(&"partner"), "{from_labels:?}");
+    assert!(
+        from_labels.contains(&"extern.idp.partner"),
+        "{from_labels:?}"
+    );
+    assert!(from_labels.contains(&"extern.idp."), "{from_labels:?}");
     assert!(from_labels.contains(&"realm."), "{from_labels:?}");
 
     let comp_scopes = server.handle_message(&json!({
@@ -947,7 +951,7 @@ realm "orbit" {
         "method": "textDocument/completion",
         "params": {
             "textDocument": { "uri": uri },
-            "position": { "line": 23, "character": 22 }
+            "position": { "line": 23, "character": 33 }
         }
     }));
     let grp_labels: Vec<&str> = comp_groups[0]["result"]

@@ -18,7 +18,7 @@ Keycloak is powerful, but managing a real multi-realm setup in raw OpenTofu/Terr
 
 RealmSpec introduces a **typed, multi-file compiler** with a clean separation between frontend (syntax + HIR + static lints) and backend (currently `codegen-hcl` emitting one `.gen.tf` file per realm):
 
-- **Concise & readable**: Unified templates (`template realm`, `template client`, `template flow`), strongly-typed `var` declarations, client archetypes (`: web`, `: spa`, `: service`, `: broker`, `: saml`), realm `client_secrets`, and `access_gate` cut configuration size by **3–4×**.
+- **Concise & readable**: Unified templates (`template realm`, `template client`, `template flow`), compile-time `let` bindings, strongly-typed `var` declarations, client archetypes (`: web`, `: spa`, `: service`, `: broker`, `: saml`), realm `client_secrets`, and `access_gate` cut configuration size by **3–4×**.
 - **Static safety**: Cross-file symbol resolution, typed attribute enums with Levenshtein typo suggestions (`W101`), and Keycloak-specific lints catch mistakes before OpenTofu ever touches your server.
 - **Zero lock-in**: Balanced-brace `hcl { ... }` and `hcl_resource { ... }` escape hatches let you drop raw HCL anywhere (inside a realm, client, group, IdP, or as a sibling resource), and native `moved {}` / `import {}` blocks let you adopt existing Terraform states without recreating resources.
 - **Multi-target ready**: Because RealmSpec compiles `.realm` sources into a strongly-typed Intermediate Representation (HIR), additional backends (e.g., direct Keycloak JSON/Admin API export or other IAM providers) can be added without changing the language core.
