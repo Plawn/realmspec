@@ -53,6 +53,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | [`E205`](#e205) | error | — | `audience = client.<id>` references an unknown client |
 | [`E206`](#e206) | error | Yes | Unknown OIDC scope (not built-in, `client_scope`, or `extern scope`) |
 | [`E207`](#e207) | error | — | Cyclic composite role inheritance |
+| [`E208`](#e208) | error | — | Two distinct declarations sanitize to the same OpenTofu resource address |
 | [`W101`](#w101) | warning | Yes | Unknown attribute in a block (includes Levenshtein typo suggestion) |
 | [`W102`](#w102) | warning | — | Unknown protocol mapper flag or option |
 | [`W202`](#w202) | warning | Yes | Public (`: spa`) client defines a `secret` |
@@ -198,6 +199,9 @@ The realm sets `verify_email = true` without an `smtp { ... }` block, so Keycloa
 
 ### E207
 Circular composite role inheritance (e.g. `role.a -> role.b -> role.a`). Keycloak rejects cyclic composite roles.
+
+### E208
+Two distinct declarations sanitize to the same OpenTofu resource address (e.g. `realm "my-app"` and `realm "my_app"`, or `group "a_b"` and nested `group "a" { group "b" {} }`, both mapping to `<realm>__group__a_b`). RealmSpec sanitizes resource labels to lowercase ASCII alphanumerics with `_` for punctuation and a leading `_` before digits, and OpenTofu rejects duplicate resource addresses. Rename one of the colliding declarations so their sanitized addresses are distinct.
 
 ### W301
 A secret or password (`provider.password`, `client.secret`, `idp.secret`, `smtp.password`, `ldap.bind_credential`, `user.initial_password`) was written as a plaintext string literal instead of a sensitive `var.*` expression.

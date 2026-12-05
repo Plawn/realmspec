@@ -38,7 +38,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             } => {
                 let issuer = format!("{base_url}/realms/{source_realm}");
                 let broker_addr = client_addr(source_realm, broker_client_id);
-                emit_oidc_endpoints(w, &issuer);
+                emit_oidc_endpoints(w, &issuer, true);
                 w.attr_raw(
                     "client_id",
                     &format!("keycloak_openid_client.{broker_addr}.client_id"),
@@ -53,7 +53,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
                 client_id,
                 client_secret,
             } => {
-                emit_oidc_endpoints(w, issuer);
+                emit_oidc_endpoints(w, issuer, false);
                 w.attr_expr("client_id", client_id);
                 w.attr_expr("client_secret", client_secret);
             }
@@ -174,25 +174,37 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
     }
 }
 
-fn emit_oidc_endpoints(w: &mut HclWriter, issuer: &str) {
-    w.attr_str("issuer", issuer);
-    w.attr_str(
+fn emit_oidc_endpoints(w: &mut HclWriter, issuer: &str, is_template: bool) {
+    let emit = |w: &mut HclWriter, key: &str, val: &str| {
+        if is_template {
+            w.attr_template_str(key, val);
+        } else {
+            w.attr_str(key, val);
+        }
+    };
+    emit(w, "issuer", issuer);
+    emit(
+        w,
         "authorization_url",
         &format!("{issuer}/protocol/openid-connect/auth"),
     );
-    w.attr_str(
+    emit(
+        w,
         "token_url",
         &format!("{issuer}/protocol/openid-connect/token"),
     );
-    w.attr_str(
+    emit(
+        w,
         "user_info_url",
         &format!("{issuer}/protocol/openid-connect/userinfo"),
     );
-    w.attr_str(
+    emit(
+        w,
         "jwks_url",
         &format!("{issuer}/protocol/openid-connect/certs"),
     );
-    w.attr_str(
+    emit(
+        w,
         "logout_url",
         &format!("{issuer}/protocol/openid-connect/logout"),
     );

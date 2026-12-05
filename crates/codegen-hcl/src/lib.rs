@@ -87,7 +87,11 @@ pub(crate) fn emit_migrations(w: &mut HclWriter, moved: &[MovedBlock], imports: 
     for imp in imports {
         w.block("import", |w| {
             w.attr_raw("to", &imp.to);
-            w.attr_expr("id", &imp.id);
+            if let HclExpr::String(s) = &imp.id {
+                w.attr_template_str("id", s);
+            } else {
+                w.attr_expr("id", &imp.id);
+            }
         });
         w.blank();
     }

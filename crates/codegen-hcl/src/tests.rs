@@ -846,3 +846,108 @@ realm "ops" {
         "depends_on = [keycloak_openid_client_optional_scopes.ops__client__offline_spa]"
     ));
 }
+
+#[test]
+fn escapes_literal_hcl_templates_while_preserving_intentional_interpolations() {
+    use crate::writer::{escape_hcl, escape_hcl_template};
+
+    // Unit-level checks for literal vs template escaping
+    assert_eq!(
+        escape_hcl("hello ${foo} %{if true}"),
+        "hello $${foo} %%{if true}"
+    );
+    assert_eq!(escape_hcl("$${already} %%{dir}"), "$$${already} %%%{dir}");
+    assert_eq!(escape_hcl("$not_interp %not_dir"), "$not_interp %not_dir");
+    assert_eq!(
+        escape_hcl_template("${var.keycloak_url}/realms/core"),
+        "${var.keycloak_url}/realms/core"
+    );
+    assert_eq!(
+        escape_hcl_template("${var.urls[\"kc\"]}/realms/core"),
+        "${var.urls[\"kc\"]}/realms/core"
+    );
+    assert_eq!(
+        escape_hcl_template("${keycloak_realm.core.id}/%{if true}"),
+        "${keycloak_realm.core.id}/%%{if true}"
+    );
+
+    let src = r#"
+var keycloak_url: url = "http://localhost:8080"
+var admin_password: secret = "admin"
+
+provider keycloak {
+  url       = var.keycloak_url
+  realm     = "master"
+  client_id = "admin-cli"
+  username  = "admin"
+  password  = var.admin_password
+}
+
+realm "hub" {
+  display_name = "Hub ${foo} %{if true}"
+
+  roles {
+    admin "Role for ${env} and %{for x in y}x%{endfor}"
+  }
+
+  flow "deny-flow" {
+    required auth.deny(message = "Denied: ${user} %{if true}")
+  }
+
+  flow_bindings {
+    browser = flow.deny-flow
+  }
+
+  client "app" : spa {
+    name        = "App ${title}"
+    description = "Uses %{if true}directive%{endif} and ${expr}"
+    redirect    = ["https://app.acme.example/*"]
+    map hardcoded "${claim_val}_%{if}" -> claim literal_tpl (access)
+  }
+
+  import {
+    to = keycloak_role.hub__role__admin
+    id = "${keycloak_realm.hub.id}/0000-0000"
+  }
+}
+
+realm "spoke" {
+  idp from realm.hub {}
+}
+"#;
+    let parsed = parse_source(FileId(0), src);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let lowered = lower(&[parsed.ast]);
+    assert!(
+        !lowered.diagnostics.has_errors(),
+        "{:?}",
+        lowered.diagnostics.items()
+    );
+
+    let generated = emit(&lowered.program);
+    let hub_tf = &generated.files["hub.gen.tf"];
+    let spoke_tf = &generated.files["spoke.gen.tf"];
+
+    // Literal strings escape `${` -> `$${` and `%{` -> `%%{`
+    assert!(hub_tf.contains("display_name = \"Hub $${foo} %%{if true}\""));
+    assert!(hub_tf.contains("description = \"Role for $${env} and %%{for x in y}x%%{endfor}\""));
+    assert!(hub_tf.contains("denyErrorMessage = \"Denied: $${user} %%{if true}\""));
+    assert!(hub_tf.contains("name = \"App $${title}\""));
+    assert!(hub_tf.contains("description = \"Uses %%{if true}directive%%{endif} and $${expr}\""));
+    assert!(hub_tf.contains("claim_value = \"$${claim_val}_%%{if}\""));
+
+    // Intentional HCL interpolations stay unescaped
+    assert!(hub_tf.contains("id = \"${keycloak_realm.hub.id}/0000-0000\""));
+    assert!(hub_tf.contains(
+        "valid_redirect_uris = [\"${var.keycloak_url}/realms/spoke/broker/hub/endpoint\"]"
+    ));
+    assert!(spoke_tf.contains("issuer = \"${var.keycloak_url}/realms/hub\""));
+    assert!(spoke_tf.contains(
+        "authorization_url = \"${var.keycloak_url}/realms/hub/protocol/openid-connect/auth\""
+    ));
+    assert!(
+        spoke_tf.contains(
+            "token_url = \"${var.keycloak_url}/realms/hub/protocol/openid-connect/token\""
+        )
+    );
+}

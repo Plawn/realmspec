@@ -4,7 +4,9 @@
 #   2. Compiles RealmSpec configs (`baseline/config` and/or `tests/fixtures/full_coverage`)
 #   3. Runs `tofu init` -> `tofu apply -auto-approve`
 #   4. Runs `tofu plan -detailed-exitcode` and asserts exit code 0 (zero drift / idempotent)
-#   5. Runs `tofu destroy -auto-approve` and removes the container on exit.
+#   5. On `baseline`: applies Day-2 update (`access_gate_enforced`: false -> true) and re-asserts zero drift
+#   6. On `full_coverage`: runs a real OAuth2 `client_credentials` JWT smoke test verifying claims & roles
+#   7. Runs `tofu destroy -auto-approve` and removes the container on exit.
 #
 # Usage:
 #   tests/e2e/keycloak-apply.sh [baseline|full|all]
@@ -36,6 +38,16 @@ fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "error: docker not found in PATH" >&2
+  exit 1
+fi
+
+if ! command -v curl >/dev/null 2>&1; then
+  echo "error: curl not found in PATH" >&2
+  exit 1
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "error: python3 not found in PATH" >&2
   exit 1
 fi
 
@@ -94,6 +106,90 @@ if [[ "$READY" -ne 1 ]]; then
 fi
 echo "==> Keycloak is ready!"
 
+assert_zero_drift() {
+  local label="$1"
+  echo "--> ${TOFU_BIN} plan -detailed-exitcode (${label})"
+  set +e
+  "$TOFU_BIN" plan -detailed-exitcode -input=false -no-color
+  local plan_rc=$?
+  set -e
+  if [[ "$plan_rc" -ne 0 ]]; then
+    echo "error: ${label} is NOT idempotent (second \`tofu plan\` exited with ${plan_rc})" >&2
+    exit 1
+  fi
+  echo "ok: ${label} applied cleanly with ZERO drift!"
+}
+
+verify_full_coverage_jwt() {
+  local token_url="http://127.0.0.1:${KEYCLOAK_PORT}/realms/full/protocol/openid-connect/token"
+  echo "--> OAuth2 client_credentials JWT smoke test (${token_url})"
+
+  local tmp_body="${WORK_ROOT}/token-response.json"
+  local http_code
+  http_code="$(curl -sS -o "$tmp_body" -w '%{http_code}' -X POST "$token_url" \
+    -H 'Content-Type: application/x-www-form-urlencoded' \
+    -d 'grant_type=client_credentials' \
+    -d 'client_id=service' \
+    -d 'client_secret=service-secret')"
+
+  if [[ "$http_code" -ne 200 ]]; then
+    echo "error: expected HTTP 200 from token endpoint, got ${http_code}:" >&2
+    cat "$tmp_body" >&2 || true
+    exit 1
+  fi
+
+  python3 - "$tmp_body" <<'PY'
+import base64
+import json
+import sys
+
+with open(sys.argv[1], "r", encoding="utf-8") as fh:
+    body = json.load(fh)
+
+token = body.get("access_token")
+if not isinstance(token, str) or not token:
+    sys.exit("error: missing or empty access_token in token response")
+
+parts = token.split(".")
+if len(parts) != 3:
+    sys.exit(f"error: access_token is not a 3-part JWT (got {len(parts)} parts)")
+
+payload_b64 = parts[1]
+payload_b64 += "=" * (-len(payload_b64) % 4)
+payload = json.loads(base64.urlsafe_b64decode(payload_b64).decode("utf-8"))
+
+azp = payload.get("azp")
+if azp != "service":
+    sys.exit(f"error: expected azp=='service', got {azp!r}")
+
+realm_roles = set(payload.get("realm_access", {}).get("roles", []))
+for expected in ("admin", "reader", "writer"):
+    if expected not in realm_roles:
+        sys.exit(
+            f"error: expected realm role {expected!r} in realm_access.roles, got {sorted(realm_roles)}"
+        )
+
+api_roles = set(payload.get("resource_access", {}).get("api", {}).get("roles", []))
+if "access" not in api_roles:
+    sys.exit(
+        f"error: expected client role 'access' in resource_access.api.roles, got {sorted(api_roles)}"
+    )
+
+rm_roles = set(
+    payload.get("resource_access", {}).get("realm-management", {}).get("roles", [])
+)
+if "view-users" not in rm_roles:
+    sys.exit(
+        f"error: expected builtin role 'view-users' in resource_access.realm-management.roles, got {sorted(rm_roles)}"
+    )
+
+print(
+    f"ok: JWT verified (azp={azp}, realm_roles={sorted(realm_roles)}, "
+    f"api_roles={sorted(api_roles)}, realm_management_roles={sorted(rm_roles)})"
+)
+PY
+}
+
 run_suite() {
   local name="$1"
   local cfg_dir="$2"
@@ -133,16 +229,18 @@ run_suite() {
     echo "--> ${TOFU_BIN} apply -auto-approve"
     "$TOFU_BIN" apply -auto-approve -input=false -no-color
 
-    echo "--> ${TOFU_BIN} plan -detailed-exitcode (asserting zero drift / idempotence)"
-    set +e
-    "$TOFU_BIN" plan -detailed-exitcode -input=false -no-color
-    plan_rc=$?
-    set -e
-    if [[ "$plan_rc" -ne 0 ]]; then
-      echo "error: suite \`${name}\` is NOT idempotent (second \`tofu plan\` exited with ${plan_rc})" >&2
-      exit 1
+    assert_zero_drift "suite \`${name}\`"
+
+    if [[ "$name" == "baseline" ]]; then
+      echo "--> Day-2 update: enabling TF_VAR_access_gate_enforced=true"
+      export TF_VAR_access_gate_enforced=true
+      "$TOFU_BIN" apply -auto-approve -input=false -no-color
+      assert_zero_drift "suite \`${name}\` (day-2 update, access_gate_enforced=true)"
     fi
-    echo "ok: suite \`${name}\` applied cleanly with ZERO drift!"
+
+    if [[ "$name" == "full_coverage" ]]; then
+      verify_full_coverage_jwt
+    fi
 
     echo "--> ${TOFU_BIN} destroy -auto-approve"
     "$TOFU_BIN" destroy -auto-approve -input=false -no-color
@@ -153,7 +251,7 @@ case "$SUITE" in
   baseline)
     run_suite "baseline" "$REPO_ROOT/baseline/config" \
       'TF_VAR_client_secrets={"forge-bot":"e2e-forge","gitea":"e2e-gitea","grafana":"e2e-grafana","portainer":"e2e-portainer","victoriametrics":"e2e-vm","wg-portal":"e2e-wg"}' \
-      'TF_VAR_access_gate_enforced=true'
+      'TF_VAR_access_gate_enforced=false'
     ;;
   full)
     run_suite "full_coverage" "$REPO_ROOT/tests/fixtures/full_coverage"
@@ -161,7 +259,7 @@ case "$SUITE" in
   all)
     run_suite "baseline" "$REPO_ROOT/baseline/config" \
       'TF_VAR_client_secrets={"forge-bot":"e2e-forge","gitea":"e2e-gitea","grafana":"e2e-grafana","portainer":"e2e-portainer","victoriametrics":"e2e-vm","wg-portal":"e2e-wg"}' \
-      'TF_VAR_access_gate_enforced=true'
+      'TF_VAR_access_gate_enforced=false'
     run_suite "full_coverage" "$REPO_ROOT/tests/fixtures/full_coverage"
     ;;
   *)

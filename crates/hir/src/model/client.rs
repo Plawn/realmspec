@@ -244,4 +244,5 @@ pub struct AuthzPermission {
     pub resources: Vec<String>,
     pub scopes: Vec<String>,
     pub policies: Vec<String>,
+    pub span: Span,
 }

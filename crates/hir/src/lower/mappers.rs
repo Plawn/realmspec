@@ -311,6 +311,7 @@ impl LowerCtx {
                 resources: pres,
                 scopes: pscopes,
                 policies,
+                span: p.name.span,
             });
         }
 

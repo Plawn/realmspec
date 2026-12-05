@@ -97,7 +97,11 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
         w.opt_str("root_url", client.root_url.as_deref());
         w.opt_str("base_url", client.base_url.as_deref());
         w.opt_str("admin_url", client.admin_url.as_deref());
-        w.non_empty_str_list("valid_redirect_uris", &client.redirect_uris);
+        if client.is_broker {
+            w.non_empty_template_str_list("valid_redirect_uris", &client.redirect_uris);
+        } else {
+            w.non_empty_str_list("valid_redirect_uris", &client.redirect_uris);
+        }
         w.non_empty_str_list("web_origins", &client.web_origins);
         w.non_empty_str_list(
             "valid_post_logout_redirect_uris",

@@ -164,15 +164,80 @@ pub(crate) fn format_key(key: &str) -> String {
     }
 }
 
+/// Escape a literal string for HCL double-quoted syntax, including `${` -> `$${`
+/// and `%{` -> `%%{` so user-provided literals are never interpreted as HCL
+/// template interpolations or directives.
 pub(crate) fn escape_hcl(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
         match ch {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
+            '$' if chars.peek() == Some(&'{') => {
+                out.push_str("$${");
+                chars.next();
+            }
+            '%' if chars.peek() == Some(&'{') => {
+                out.push_str("%%{");
+                chars.next();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escape an HCL double-quoted template string while preserving `${...}`
+/// interpolations verbatim (e.g. `${var.keycloak_url}`, `${var.urls["kc"]}`,
+/// `${keycloak_realm.core.id}`). Literal `%{` directives outside `${...}` are
+/// still escaped to `%%{`.
+pub(crate) fn escape_hcl_template(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    let mut interp_depth = 0usize;
+    let mut in_interp_str = false;
+
+    while let Some(ch) = chars.next() {
+        if interp_depth > 0 {
+            out.push(ch);
+            if in_interp_str {
+                if ch == '\\' {
+                    if let Some(esc) = chars.next() {
+                        out.push(esc);
+                    }
+                } else if ch == '"' {
+                    in_interp_str = false;
+                }
+            } else {
+                match ch {
+                    '"' => in_interp_str = true,
+                    '{' => interp_depth += 1,
+                    '}' => interp_depth -= 1,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '$' if chars.peek() == Some(&'{') => {
+                out.push_str("${");
+                chars.next();
+                interp_depth = 1;
+            }
+            '%' if chars.peek() == Some(&'{') => {
+                out.push_str("%%{");
+                chars.next();
+            }
             c => out.push(c),
         }
     }
@@ -301,6 +366,14 @@ impl HclWriter {
         self.line(&format!("{} = \"{}\"", format_key(key), escape_hcl(val)));
     }
 
+    pub(crate) fn attr_template_str(&mut self, key: &str, val: &str) {
+        self.line(&format!(
+            "{} = \"{}\"",
+            format_key(key),
+            escape_hcl_template(val)
+        ));
+    }
+
     pub(crate) fn opt_str(&mut self, key: &str, val: Option<&str>) {
         if let Some(v) = val {
             self.attr_str(key, v);
@@ -341,6 +414,12 @@ impl HclWriter {
         }
     }
 
+    pub(crate) fn non_empty_template_str_list<S: AsRef<str>>(&mut self, key: &str, items: &[S]) {
+        if !items.is_empty() {
+            self.attr_str_list_with(key, items, escape_hcl_template);
+        }
+    }
+
     pub(crate) fn non_empty_raw_list(&mut self, key: &str, items: &[String]) {
         if !items.is_empty() {
             self.attr_raw_list(key, items);
@@ -366,11 +445,20 @@ impl HclWriter {
     }
 
     pub(crate) fn attr_str_list<S: AsRef<str>>(&mut self, key: &str, items: &[S]) {
+        self.attr_str_list_with(key, items, escape_hcl);
+    }
+
+    fn attr_str_list_with<S: AsRef<str>>(
+        &mut self,
+        key: &str,
+        items: &[S],
+        escape: fn(&str) -> String,
+    ) {
         let total_len: usize = items.iter().map(|s| s.as_ref().len()).sum();
         if items.len() <= 3 && total_len < 60 {
             let joined = items
                 .iter()
-                .map(|s| format!("\"{}\"", escape_hcl(s.as_ref())))
+                .map(|s| format!("\"{}\"", escape(s.as_ref())))
                 .collect::<Vec<_>>()
                 .join(", ");
             self.line(&format!("{} = [{joined}]", format_key(key)));
@@ -378,7 +466,7 @@ impl HclWriter {
             self.line(&format!("{} = [", format_key(key)));
             self.indent();
             for item in items {
-                self.line(&format!("\"{}\",", escape_hcl(item.as_ref())));
+                self.line(&format!("\"{}\",", escape(item.as_ref())));
             }
             self.dedent();
             self.line("]");

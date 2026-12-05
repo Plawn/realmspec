@@ -183,6 +183,11 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
         severity: Severity::Error,
         summary: "Cyclic composite role inheritance",
     },
+    DiagnosticSpec {
+        code: "E208",
+        severity: Severity::Error,
+        summary: "Two distinct declarations sanitize to the same OpenTofu resource address",
+    },
     // ── Warnings (W1xx–W4xx) ────────────────────────────────────────────────
     DiagnosticSpec {
         code: "W101",

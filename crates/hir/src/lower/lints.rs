@@ -10,6 +10,7 @@ use crate::model::{Client, FlowBindingTarget, HclExpr, HirIdpOrigin, Realm, Role
 
 impl LowerCtx {
     pub(super) fn validate_program(&mut self) {
+        self.check_tf_addr_collisions();
         self.check_provider_lints();
         self.check_unused_vars();
         self.check_unused_externs();

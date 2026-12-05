@@ -1,4 +1,5 @@
 mod client;
+mod collisions;
 mod directory;
 mod flow;
 mod idp;
