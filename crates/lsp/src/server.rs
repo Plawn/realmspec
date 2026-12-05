@@ -14,7 +14,6 @@ use serde_json::Value;
 
 use crate::protocol::*;
 use crate::semantic_tokens::{SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES};
-use crate::transport::{read_message, write_message};
 use crate::util::{normalize_path, path_to_uri, span_to_lsp_range, uri_to_path};
 
 pub(crate) struct WorkspaceSnapshot {
@@ -61,13 +60,16 @@ impl LspServer {
         self.run(stdin.lock(), stdout.lock())
     }
 
-    /// Generic event loop (used by stdio and unit tests).
+    /// Generic event loop over LSP Content-Length framing (powered by `lsp-server`).
     pub fn run<R: BufRead, W: Write>(&mut self, mut reader: R, mut writer: W) -> io::Result<()> {
-        while let Some(msg) = read_message(&mut reader)? {
-            let is_exit = msg.get("method").and_then(Value::as_str) == Some("exit");
-            let responses = self.handle_message(&msg);
-            for resp in responses {
-                write_message(&mut writer, &resp)?;
+        while let Some(msg) = Message::read(&mut reader)? {
+            let is_exit = matches!(&msg, Message::Notification(n) if n.method == "exit");
+            let raw = serde_json::to_value(&msg)
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            for resp_val in self.handle_message(&raw) {
+                let out_msg: Message = serde_json::from_value(resp_val)
+                    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                out_msg.write(&mut writer)?;
             }
             if is_exit {
                 break;
@@ -78,30 +80,37 @@ impl LspServer {
 
     /// Process a single JSON-RPC 2.0 message and return zero or more outgoing messages.
     pub fn handle_message(&mut self, raw: &Value) -> Vec<Value> {
-        let Ok(msg) = serde_json::from_value::<RpcMessage>(raw.clone()) else {
-            return vec![err_response(
-                raw.get("id").cloned().unwrap_or(Value::Null),
-                ERR_INVALID_REQUEST,
-                "invalid JSON-RPC 2.0 message",
-            )];
+        let (id, method, params) = match serde_json::from_value::<Message>(raw.clone()) {
+            Ok(Message::Request(req)) => (Some(req.id), req.method, req.params),
+            Ok(Message::Notification(n)) => (None, n.method, n.params),
+            Ok(Message::Response(_)) | Err(_) => {
+                let id = raw
+                    .get("id")
+                    .and_then(|v| serde_json::from_value::<RequestId>(v.clone()).ok())
+                    .unwrap_or_else(|| RequestId::from(0));
+                return vec![err_response(
+                    id,
+                    ErrorCode::InvalidRequest,
+                    "invalid JSON-RPC 2.0 message",
+                )];
+            }
         };
 
-        if self.shutdown_requested && msg.method != "exit" {
-            return msg
-                .id
+        if self.shutdown_requested && method != "exit" {
+            return id
                 .map(|id| {
                     vec![err_response(
                         id,
-                        ERR_INVALID_REQUEST,
+                        ErrorCode::InvalidRequest,
                         "server is shutting down; only `exit` notification is allowed",
                     )]
                 })
                 .unwrap_or_default();
         }
 
-        match msg.method.as_str() {
+        match method.as_str() {
             "initialize" => {
-                let mut raw_params = msg.params;
+                let mut raw_params = params;
                 let has_caps = raw_params.get("capabilities").is_some();
                 if let Some(obj) = raw_params.as_object_mut() {
                     obj.entry("capabilities")
@@ -163,7 +172,7 @@ impl LspServer {
                         version: Some(env!("CARGO_PKG_VERSION").to_string()),
                     }),
                 };
-                vec![ok_response(msg.id, result)]
+                vec![ok_response(id, result)]
             }
             "initialized" => {
                 self.refresh_disk_files();
@@ -171,12 +180,12 @@ impl LspServer {
             }
             "shutdown" => {
                 self.shutdown_requested = true;
-                vec![ok_response(msg.id, Value::Null)]
+                vec![ok_response(id, Value::Null)]
             }
             "exit" => Vec::new(),
 
             "textDocument/didOpen" => {
-                if let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(msg.params) {
+                if let Ok(p) = serde_json::from_value::<DidOpenTextDocumentParams>(params) {
                     if let Some(path) = uri_to_path(&p.text_document.uri) {
                         self.open_docs.insert(path.clone(), p.text_document.text);
                         self.scan_sibling_dir(&path);
@@ -185,7 +194,7 @@ impl LspServer {
                 self.rebuild_and_publish_diagnostics()
             }
             "textDocument/didChange" => {
-                if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(msg.params) {
+                if let Ok(p) = serde_json::from_value::<DidChangeTextDocumentParams>(params) {
                     if let (Some(path), Some(last)) = (
                         uri_to_path(&p.text_document.uri),
                         p.content_changes.into_iter().last(),
@@ -196,7 +205,7 @@ impl LspServer {
                 self.rebuild_and_publish_diagnostics()
             }
             "textDocument/didSave" => {
-                if let Ok(p) = serde_json::from_value::<DidSaveTextDocumentParams>(msg.params) {
+                if let Ok(p) = serde_json::from_value::<DidSaveTextDocumentParams>(params) {
                     if let Some(path) = uri_to_path(&p.text_document.uri) {
                         if let Some(text) = p.text {
                             self.open_docs.insert(path.clone(), text.clone());
@@ -209,7 +218,7 @@ impl LspServer {
                 self.rebuild_and_publish_diagnostics()
             }
             "textDocument/didClose" => {
-                if let Ok(p) = serde_json::from_value::<DidCloseTextDocumentParams>(msg.params) {
+                if let Ok(p) = serde_json::from_value::<DidCloseTextDocumentParams>(params) {
                     if let Some(path) = uri_to_path(&p.text_document.uri) {
                         self.open_docs.remove(&path);
                         match fs::read_to_string(&path) {
@@ -230,41 +239,38 @@ impl LspServer {
             }
 
             "textDocument/definition" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_definition(&p))
+                dispatch_request(id, params, |p| self.handle_definition(&p))
             }
             "textDocument/references" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_references(&p))
+                dispatch_request(id, params, |p| self.handle_references(&p))
             }
-            "textDocument/hover" => dispatch_request(msg.id, msg.params, |p| self.handle_hover(&p)),
+            "textDocument/hover" => dispatch_request(id, params, |p| self.handle_hover(&p)),
             "textDocument/completion" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_completion(&p))
+                dispatch_request(id, params, |p| self.handle_completion(&p))
             }
             "textDocument/documentSymbol" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_document_symbols(&p))
+                dispatch_request(id, params, |p| self.handle_document_symbols(&p))
             }
             "textDocument/formatting" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_formatting(&p))
+                dispatch_request(id, params, |p| self.handle_formatting(&p))
             }
-            "textDocument/rename" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_rename(&p))
-            }
+            "textDocument/rename" => dispatch_request(id, params, |p| self.handle_rename(&p)),
             "textDocument/codeAction" => {
-                let mut params = msg.params;
+                let mut params = params;
                 if let Some(obj) = params.as_object_mut() {
                     obj.entry("range")
                         .or_insert_with(|| serde_json::to_value(Range::default()).unwrap());
                 }
-                dispatch_request(msg.id, params, |p| self.handle_code_action(&p))
+                dispatch_request(id, params, |p| self.handle_code_action(&p))
             }
             "textDocument/semanticTokens/full" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_semantic_tokens_full(&p))
+                dispatch_request(id, params, |p| self.handle_semantic_tokens_full(&p))
             }
-            other => msg
-                .id
+            other => id
                 .map(|id| {
                     vec![err_response(
                         id,
-                        ERR_METHOD_NOT_FOUND,
+                        ErrorCode::MethodNotFound,
                         format!("method not found: {other}"),
                     )]
                 })
@@ -484,7 +490,7 @@ impl LspServer {
     }
 }
 
-fn dispatch_request<P, R, F>(id: Option<Value>, params: Value, handler: F) -> Vec<Value>
+fn dispatch_request<P, R, F>(id: Option<RequestId>, params: Value, handler: F) -> Vec<Value>
 where
     P: DeserializeOwned,
     R: serde::Serialize,
@@ -496,7 +502,7 @@ where
             .map(|req_id| {
                 vec![err_response(
                     req_id,
-                    ERR_INVALID_PARAMS,
+                    ErrorCode::InvalidParams,
                     format!("invalid params: {e}"),
                 )]
             })

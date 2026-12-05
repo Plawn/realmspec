@@ -370,89 +370,101 @@ impl DiagnosticBag {
     }
 }
 
-/// Render a diagnostic in a rustc-like format (optional ANSI color).
+/// Render a diagnostic via `ariadne` with multi-span labels and optional ANSI color.
 pub fn render_diagnostic(db: &SourceDb, diag: &Diagnostic, color: bool) -> String {
-    let (sev_color, reset, bold, cyan, dim) = if color {
-        let sc = match diag.severity {
-            Severity::Error => "\x1b[1;31m",
-            Severity::Warning => "\x1b[1;33m",
-            Severity::Info => "\x1b[1;36m",
-        };
-        (sc, "\x1b[0m", "\x1b[1m", "\x1b[36m", "\x1b[2m")
-    } else {
-        ("", "", "", "", "")
+    use ariadne::{Color, Config, IndexType, Label, Report, ReportKind, Source};
+
+    struct DbCache<'a> {
+        db: &'a SourceDb,
+        sources: HashMap<FileId, Source<&'a str>>,
+    }
+
+    impl<'a> ariadne::Cache<FileId> for DbCache<'a> {
+        type Storage = &'a str;
+
+        fn fetch(&mut self, id: &FileId) -> Result<&Source<Self::Storage>, impl fmt::Debug> {
+            let entry = self.sources.entry(*id).or_insert_with(|| {
+                let text = self.db.get(*id).map(|f| f.text.as_str()).unwrap_or("");
+                Source::from(text)
+            });
+            Ok::<_, ()>(entry)
+        }
+
+        fn display<'b>(&self, id: &'b FileId) -> Option<impl fmt::Display + 'b> {
+            self.db.get(*id).map(|f| f.path.display().to_string())
+        }
+    }
+
+    let (kind, primary_color) = match diag.severity {
+        Severity::Error => (ReportKind::Error, Color::Red),
+        Severity::Warning => (ReportKind::Warning, Color::Yellow),
+        Severity::Info => (ReportKind::Custom("Info", Color::Cyan), Color::Cyan),
     };
 
-    let mut out = String::new();
-    out.push_str(&format!(
-        "{sev_color}{}[{}]{reset}: {bold}{}{reset}\n",
-        diag.severity, diag.code, diag.message
-    ));
+    let primary_span = diag
+        .labels
+        .iter()
+        .find(|l| l.is_primary && !l.span.is_dummy())
+        .map(|l| l.span)
+        .unwrap_or(diag.primary_span);
 
-    let mut spans_to_show: Vec<(Span, Option<&str>, bool)> = Vec::new();
+    if primary_span.is_dummy() || db.get(primary_span.file).is_none() {
+        let mut out = format!("{}[{}]: {}\n", diag.severity, diag.code, diag.message);
+        if let Some(help) = &diag.help {
+            out.push_str(&format!("  = help: {help}\n"));
+        }
+        return out;
+    }
+
+    let clamp = |span: Span| -> (FileId, std::ops::Range<usize>) {
+        let len = db.get(span.file).map(|f| f.text.len()).unwrap_or(0);
+        let start = span.start.min(len);
+        let end = span.end.max(start).min(len);
+        (span.file, start..end)
+    };
+
+    let mut builder = Report::build(kind, clamp(primary_span))
+        .with_config(
+            Config::default()
+                .with_color(color)
+                .with_index_type(IndexType::Byte),
+        )
+        .with_code(diag.code)
+        .with_message(&diag.message);
+
     let has_primary_label = diag.labels.iter().any(|l| l.is_primary);
-    if !has_primary_label && !diag.primary_span.is_dummy() {
-        spans_to_show.push((diag.primary_span, None, true));
+    if !has_primary_label {
+        builder = builder.with_label(
+            Label::new(clamp(primary_span))
+                .with_message(diag.code)
+                .with_color(primary_color),
+        );
     }
     for label in &diag.labels {
-        if !label.span.is_dummy() {
-            spans_to_show.push((label.span, Some(label.message.as_str()), label.is_primary));
+        if !label.span.is_dummy() && db.get(label.span.file).is_some() {
+            let lbl_color = if label.is_primary {
+                primary_color
+            } else {
+                Color::Cyan
+            };
+            builder = builder.with_label(
+                Label::new(clamp(label.span))
+                    .with_message(&label.message)
+                    .with_color(lbl_color),
+            );
         }
     }
-
-    for (span, label_msg, is_primary) in spans_to_show {
-        if let Some(file) = db.get(span.file) {
-            let start_lc = file.lines.line_col(span.start);
-            let line_num = start_lc.line + 1;
-            let gutter = line_num.to_string();
-            let pad = " ".repeat(gutter.len());
-            let line_text = file.line_slice(start_lc.line);
-
-            let line_range = file.lines.line_range(start_lc.line, file.text.len());
-            let rel_start = start_lc.col.min(line_text.len());
-            let col_chars = line_text
-                .get(..rel_start)
-                .map(|s| s.chars().count())
-                .unwrap_or(rel_start);
-            let col_num = col_chars + 1;
-
-            let highlight_end = span.end.min(line_range.end).max(span.start);
-            let rel_end = highlight_end
-                .saturating_sub(line_range.start)
-                .min(line_text.len());
-            let width = line_text
-                .get(rel_start..rel_end)
-                .map(|s| s.chars().count())
-                .unwrap_or(1)
-                .max(1);
-            let marker_char = if is_primary { '^' } else { '-' };
-            let marker = marker_char.to_string().repeat(width);
-            let marker_color = if is_primary { sev_color } else { cyan };
-
-            out.push_str(&format!(
-                "{pad} {cyan}-->{reset} {}:{}:{}\n",
-                file.path.display(),
-                line_num,
-                col_num
-            ));
-            out.push_str(&format!("{pad} {cyan}|{reset}\n"));
-            out.push_str(&format!("{cyan}{gutter} |{reset} {line_text}\n"));
-            out.push_str(&format!(
-                "{pad} {cyan}|{reset} {}{marker_color}{marker}{reset}",
-                " ".repeat(col_chars)
-            ));
-            if let Some(msg) = label_msg {
-                out.push_str(&format!(" {marker_color}{msg}{reset}"));
-            }
-            out.push('\n');
-        }
-    }
-
     if let Some(help) = &diag.help {
-        out.push_str(&format!("  {dim}={reset} {bold}help{reset}: {help}\n"));
+        builder = builder.with_help(help);
     }
 
-    out
+    let mut buf = Vec::new();
+    let mut cache = DbCache {
+        db,
+        sources: HashMap::new(),
+    };
+    let _ = builder.finish().write(&mut cache, &mut buf);
+    String::from_utf8(buf).unwrap_or_default()
 }
 
 /// Filter diagnostics using CLI `--allow` codes and inline comment directives:
@@ -657,10 +669,10 @@ mod tests {
         .with_primary_label("declared optional here")
         .with_help("remove `offline_access` from `default_scopes`");
         let rendered = render_diagnostic(&db, &diag, false);
-        assert!(rendered.contains("error[E201]"));
-        assert!(rendered.contains("core.realm:2:20"));
-        assert!(rendered.contains("declared optional here"));
-        assert!(rendered.contains("help: remove"));
+        assert!(rendered.contains("E201"), "{rendered}");
+        assert!(rendered.contains("core.realm:2:20"), "{rendered}");
+        assert!(rendered.contains("declared optional here"), "{rendered}");
+        assert!(rendered.contains("Help: remove"), "{rendered}");
     }
 
     #[test]

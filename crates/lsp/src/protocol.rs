@@ -1,18 +1,19 @@
-//! JSON-RPC 2.0 framing helpers, RealmSpec quick-fix payload, and `lsp-types` re-exports.
+//! LSP 3.17 & JSON-RPC 2.0 re-exports (`lsp-types` + `lsp-server`) and RealmSpec quick-fix payload.
 
 use realmspec_source::{DiagnosticFix, Severity};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use lsp_server::{ErrorCode, Message, Notification, RequestId, Response};
 pub use lsp_types::{
     CodeAction, CodeActionKind, CodeActionParams, CodeActionProviderCapability, CodeDescription,
     CompletionItem, CompletionItemKind, CompletionOptions, Diagnostic as LspDiagnostic,
     DiagnosticRelatedInformation, DiagnosticSeverity, DidChangeTextDocumentParams,
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
-    DocumentFormattingParams, DocumentSymbol, DocumentSymbolParams, Documentation, Hover,
-    HoverContents, HoverProviderCapability, InitializeParams, InitializeResult, InsertTextFormat,
-    Location, MarkupContent, MarkupKind, NumberOrString, OneOf, Position, PublishDiagnosticsParams,
-    Range, ReferenceParams, RenameParams, SaveOptions, SemanticToken, SemanticTokenModifier,
+    DocumentSymbol, DocumentSymbolParams, Documentation, Hover, HoverContents,
+    HoverProviderCapability, InitializeParams, InitializeResult, InsertTextFormat, Location,
+    MarkupContent, MarkupKind, NumberOrString, OneOf, Position, PublishDiagnosticsParams, Range,
+    ReferenceParams, RenameParams, SaveOptions, SemanticToken, SemanticTokenModifier,
     SemanticTokenType, SemanticTokens, SemanticTokensFullOptions, SemanticTokensLegend,
     SemanticTokensOptions, SemanticTokensParams, SemanticTokensServerCapabilities,
     ServerCapabilities, ServerInfo, SymbolKind as LspSymbolKind, TextDocumentPositionParams,
@@ -20,77 +21,27 @@ pub use lsp_types::{
     TextDocumentSyncSaveOptions, TextEdit, Url, WorkspaceEdit,
 };
 
-// ── JSON-RPC 2.0 Envelope ───────────────────────────────────────────────────
-
-pub const ERR_INVALID_REQUEST: i32 = -32600;
-pub const ERR_METHOD_NOT_FOUND: i32 = -32601;
-pub const ERR_INVALID_PARAMS: i32 = -32602;
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct RpcMessage {
-    #[serde(default)]
-    pub id: Option<Value>,
-    #[serde(default)]
-    pub method: String,
-    #[serde(default)]
-    pub params: Value,
+fn to_rpc_value(msg: Message) -> Value {
+    let mut v = serde_json::to_value(msg).unwrap_or(Value::Null);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("jsonrpc".into(), Value::String("2.0".into()));
+    }
+    v
 }
 
-#[derive(Debug, Clone, Serialize)]
-struct RpcResponse<T: Serialize> {
-    jsonrpc: &'static str,
-    id: Value,
-    result: T,
+pub fn ok_response<T: Serialize>(id: Option<RequestId>, result: T) -> Value {
+    let resp = Response::new_ok(id.unwrap_or_else(|| RequestId::from(0)), result);
+    to_rpc_value(Message::Response(resp))
 }
 
-#[derive(Debug, Clone, Serialize)]
-struct RpcErrorResponse {
-    jsonrpc: &'static str,
-    id: Value,
-    error: RpcError,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct RpcError {
-    code: i32,
-    message: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct RpcNotification<T: Serialize> {
-    jsonrpc: &'static str,
-    method: &'static str,
-    params: T,
-}
-
-pub fn ok_response<T: Serialize>(id: Option<Value>, result: T) -> Value {
-    serde_json::to_value(RpcResponse {
-        jsonrpc: "2.0",
-        id: id.unwrap_or(Value::Null),
-        result,
-    })
-    .unwrap_or(Value::Null)
-}
-
-pub fn err_response(id: Value, code: i32, message: impl Into<String>) -> Value {
-    serde_json::to_value(RpcErrorResponse {
-        jsonrpc: "2.0",
-        id,
-        error: RpcError {
-            code,
-            message: message.into(),
-        },
-    })
-    .unwrap_or(Value::Null)
+pub fn err_response(id: RequestId, code: ErrorCode, message: impl Into<String>) -> Value {
+    let resp = Response::new_err(id, code as i32, message.into());
+    to_rpc_value(Message::Response(resp))
 }
 
 pub fn notification<T: Serialize>(method: &'static str, params: T) -> Value {
-    serde_json::to_value(RpcNotification {
-        jsonrpc: "2.0",
-        method,
-        params,
-    })
-    .unwrap_or(Value::Null)
+    let notif = Notification::new(method.to_string(), params);
+    to_rpc_value(Message::Notification(notif))
 }
 
 pub fn hover_markdown(value: String) -> Hover {

@@ -7,7 +7,6 @@ mod navigation;
 pub mod protocol;
 mod semantic_tokens;
 pub mod server;
-pub mod transport;
 mod util;
 
 pub use server::LspServer;
