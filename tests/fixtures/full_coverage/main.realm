@@ -144,8 +144,10 @@ realm "full" {
   }
 
   group "staff" {
-    roles = [role.reader]
+    description = "All staff members"
+    roles       = [role.reader]
 
+    /// Realm administrators
     group "admins" {
       roles = [role.admin, builtin.realm-management.realm-admin]
     }
@@ -168,6 +170,7 @@ realm "full" {
 
   client "spa" : spa {
     name            = "Frontend SPA"
+    description     = "Single-page application client"
     root_url        = "https://app.${let.domain}"
     redirect        = ["https://app.${let.domain}/*"]
     default_scopes  = [roles, profile, email, shared-claims]
@@ -202,21 +205,24 @@ realm "full" {
       }
 
       role_policy "admins-only" {
-        roles = [role.admin]
+        description = "Requires realm admin role"
+        roles       = [role.admin]
       }
 
       permission "project-write" {
-        resources = [resource.project]
-        scopes    = [write]
-        policies  = [policy.admins-only]
+        description = "Allows admins to write projects"
+        resources   = [resource.project]
+        scopes      = [write]
+        policies    = [policy.admins-only]
       }
     }
   }
 
   client "legacy-erp" : saml {
-    name     = "Legacy ERP"
-    root_url = "https://erp.${let.domain}"
-    acs_url  = "https://erp.${let.domain}/saml/acs"
+    name        = "Legacy ERP"
+    description = "SAML 2.0 ERP client"
+    root_url    = "https://erp.${let.domain}"
+    acs_url     = "https://erp.${let.domain}/saml/acs"
   }
 
   idp from realm.hub {
@@ -245,6 +251,7 @@ realm "full" {
 
   idp from extern.idp.corp_saml as "corp-saml" {}
 
+  /// Custom browser flow delegating to hub IdP
   flow "full-browser" from idp_first_browser(idp.hub)
 
   flow_bindings {

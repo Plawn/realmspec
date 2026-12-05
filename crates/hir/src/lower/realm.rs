@@ -694,23 +694,40 @@ impl LowerCtx {
             Some(p) => p.child(&decl.name.value),
             None => GroupPath::from(decl.name.value.clone()),
         };
-        self.program.symbols.define(
+        let mut description = None;
+        if let Some(desc_expr) = &decl.description {
+            if let Some(s) = self.expect_string_val(desc_expr) {
+                description = Some(s);
+            }
+        }
+        let symbol_doc = description.clone().or_else(|| decl.doc.clone());
+        self.program.symbols.define_with_doc(
             SymbolKind::Group,
             format!("realm.{realm_name}.group.{path}"),
             decl.name.span,
+            symbol_doc,
         );
         if let Some(realm) = self.program.realms.get_mut(realm_name) {
-            realm.groups.insert(
-                path.clone(),
-                Group {
+            let extra_hcl: Vec<String> = decl.hcl_blocks.iter().map(|s| s.value.clone()).collect();
+            realm
+                .groups
+                .entry(path.clone())
+                .and_modify(|existing| {
+                    if let Some(d) = &description {
+                        existing.description = Some(d.clone());
+                    }
+                    existing.hcl_blocks.extend(extra_hcl.clone());
+                    existing.span = decl.span;
+                })
+                .or_insert_with(|| Group {
                     path: path.clone(),
                     name: decl.name.value.clone(),
+                    description,
                     parent_path: parent_path.cloned(),
                     roles: Vec::new(),
-                    hcl_blocks: decl.hcl_blocks.iter().map(|s| s.value.clone()).collect(),
+                    hcl_blocks: extra_hcl,
                     span: decl.span,
-                },
-            );
+                });
         }
         for role_expr in &decl.roles {
             self.pending_group_roles.push((

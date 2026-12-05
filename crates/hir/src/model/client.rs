@@ -230,6 +230,7 @@ pub struct AuthzResource {
 #[derive(Debug, Clone)]
 pub struct AuthzRolePolicy {
     pub name: String,
+    pub description: Option<String>,
     pub decision_strategy: String,
     pub logic: String,
     pub roles: Vec<RoleRef>,
@@ -238,6 +239,7 @@ pub struct AuthzRolePolicy {
 #[derive(Debug, Clone)]
 pub struct AuthzPermission {
     pub name: String,
+    pub description: Option<String>,
     pub decision_strategy: String,
     pub resources: Vec<String>,
     pub scopes: Vec<String>,

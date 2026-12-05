@@ -71,7 +71,7 @@ In VS Code (`realmspec lsp`), every diagnostic code (e.g. `I204`, `W205`, `E201`
 | [`W310`](#w310) | warning | — | Confidential client omits `secret` |
 | [`W401`](#w401) | warning | — | Variable `var` declared but never referenced |
 | [`W402`](#w402) | warning | — | `let`, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
-| [`I204`](#i204) | info | Yes | Auto-enabled `allowAdminRoleMapping = "true"` on an IdP granting admin roles |
+| [`I204`](#i204) | info | Yes | Auto-enabled `allow_admin_role_mapping = true` on an IdP granting admin roles |
 
 ---
 
@@ -190,7 +190,7 @@ A public client (such as `: spa`) defines a `secret`, which Keycloak ignores for
 - **Quick fix**: inserts `service_accounts = true` on the client.
 
 ### W204
-An Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles, while `allow_admin_role_mapping = false` is explicitly set. Starting with **Keycloak 26+**, Keycloak silently drops `realm-management.*` admin role mappings from IdP mappers unless `extra_config.allowAdminRoleMapping = "true"` is enabled.
+An Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles, while `allow_admin_role_mapping = false` is explicitly set. Starting with **Keycloak 26+**, Keycloak silently drops `realm-management.*` admin role mappings from IdP mappers unless `allow_admin_role_mapping = true` is enabled.
 
 ### W205
 The realm sets `verify_email = true` without an `smtp { ... }` block, so Keycloak will be unable to send verification emails.
@@ -236,6 +236,6 @@ A `var` is declared but never referenced in any attribute, expression, or `hcl {
 A `let` binding, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` is declared but never referenced.
 
 ### I204
-Informational notice: an Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles (such as `builtin.realm-management.realm-admin`). Because **Keycloak 26+** blocks IdP mappers from granting admin roles by default, RealmSpec automatically emitted `extra_config.allowAdminRoleMapping = "true"` on the IdP.
+Informational notice: an Identity Provider maps incoming users into a group holding `builtin.realm-management.*` admin roles (such as `builtin.realm-management.realm-admin`). Because **Keycloak 26+** blocks IdP mappers from granting admin roles by default, RealmSpec automatically emitted `allow_admin_role_mapping = true` on the IdP.
 - **How to make it explicit**: add `allow_admin_role_mapping = true` inside the `idp` block (or `false` to opt out).
 - **Quick fix**: inserts `allow_admin_role_mapping = true` inside the `idp` block.

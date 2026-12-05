@@ -319,6 +319,7 @@ pub enum RoleRef {
 pub struct Group {
     pub path: GroupPath,
     pub name: String,
+    pub description: Option<String>,
     pub parent_path: Option<GroupPath>,
     pub roles: Vec<RoleRef>,
     pub hcl_blocks: Vec<String>,

@@ -23,12 +23,17 @@ impl LowerCtx {
         );
 
         let mut client = Client::new(client_id.clone(), decl.span);
-        client.description = decl.doc.clone();
 
         // Apply built-in archetypes and user-defined `template client` bases in order
         for base in &decl.bases {
             let mut visited = Vec::new();
             self.apply_client_base(realm_name, &mut client, base, &mut visited);
+        }
+
+        // A `///` doc comment on the client overrides any template `description`,
+        // and an explicit `description = "..."` inside `decl.items` overrides both.
+        if let Some(doc) = &decl.doc {
+            client.description = Some(doc.clone());
         }
 
         for item in &decl.items {

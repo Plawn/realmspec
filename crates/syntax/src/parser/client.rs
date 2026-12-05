@@ -13,24 +13,24 @@ impl Parser {
         let mut role_policies = Vec::new();
         let mut permissions = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let _ = self.take_doc_comments();
+            let doc = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             if self.at_kw("resource") {
-                if let Some(r) = self.parse_named_block_decl("resource") {
+                if let Some(r) = self.parse_named_block_decl("resource", doc) {
                     resources.push(r);
                 } else {
                     self.recover_in_block();
                 }
             } else if self.at_kw("role_policy") {
-                if let Some(p) = self.parse_named_block_decl("role_policy") {
+                if let Some(p) = self.parse_named_block_decl("role_policy", doc) {
                     role_policies.push(p);
                 } else {
                     self.recover_in_block();
                 }
             } else if self.at_kw("permission") {
-                if let Some(p) = self.parse_named_block_decl("permission") {
+                if let Some(p) = self.parse_named_block_decl("permission", doc) {
                     permissions.push(p);
                 } else {
                     self.recover_in_block();

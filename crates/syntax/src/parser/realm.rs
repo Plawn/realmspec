@@ -71,7 +71,7 @@ impl Parser {
             return Some(RealmItem::Roles(self.parse_roles_block()?));
         }
         if self.at_kw("group") {
-            return Some(RealmItem::Group(self.parse_group_decl()?));
+            return Some(RealmItem::Group(self.parse_group_decl(doc)?));
         }
         if self.at_kw("client") {
             return Some(RealmItem::Client(self.parse_client_decl(doc)?));
@@ -171,14 +171,14 @@ impl Parser {
         }
         if self.at_kw("organization") {
             return Some(RealmItem::Organization(
-                self.parse_named_block_decl("organization")?,
+                self.parse_named_block_decl("organization", doc)?,
             ));
         }
         if self.at_kw("ldap") {
             return Some(RealmItem::Ldap(self.parse_ldap_decl()?));
         }
         if self.at_kw("user") {
-            return Some(RealmItem::User(self.parse_named_block_decl("user")?));
+            return Some(RealmItem::User(self.parse_named_block_decl("user", doc)?));
         }
         if self.at_kw("access_gate") {
             return Some(RealmItem::AccessGate(self.parse_access_gate_decl()?));
@@ -211,13 +211,18 @@ impl Parser {
         Some(RealmItem::Attr(self.parse_attr()?))
     }
 
-    pub(super) fn parse_named_block_decl(&mut self, kw: &str) -> Option<NamedBlockDecl> {
+    pub(super) fn parse_named_block_decl(
+        &mut self,
+        kw: &str,
+        doc: Option<String>,
+    ) -> Option<NamedBlockDecl> {
         let start = self.expect_kw(kw)?;
         let name = self.expect_string()?;
         let (attrs, end) = self.parse_attr_block()?;
         Some(NamedBlockDecl {
             name,
             attrs,
+            doc,
             span: start.merge(end),
         })
     }
@@ -228,12 +233,12 @@ impl Parser {
         let mut attrs = Vec::new();
         let mut attributes = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let _ = self.take_doc_comments();
+            let doc = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             if self.at_kw("attribute") {
-                if let Some(a) = self.parse_named_block_decl("attribute") {
+                if let Some(a) = self.parse_named_block_decl("attribute", doc) {
                     attributes.push(a);
                 } else {
                     self.recover_in_block();
@@ -258,12 +263,12 @@ impl Parser {
         let mut attrs = Vec::new();
         let mut locales = Vec::new();
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let _ = self.take_doc_comments();
+            let doc = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             if self.at_kw("locale") {
-                if let Some(l) = self.parse_named_block_decl("locale") {
+                if let Some(l) = self.parse_named_block_decl("locale", doc) {
                     locales.push(l);
                 } else {
                     self.recover_in_block();
@@ -398,21 +403,22 @@ impl Parser {
         })
     }
 
-    fn parse_group_decl(&mut self) -> Option<GroupDecl> {
+    fn parse_group_decl(&mut self, doc: Option<String>) -> Option<GroupDecl> {
         let start = self.expect_kw("group")?;
         let name = self.expect_string()?;
         self.expect(&TokenKind::LBrace)?;
+        let mut description = None;
         let mut roles = Vec::new();
         let mut children = Vec::new();
         let mut hcl_blocks = Vec::new();
 
         while !self.at(&TokenKind::RBrace) && !self.is_eof() {
-            let _ = self.take_doc_comments();
+            let child_doc = self.take_doc_comments();
             if self.at(&TokenKind::RBrace) || self.is_eof() {
                 break;
             }
             if self.at_kw("group") {
-                if let Some(child) = self.parse_group_decl() {
+                if let Some(child) = self.parse_group_decl(child_doc) {
                     children.push(child);
                 } else {
                     self.recover_in_block();
@@ -421,6 +427,12 @@ impl Parser {
                 let s = self.bump().span;
                 if let Some(body) = self.expect_raw_block() {
                     hcl_blocks.push(Spanned::new(body.value, s.merge(body.span)));
+                }
+            } else if self.at_kw("description") {
+                if let Some(attr) = self.parse_attr() {
+                    description = Some(attr.value);
+                } else {
+                    self.recover_in_block();
                 }
             } else if self.at_kw("roles") {
                 if let Some(attr) = self.parse_attr() {
@@ -455,6 +467,8 @@ impl Parser {
         let end = self.expect(&TokenKind::RBrace).unwrap_or(self.cur().span);
         Some(GroupDecl {
             name,
+            description,
+            doc,
             roles,
             children,
             hcl_blocks,

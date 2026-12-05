@@ -368,6 +368,7 @@ fn emit_groups(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str) {
                 w.attr_raw("parent_id", &format!("keycloak_group.{p_addr}.id"));
             }
             w.attr_str("name", &group.name);
+            w.opt_str("description", group.description.as_deref());
             w.hcl_snippets(&group.hcl_blocks);
         });
 

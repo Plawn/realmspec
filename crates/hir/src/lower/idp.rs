@@ -910,6 +910,7 @@ impl LowerCtx {
             if let Some(src) = self.program.realms.get_mut(source_realm.as_str()) {
                 let grp = src.groups.entry(gp.clone()).or_insert_with(|| Group {
                     name: gp.leaf().to_string(),
+                    description: None,
                     parent_path: gp.parent(),
                     path: gp,
                     roles: Vec::new(),

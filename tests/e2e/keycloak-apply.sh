@@ -12,7 +12,7 @@ set -euo pipefail
 
 SUITE="${1:-all}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-KEYCLOAK_IMAGE="${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.1}"
+KEYCLOAK_IMAGE="${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.5}"
 KEYCLOAK_PORT="${KEYCLOAK_PORT:-18080}"
 CONTAINER_NAME="realmspec-e2e-kc-$$"
 TOFU_BIN="${TOFU_BIN:-tofu}"

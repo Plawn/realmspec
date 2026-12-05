@@ -386,6 +386,7 @@ impl LowerCtx {
                 .or_insert_with(|| Group {
                     path: GroupPath::from(group_prefix.clone()),
                     name: group_prefix.clone(),
+                    description: None,
                     parent_path: None,
                     roles: Vec::new(),
                     hcl_blocks: Vec::new(),
@@ -498,6 +499,7 @@ impl LowerCtx {
                     let grp = realm.groups.entry(gpath.clone()).or_insert_with(|| Group {
                         path: gpath,
                         name: app_key.clone(),
+                        description: None,
                         parent_path: Some(prefix_group.clone()),
                         roles: Vec::new(),
                         hcl_blocks: Vec::new(),
@@ -562,6 +564,7 @@ impl LowerCtx {
                         Group {
                             path: gpath,
                             name: all_name,
+                            description: None,
                             parent_path: Some(parent_group),
                             roles: all_grouped_roles,
                             hcl_blocks: Vec::new(),

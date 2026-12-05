@@ -7,7 +7,7 @@ When one realm (`ledger`) trusts identities from another realm (`core`) on the s
 1. Creates the confidential broker client (`ledger-broker`) inside `core`.
 2. Wires its generated `client_secret` and all 6 OIDC endpoint URLs (`authorization`, `token`, `userinfo`, `logout`, `jwks`, `issuer`) into `ledger`'s IdP.
 3. Adds a `groups` protocol mapper on the broker client whenever source groups are mapped (`map realm.<src>.group.<g> -> group.<dst>`).
-4. **Admin role mapping guard (`I204`)**: if any target group holds a `builtin.realm-management.*` role, RealmSpec automatically enables `allowAdminRoleMapping = "true"` and emits info diagnostic `I204` (or warns `W204` if you explicitly set `allow_admin_role_mapping = false`).
+4. **Admin role mapping guard (`I204`)**: if any target group holds a `builtin.realm-management.*` role, RealmSpec automatically enables `allow_admin_role_mapping = true` and emits info diagnostic `I204` (or warns `W204` if you explicitly set `allow_admin_role_mapping = false`).
 
 ```realmspec
 realm "core" {

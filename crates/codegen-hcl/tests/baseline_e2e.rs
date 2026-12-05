@@ -57,7 +57,7 @@ fn baseline_config_compiles_cleanly_and_matches_committed_artifacts() {
     );
     assert!(
         lowered.diagnostics.items().iter().any(|d| d.code == "I204"),
-        "expected I204 info diagnostic for auto-enabled allowAdminRoleMapping"
+        "expected I204 info diagnostic for auto-enabled allow_admin_role_mapping"
     );
 
     let generated = emit(&lowered.program);

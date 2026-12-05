@@ -33,6 +33,7 @@ impl LowerCtx {
         NamedBlockDecl {
             name: block.name.clone(),
             attrs: self.expand_attrs_in_scope(&block.attrs, scope, &[]),
+            doc: block.doc.clone(),
             span: block.span,
         }
     }
@@ -285,6 +286,11 @@ impl LowerCtx {
     fn expand_group_decl(&mut self, group: &GroupDecl, scope: &LetScope) -> GroupDecl {
         GroupDecl {
             name: group.name.clone(),
+            description: group
+                .description
+                .as_ref()
+                .map(|d| self.expand_expr_in_scope(d, scope, &[])),
+            doc: group.doc.clone(),
             roles: self.expand_role_expr_list(&group.roles, scope),
             children: group
                 .children

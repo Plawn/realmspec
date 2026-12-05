@@ -615,6 +615,9 @@ template realm base_realm {
     inherited "From template"
     overridden "Old template desc"
   }
+  group "tpl-group" {
+    description = "Inherited group desc"
+  }
 }
 
 template client base_client : web {
@@ -657,6 +660,11 @@ realm "app" : base_realm {
     default_scopes = [profile, email, doc-scope, override-scope]
   }
 
+  /// Client doc overriding template description
+  client "doc-overrides-template" : base_client {
+    redirect = ["https://doctpl.acme.example/*"]
+  }
+
   client "override-client" : base_client {
     description = "Explicit client desc"
     redirect    = ["https://ovr.acme.example/*"]
@@ -664,6 +672,39 @@ realm "app" : base_realm {
       reader { composite = [] }
       access "User-declared access role"
     }
+    authorization {
+      scopes = [read]
+      resource "res" {
+        uris   = ["/res/*"]
+        scopes = [read]
+      }
+      /// Doc comment on role_policy
+      role_policy "pol-doc" {
+        roles = [role.inherited]
+      }
+      permission "perm-explicit" {
+        description = "Explicit permission desc"
+        resources   = [resource.res]
+        scopes      = [read]
+        policies    = [policy.pol-doc]
+      }
+    }
+  }
+
+  group "tpl-group" {
+    roles = [role.inherited]
+  }
+
+  /// Group doc fallback
+  group "doc-group" {
+    group "explicit-child" {
+      description = "Explicit group desc"
+    }
+  }
+
+  /// Org doc fallback
+  organization "doc-org" {
+    domains = ["doc.acme.example"]
   }
 
   /// SAML client doc
@@ -722,13 +763,26 @@ realm "spoke" {
     ));
     assert!(tf.contains("name = \"override-scope\"\n  description = \"Explicit scope desc\""));
 
-    // OIDC & SAML client description (doc fallback + explicit override)
+    // OIDC & SAML client description (doc fallback, doc > template, explicit override)
     assert!(tf.contains("client_id = \"doc-client\"\n  description = \"Client doc fallback\""));
+    assert!(tf.contains(
+        "client_id = \"doc-overrides-template\"\n  description = \"Client doc overriding template description\""
+    ));
     assert!(
         tf.contains("client_id = \"override-client\"\n  description = \"Explicit client desc\"")
     );
     assert!(tf.contains("client_id = \"saml-doc\"\n  description = \"SAML client doc\""));
     assert!(tf.contains("client_id = \"saml-explicit\"\n  description = \"Explicit SAML desc\""));
+
+    // Group descriptions (template preserved, explicit; `///` doc stays LSP-only to avoid drift on KC < 26.4)
+    assert!(tf.contains("name = \"tpl-group\"\n  description = \"Inherited group desc\""));
+    assert!(!tf.contains("Group doc fallback"));
+    assert!(tf.contains("name = \"explicit-child\"\n  description = \"Explicit group desc\""));
+
+    // Organization & authorization policy/permission descriptions
+    assert!(tf.contains("name = \"doc-org\"\n  alias = \"doc-org\"\n  enabled = true\n  description = \"Org doc fallback\""));
+    assert!(tf.contains("name = \"pol-doc\"\n  description = \"Doc comment on role_policy\""));
+    assert!(tf.contains("name = \"perm-explicit\"\n  description = \"Explicit permission desc\""));
 
     // access_gate overrides auto-generated broker `access` role, but preserves explicit user role
     assert!(tf.contains("description = \"Allowed to sign in to Custom Hub Gate Label\""));

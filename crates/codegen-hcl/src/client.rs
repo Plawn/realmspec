@@ -389,6 +389,7 @@ fn emit_client_authorization(
             w.attr_raw("realm_id", realm_id_ref);
             w.attr_raw("resource_server_id", client_uuid_ref);
             w.attr_str("name", &pol.name);
+            w.opt_str("description", pol.description.as_deref());
             w.attr_str("type", "role");
             w.attr_str("decision_strategy", &pol.decision_strategy);
             w.attr_str("logic", &pol.logic);
@@ -410,6 +411,7 @@ fn emit_client_authorization(
                 w.attr_raw("realm_id", realm_id_ref);
                 w.attr_raw("resource_server_id", client_uuid_ref);
                 w.attr_str("name", &perm.name);
+                w.opt_str("description", perm.description.as_deref());
                 w.attr_str("decision_strategy", &perm.decision_strategy);
                 let res_refs: Vec<String> = perm
                     .resources

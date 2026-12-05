@@ -305,6 +305,7 @@ define_attrs! {
 
 define_attrs! {
     pub enum AuthzPolicyAttr {
+        Description("description") => "Human-readable description of this role policy",
         DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
         Logic("logic") => "`POSITIVE` or `NEGATIVE`",
         Roles("roles") => "Roles required by this policy (`[role.x, ...]`) ",
@@ -313,6 +314,7 @@ define_attrs! {
 
 define_attrs! {
     pub enum AuthzPermAttr {
+        Description("description") => "Human-readable description of this permission",
         DecisionStrategy("decision_strategy") => "`UNANIMOUS` or `AFFIRMATIVE`",
         Resources("resources") => "Protected authorization resource references (`[resource.<name>, ...]`)",
         Scopes("scopes") => "Authorization scope symbols (`[read, write]`)",

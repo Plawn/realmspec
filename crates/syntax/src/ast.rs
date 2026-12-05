@@ -193,6 +193,7 @@ pub struct RequiredActionDecl {
 pub struct NamedBlockDecl {
     pub name: Spanned<String>,
     pub attrs: Vec<Attr>,
+    pub doc: Option<String>,
     pub span: Span,
 }
 
@@ -258,6 +259,8 @@ pub struct RoleEntry {
 #[derive(Debug, Clone)]
 pub struct GroupDecl {
     pub name: Spanned<String>,
+    pub description: Option<Spanned<Expr>>,
+    pub doc: Option<String>,
     pub roles: Vec<Spanned<Expr>>,
     pub children: Vec<GroupDecl>,
     pub hcl_blocks: Vec<Spanned<String>>,

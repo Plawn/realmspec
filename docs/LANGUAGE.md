@@ -425,7 +425,7 @@ realm "spoke" {
   }
 
   // 1. Intra-instance federation (wires broker client's secret & 6 OIDC URLs,
-  //    auto-enables `allowAdminRoleMapping = "true"` [I204] because `group.admins` has realm-management.*)
+  //    auto-enables `allow_admin_role_mapping = true` [I204] because `group.admins` has realm-management.*)
   idp from realm.hub {
     display_name             = "Hub SSO"
     broker_client            = realm.hub.client.spoke-broker
@@ -678,7 +678,7 @@ realm "demo" {
 | `W310` | warning | Confidential client omits `secret` (or realm `client_secrets`) |
 | `W401` | warning | Variable `var` declared but never referenced |
 | `W402` | warning | `let`, `client_scope`, `flow`, `extern idp`, `extern scope`, or `extern claim` declared but never referenced |
-| `I204` | info | RealmSpec automatically enabled `allowAdminRoleMapping = "true"` on an IdP granting `realm-management.*` |
+| `I204` | info | RealmSpec automatically enabled `allow_admin_role_mapping = true` on an IdP granting `realm-management.*` |
 
 > **Suppressing warnings/infos**: Pass `--allow W303,W305` on the CLI (`check`/`build`/`verify`), or place `// realmspec:allow(W305)` above a declaration (or `// realmspec:allow-file(W303)` for an entire file). Hard errors (`E*`) cannot be suppressed.
 

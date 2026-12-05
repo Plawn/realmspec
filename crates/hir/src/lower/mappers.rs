@@ -200,10 +200,14 @@ impl LowerCtx {
                 ),
                 p.name.span,
             );
+            let mut desc = p.doc.clone();
             let mut ds = "UNANIMOUS".to_string();
             let mut logic = "POSITIVE".to_string();
             for attr in &p.attrs {
                 match AuthzPolicyAttr::from_path(&attr.path) {
+                    Some(AuthzPolicyAttr::Description) => {
+                        desc = self.expect_string_val(&attr.value)
+                    }
                     Some(AuthzPolicyAttr::DecisionStrategy) => self.set_enum(
                         &mut ds,
                         &attr.value,
@@ -240,6 +244,7 @@ impl LowerCtx {
             }
             role_policies.push(AuthzRolePolicy {
                 name: p.name.value.clone(),
+                description: desc,
                 decision_strategy: ds,
                 logic,
                 roles: Vec::new(),
@@ -247,12 +252,14 @@ impl LowerCtx {
         }
         let mut permissions = Vec::new();
         for p in &decl.permissions {
+            let mut desc = p.doc.clone();
             let mut ds = "UNANIMOUS".to_string();
             let mut pres = Vec::new();
             let mut pscopes = Vec::new();
             let mut policies = Vec::new();
             for attr in &p.attrs {
                 match AuthzPermAttr::from_path(&attr.path) {
+                    Some(AuthzPermAttr::Description) => desc = self.expect_string_val(&attr.value),
                     Some(AuthzPermAttr::DecisionStrategy) => self.set_enum(
                         &mut ds,
                         &attr.value,
@@ -299,6 +306,7 @@ impl LowerCtx {
             }
             permissions.push(AuthzPermission {
                 name: p.name.value.clone(),
+                description: desc,
                 decision_strategy: ds,
                 resources: pres,
                 scopes: pscopes,

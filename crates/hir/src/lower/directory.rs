@@ -12,7 +12,7 @@ impl LowerCtx {
     pub(super) fn lower_organization(&mut self, realm_name: &str, decl: &NamedBlockDecl) {
         let name = decl.name.value.clone();
         let mut alias = name.clone();
-        let mut description = None;
+        let mut description = decl.doc.clone();
         let mut enabled = true;
         let mut domains = Vec::new();
         for attr in &decl.attrs {
