@@ -39,14 +39,13 @@ pub(crate) fn span_to_location(db: &SourceDb, span: Span) -> Option<Location> {
     })
 }
 
-pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
-    let url = Url::parse(uri).ok()?;
-    let path = url.to_file_path().ok()?;
+pub(crate) fn uri_to_path(uri: &Url) -> Option<PathBuf> {
+    let path = uri.to_file_path().ok()?;
     Some(normalize_path(&path))
 }
 
-pub(crate) fn path_to_uri(path: &Path) -> Option<String> {
-    Url::from_file_path(path).ok().map(|u| u.to_string())
+pub(crate) fn path_to_uri(path: &Path) -> Option<Url> {
+    Url::from_file_path(path).ok()
 }
 
 /// Normalize a path consistently even before the file exists on disk by canonicalizing

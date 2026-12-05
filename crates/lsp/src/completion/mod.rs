@@ -22,7 +22,8 @@ use std::collections::BTreeSet;
 use realmspec_hir::{Program, Realm};
 
 use crate::protocol::{
-    CompletionItem, CompletionItemKind, InsertTextFormat, MarkupContent, TextDocumentPositionParams,
+    CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
+    TextDocumentPositionParams,
 };
 use crate::server::LspServer;
 use cursor::{CursorContext, analyze_cursor};
@@ -100,22 +101,24 @@ impl CompletionList {
         }
         let sort_text = Some(format!("{tier}_{label}"));
         let (insert_text, insert_text_format) = match snippet {
-            Some(snip) if self.snippets => (Some(snip), Some(InsertTextFormat::Snippet)),
+            Some(snip) if self.snippets => (Some(snip), Some(InsertTextFormat::SNIPPET)),
             _ => (None, None),
         };
         self.items.push(CompletionItem {
             label,
-            kind,
+            kind: Some(kind),
             detail,
-            documentation: doc.map(|value| MarkupContent {
-                kind: "markdown",
-                value,
+            documentation: doc.map(|value| {
+                Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value,
+                })
             }),
             sort_text,
-            filter_text: None,
             insert_text,
             insert_text_format,
             preselect: preselect.then_some(true),
+            ..Default::default()
         });
     }
 

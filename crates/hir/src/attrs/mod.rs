@@ -154,7 +154,7 @@ pub fn suggest_closest(unknown: &str, specs: &[AttrSpec]) -> Option<&'static str
     let mut best: Option<(usize, &'static str)> = None;
     for spec in specs {
         for &candidate in std::iter::once(&spec.canonical).chain(spec.aliases.iter()) {
-            let d = levenshtein(unknown, candidate);
+            let d = strsim::levenshtein(unknown, candidate);
             if d <= 3 && best.is_none_or(|(bd, _)| d < bd) {
                 best = Some((d, spec.canonical));
             }
@@ -170,7 +170,7 @@ pub fn suggest_closest_str<'a>(
 ) -> Option<&'a str> {
     let mut best: Option<(usize, &'a str)> = None;
     for candidate in candidates {
-        let d = levenshtein(unknown, candidate);
+        let d = strsim::levenshtein(unknown, candidate);
         if d <= 3 && best.is_none_or(|(bd, _)| d < bd) {
             best = Some((d, candidate));
         }
@@ -192,22 +192,6 @@ pub fn path_display(path: &Path) -> std::borrow::Cow<'_, str> {
         [only] => std::borrow::Cow::Borrowed(only.value.as_str()),
         _ => std::borrow::Cow::Owned(path.as_dotted()),
     }
-}
-
-fn levenshtein(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
-    let mut curr = vec![0; b.len() + 1];
-    for (i, &ca) in a.iter().enumerate() {
-        curr[0] = i + 1;
-        for (j, &cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-    prev[b.len()]
 }
 
 #[cfg(test)]

@@ -126,6 +126,36 @@ define_str_newtype!(
     VarName
 );
 
+define_str_newtype!(
+    /// Deterministic, sanitized OpenTofu / Terraform resource label (e.g. `core__client__grafana`).
+    TfAddr
+);
+
+/// Build a deterministic, sanitized OpenTofu resource label from path parts.
+/// Lowercases ASCII alphanumerics, maps all other characters to `_`, joins parts with `__`,
+/// and prefixes `_` when the label would otherwise start with an ASCII digit.
+pub fn tf_ident(parts: &[&str]) -> TfAddr {
+    let mut raw = parts
+        .iter()
+        .map(|p| {
+            p.chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_lowercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("__");
+    if raw.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
+        raw.insert(0, '_');
+    }
+    TfAddr::new(raw)
+}
+
 impl GroupPath {
     /// Leaf group name (e.g. `"admins"` for `"infra/admins"`).
     pub fn leaf(&self) -> &str {

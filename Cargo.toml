@@ -31,6 +31,8 @@ realmspec-hir = { path = "crates/hir" }
 realmspec-codegen-hcl = { path = "crates/codegen-hcl" }
 realmspec-lsp = { path = "crates/lsp" }
 clap = { version = "4.6", features = ["derive"] }
+lsp-types = "0.95"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+strsim = "0.11"
 url = "2.5"

@@ -1,44 +1,19 @@
 //! Compile-time OpenTofu resource address (`TfAddr`) collision detection (`E208`).
 //!
-//! Mirrors `realmspec_codegen_hcl::tf_ident` so colliding DSL names (e.g. `my-app` vs `my_app`,
-//! or `group "a_b"` vs `group "a" { group "b" {} }`) are caught during HIR validation rather
-//! than failing later during `tofu validate`.
+//! Uses [`crate::ids::tf_ident`] (shared with `realmspec-codegen-hcl`) so colliding DSL names
+//! (e.g. `my-app` vs `my_app`, or `group "a_b"` vs `group "a" { group "b" {} }`) are caught
+//! during HIR validation rather than failing later during `tofu validate`.
 
 use std::collections::BTreeMap;
 
 use realmspec_source::{Diagnostic, DiagnosticBag, Span};
 
-use crate::ids::RealmName;
+use crate::ids::{RealmName, TfAddr, tf_ident};
 use crate::lower::LowerCtx;
-use crate::model::{HirIdpOrigin, Idp, Realm, SocialIdpKind};
-
-/// Exact mirror of `realmspec_codegen_hcl::tf_ident`.
-/// Lowercases ASCII alphanumerics, maps all other characters to `_`, joins parts with `__`,
-/// and prefixes `_` when the resulting label starts with an ASCII digit.
-pub(crate) fn tf_ident(parts: &[&str]) -> String {
-    let mut raw = parts
-        .iter()
-        .map(|p| {
-            p.chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else {
-                        '_'
-                    }
-                })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("__");
-    if raw.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
-        raw.insert(0, '_');
-    }
-    raw
-}
+use crate::model::{HirIdpOrigin, Idp, Realm, SocialIdpKind, SymbolTable};
 
 struct AddrRegistry<'a> {
-    seen: BTreeMap<String, (&'static str, String, Span)>,
+    seen: BTreeMap<TfAddr, (&'static str, String, Span)>,
     diags: &'a mut DiagnosticBag,
 }
 
@@ -53,7 +28,7 @@ impl<'a> AddrRegistry<'a> {
     fn record(
         &mut self,
         tf_type: &str,
-        addr: String,
+        addr: TfAddr,
         kind: &'static str,
         dsl_name: String,
         span: Span,
@@ -82,6 +57,16 @@ impl<'a> AddrRegistry<'a> {
     }
 }
 
+fn check_unique<'a, I>(diags: &mut DiagnosticBag, entries: I)
+where
+    I: IntoIterator<Item = (&'a str, TfAddr, &'static str, String, Span)>,
+{
+    let mut reg = AddrRegistry::new(diags);
+    for (tf_type, addr, kind, dsl_name, span) in entries {
+        reg.record(tf_type, addr, kind, dsl_name, span);
+    }
+}
+
 fn idp_tf_type(idp: &Idp) -> &'static str {
     match &idp.origin {
         HirIdpOrigin::Social {
@@ -98,327 +83,241 @@ fn idp_tf_type(idp: &Idp) -> &'static str {
 
 impl LowerCtx {
     pub(super) fn check_tf_addr_collisions(&mut self) {
-        // 1. Program-level realm address collisions (e.g. `realm "my-app"` vs `realm "my_app"`)
-        let realms: Vec<(RealmName, Realm)> = self
-            .program
-            .realms
-            .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect();
+        let diags = &mut self.diags;
+        let symbols = &self.program.symbols;
 
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (realm_name, realm) in &realms {
-                reg.record(
+        check_unique(
+            diags,
+            self.program.realms.iter().map(|(rn, realm)| {
+                (
                     "keycloak_realm",
-                    tf_ident(&[realm_name.as_str()]),
+                    tf_ident(&[rn]),
                     "realm",
-                    realm_name.as_str().to_string(),
+                    rn.to_string(),
                     realm.span,
-                );
-            }
-        }
+                )
+            }),
+        );
 
-        // 2. Per-realm resource address collisions
-        for (realm_name, realm) in &realms {
-            self.check_realm_tf_addr_collisions(realm_name, realm);
+        for (realm_name, realm) in &self.program.realms {
+            check_realm_collisions(realm_name, realm, symbols, diags);
         }
     }
+}
 
-    fn check_realm_tf_addr_collisions(&mut self, realm_name: &RealmName, realm: &Realm) {
-        let r = realm_name.as_str();
+fn check_realm_collisions(
+    realm_name: &RealmName,
+    realm: &Realm,
+    symbols: &SymbolTable,
+    diags: &mut DiagnosticBag,
+) {
+    let r = realm_name.as_str();
 
-        // Roles: realm roles + client roles share `keycloak_role`
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (role_name, role) in &realm.roles {
+    // Realm roles + client roles share `keycloak_role`
+    {
+        let mut reg = AddrRegistry::new(diags);
+        for (rn, role) in &realm.roles {
+            reg.record(
+                "keycloak_role",
+                tf_ident(&[r, "role", rn]),
+                "role",
+                format!("{r}/{rn}"),
+                role.span,
+            );
+        }
+        for (cid, client) in &realm.clients {
+            for (rn, role) in &client.roles {
                 reg.record(
                     "keycloak_role",
-                    tf_ident(&[r, "role", role_name.as_str()]),
-                    "role",
-                    format!("{r}/{role_name}"),
+                    tf_ident(&[r, "client", cid, "role", rn]),
+                    "client role",
+                    format!("{r}/{cid}.{rn}"),
                     role.span,
                 );
             }
-            for (cid, client) in &realm.clients {
-                for (role_name, role) in &client.roles {
-                    reg.record(
-                        "keycloak_role",
-                        tf_ident(&[r, "client", cid.as_str(), "role", role_name.as_str()]),
-                        "client role",
-                        format!("{r}/{cid}.{role_name}"),
-                        role.span,
-                    );
-                }
-            }
         }
+    }
 
-        // OIDC clients
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (cid, client) in &realm.clients {
-                reg.record(
-                    "keycloak_openid_client",
-                    tf_ident(&[r, "client", cid.as_str()]),
-                    "client",
-                    format!("{r}/{cid}"),
-                    client.span,
-                );
-            }
-        }
+    macro_rules! check_map {
+        ($map:expr, $tf_type:expr, $seg:expr, $kind:expr, $span:expr) => {
+            check_unique(
+                diags,
+                ($map).iter().map(|(k, v)| {
+                    let s: Span = ($span)(v);
+                    (
+                        $tf_type,
+                        tf_ident(&[r, $seg, k.as_ref()]),
+                        $kind,
+                        format!("{r}/{k}"),
+                        s,
+                    )
+                }),
+            );
+        };
+    }
 
-        // SAML clients
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (cid, sc) in &realm.saml_clients {
-                reg.record(
-                    "keycloak_saml_client",
-                    tf_ident(&[r, "saml_client", cid.as_str()]),
-                    "SAML client",
-                    format!("{r}/{cid}"),
-                    sc.span,
-                );
-            }
-        }
+    check_map!(
+        realm.clients,
+        "keycloak_openid_client",
+        "client",
+        "client",
+        |c: &crate::model::Client| c.span
+    );
+    check_map!(
+        realm.saml_clients,
+        "keycloak_saml_client",
+        "saml_client",
+        "SAML client",
+        |c: &crate::model::SamlClient| c.span
+    );
+    check_map!(
+        realm.client_scopes,
+        "keycloak_openid_client_scope",
+        "scope",
+        "client_scope",
+        |s: &crate::model::ClientScope| s.span
+    );
+    check_map!(
+        realm.groups,
+        "keycloak_group",
+        "group",
+        "group",
+        |g: &crate::model::Group| g.span
+    );
+    check_map!(
+        realm.flows,
+        "keycloak_authentication_flow",
+        "flow",
+        "flow",
+        |f: &crate::model::Flow| f.span
+    );
+    check_map!(
+        realm.saml_idps,
+        "keycloak_saml_identity_provider",
+        "saml_idp",
+        "SAML idp",
+        |i: &crate::model::SamlIdp| i.span
+    );
+    check_map!(
+        realm.required_actions,
+        "keycloak_required_action",
+        "req_action",
+        "required_action",
+        |ra: &crate::model::RequiredAction| ra.span
+    );
+    check_map!(
+        realm.organizations,
+        "keycloak_organization",
+        "org",
+        "organization",
+        |o: &crate::model::Organization| o.span
+    );
+    check_map!(
+        realm.ldap_providers,
+        "keycloak_ldap_user_federation",
+        "ldap",
+        "ldap provider",
+        |l: &crate::model::LdapProvider| l.span
+    );
+    check_map!(
+        realm.users,
+        "keycloak_user",
+        "user",
+        "user",
+        |u: &crate::model::DeclarativeUser| u.span
+    );
 
-        // Client scopes
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (sname, scope) in &realm.client_scopes {
-                reg.record(
-                    "keycloak_openid_client_scope",
-                    tf_ident(&[r, "scope", sname.as_str()]),
-                    "client_scope",
-                    format!("{r}/{sname}"),
-                    scope.span,
-                );
-            }
-        }
+    check_unique(
+        diags,
+        realm.idps.iter().map(|(alias, idp)| {
+            (
+                idp_tf_type(idp),
+                tf_ident(&[r, "idp", alias]),
+                "idp",
+                format!("{r}/{alias}"),
+                idp.span,
+            )
+        }),
+    );
 
-        // Groups (catches `group "a_b"` vs `group "a" { group "b" {} }`, `a-b` vs `a_b`, etc.)
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (gpath, group) in &realm.groups {
-                reg.record(
-                    "keycloak_group",
-                    tf_ident(&[r, "group", gpath.as_str()]),
-                    "group",
-                    format!("{r}/{gpath}"),
-                    group.span,
-                );
-            }
-        }
-
-        // Authentication flows
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (alias, flow) in &realm.flows {
-                reg.record(
-                    "keycloak_authentication_flow",
-                    tf_ident(&[r, "flow", alias.as_str()]),
-                    "flow",
-                    format!("{r}/{alias}"),
-                    flow.span,
-                );
-            }
-        }
-
-        // OIDC / Social IdPs (also share `keycloak_custom_identity_provider_mapper` prefix)
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (alias, idp) in &realm.idps {
-                reg.record(
-                    idp_tf_type(idp),
-                    tf_ident(&[r, "idp", alias.as_str()]),
-                    "idp",
-                    format!("{r}/{alias}"),
-                    idp.span,
-                );
-            }
-        }
-
-        // SAML IdPs
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (alias, sidp) in &realm.saml_idps {
-                reg.record(
-                    "keycloak_saml_identity_provider",
-                    tf_ident(&[r, "saml_idp", alias.as_str()]),
-                    "SAML idp",
-                    format!("{r}/{alias}"),
-                    sidp.span,
-                );
-            }
-        }
-
-        // Required actions
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (alias, ra) in &realm.required_actions {
-                reg.record(
-                    "keycloak_required_action",
-                    tf_ident(&[r, "req_action", alias.as_str()]),
-                    "required_action",
-                    format!("{r}/{alias}"),
-                    ra.span,
-                );
-            }
-        }
-
-        // Organizations
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (name, org) in &realm.organizations {
-                reg.record(
-                    "keycloak_organization",
-                    tf_ident(&[r, "org", name.as_str()]),
-                    "organization",
-                    format!("{r}/{name}"),
-                    org.span,
-                );
-            }
-        }
-
-        // LDAP providers
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (name, ldap) in &realm.ldap_providers {
-                reg.record(
-                    "keycloak_ldap_user_federation",
-                    tf_ident(&[r, "ldap", name.as_str()]),
-                    "ldap provider",
-                    format!("{r}/{name}"),
-                    ldap.span,
-                );
-            }
-        }
-
-        // Users
-        {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (username, user) in &realm.users {
-                reg.record(
-                    "keycloak_user",
-                    tf_ident(&[r, "user", username.as_str()]),
-                    "user",
-                    format!("{r}/{username}"),
-                    user.span,
-                );
-            }
-        }
-
-        // Localization locales (only non-empty locales emit resources)
-        if let Some(loc) = &realm.localization {
-            let mut reg = AddrRegistry::new(&mut self.diags);
-            for (locale, msgs) in &loc.messages {
-                if msgs.is_empty() {
-                    continue;
-                }
-                reg.record(
-                    "keycloak_realm_localization",
-                    tf_ident(&[r, "locale", locale.as_str()]),
-                    "locale",
-                    format!("{r}/{locale}"),
-                    realm.span,
-                );
-            }
-        }
-
-        // Client authorization namespaces (scopes, resources, role_policies, permissions)
-        for (cid, client) in &realm.clients {
-            let Some(authz) = &client.authorization else {
-                continue;
-            };
-            let c_addr = tf_ident(&[r, "client", cid.as_str()]);
-
-            let scope_spans: Vec<Span> = authz
-                .scopes
+    if let Some(loc) = &realm.localization {
+        check_unique(
+            diags,
+            loc.messages
                 .iter()
-                .map(|s| {
-                    self.program
-                        .symbols
-                        .lookup(&format!("realm.{r}.client.{cid}.authz.scope.{s}"))
-                        .map(|sym| sym.def_span)
-                        .unwrap_or(client.span)
-                })
-                .collect();
-            {
-                let mut reg = AddrRegistry::new(&mut self.diags);
-                for (scope, span) in authz.scopes.iter().zip(scope_spans) {
-                    reg.record(
-                        "keycloak_openid_client_authorization_scope",
-                        tf_ident(&[&c_addr, "authz_scope", scope.as_str()]),
-                        "authorization scope",
-                        format!("{r}/{cid}/{scope}"),
-                        span,
-                    );
-                }
-            }
+                .filter(|(_, m)| !m.is_empty())
+                .map(|(locale, _)| {
+                    (
+                        "keycloak_realm_localization",
+                        tf_ident(&[r, "locale", locale]),
+                        "locale",
+                        format!("{r}/{locale}"),
+                        realm.span,
+                    )
+                }),
+        );
+    }
 
-            let res_spans: Vec<Span> = authz
-                .resources
-                .iter()
-                .map(|res| {
-                    self.program
-                        .symbols
-                        .lookup(&format!(
-                            "realm.{r}.client.{cid}.authz.resource.{}",
-                            res.name
-                        ))
-                        .map(|sym| sym.def_span)
-                        .unwrap_or(client.span)
-                })
-                .collect();
-            {
-                let mut reg = AddrRegistry::new(&mut self.diags);
-                for (res, span) in authz.resources.iter().zip(res_spans) {
-                    reg.record(
-                        "keycloak_openid_client_authorization_resource",
-                        tf_ident(&[&c_addr, "authz_res", res.name.as_str()]),
-                        "authorization resource",
-                        format!("{r}/{cid}/{}", res.name),
-                        span,
-                    );
-                }
-            }
+    for (cid, client) in &realm.clients {
+        let Some(authz) = &client.authorization else {
+            continue;
+        };
+        let c_addr = tf_ident(&[r, "client", cid]);
+        let sym_span = |sub: &str, name: &str| {
+            symbols
+                .lookup(&format!("realm.{r}.client.{cid}.authz.{sub}.{name}"))
+                .map(|s| s.def_span)
+                .unwrap_or(client.span)
+        };
 
-            let pol_spans: Vec<Span> = authz
-                .role_policies
-                .iter()
-                .map(|pol| {
-                    self.program
-                        .symbols
-                        .lookup(&format!("realm.{r}.client.{cid}.authz.policy.{}", pol.name))
-                        .map(|sym| sym.def_span)
-                        .unwrap_or(client.span)
-                })
-                .collect();
-            {
-                let mut reg = AddrRegistry::new(&mut self.diags);
-                for (pol, span) in authz.role_policies.iter().zip(pol_spans) {
-                    reg.record(
-                        "keycloak_openid_client_role_policy",
-                        tf_ident(&[&c_addr, "authz_pol", pol.name.as_str()]),
-                        "authorization role_policy",
-                        format!("{r}/{cid}/{}", pol.name),
-                        span,
-                    );
-                }
-            }
-
-            {
-                let mut reg = AddrRegistry::new(&mut self.diags);
-                for perm in &authz.permissions {
-                    reg.record(
-                        "keycloak_openid_client_authorization_permission",
-                        tf_ident(&[&c_addr, "authz_perm", perm.name.as_str()]),
-                        "authorization permission",
-                        format!("{r}/{cid}/{}", perm.name),
-                        perm.span,
-                    );
-                }
-            }
-        }
+        check_unique(
+            diags,
+            authz.scopes.iter().map(|s| {
+                (
+                    "keycloak_openid_client_authorization_scope",
+                    tf_ident(&[&c_addr, "authz_scope", s]),
+                    "authorization scope",
+                    format!("{r}/{cid}/{s}"),
+                    sym_span("scope", s),
+                )
+            }),
+        );
+        check_unique(
+            diags,
+            authz.resources.iter().map(|res| {
+                (
+                    "keycloak_openid_client_authorization_resource",
+                    tf_ident(&[&c_addr, "authz_res", &res.name]),
+                    "authorization resource",
+                    format!("{r}/{cid}/{}", res.name),
+                    sym_span("resource", &res.name),
+                )
+            }),
+        );
+        check_unique(
+            diags,
+            authz.role_policies.iter().map(|pol| {
+                (
+                    "keycloak_openid_client_role_policy",
+                    tf_ident(&[&c_addr, "authz_pol", &pol.name]),
+                    "authorization role_policy",
+                    format!("{r}/{cid}/{}", pol.name),
+                    sym_span("policy", &pol.name),
+                )
+            }),
+        );
+        check_unique(
+            diags,
+            authz.permissions.iter().map(|perm| {
+                (
+                    "keycloak_openid_client_authorization_permission",
+                    tf_ident(&[&c_addr, "authz_perm", &perm.name]),
+                    "authorization permission",
+                    format!("{r}/{cid}/{}", perm.name),
+                    perm.span,
+                )
+            }),
+        );
     }
 }
 

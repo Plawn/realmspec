@@ -74,7 +74,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
             {
                 out.simple(
                     "let.",
-                    CompletionItemKind::Constant,
+                    CompletionItemKind::CONSTANT,
                     0,
                     Some("compile-time `let` constant".into()),
                     None,
@@ -83,7 +83,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
             if !env.program.variables.is_empty() {
                 out.simple(
                     "var.",
-                    CompletionItemKind::Variable,
+                    CompletionItemKind::VARIABLE,
                     1,
                     Some("OpenTofu input variable".into()),
                     None,
@@ -99,7 +99,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
         for &(alias, doc) in REQUIRED_ACTION_ALIASES {
             out.simple(
                 alias,
-                CompletionItemKind::EnumMember,
+                CompletionItemKind::ENUM_MEMBER,
                 0,
                 Some("Keycloak required action".into()),
                 Some(doc.into()),
@@ -122,7 +122,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
         ] {
             out.simple(
                 prop,
-                CompletionItemKind::Property,
+                CompletionItemKind::PROPERTY,
                 0,
                 Some("Keycloak user property".into()),
                 Some(doc.into()),
@@ -147,7 +147,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 if !rhs.existing_list_items.contains(l) {
                     out.simple(
                         l,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some("event listener".into()),
                         Some(doc.into()),
@@ -160,7 +160,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 if !rhs.existing_list_items.contains(ev) {
                     out.simple(
                         ev,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some("Keycloak event type".into()),
                         None,
@@ -176,7 +176,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 if !rhs.existing_list_items.contains(role) {
                     out.simple(
                         role,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some("user profile permission role".into()),
                         Some(doc.into()),
@@ -209,7 +209,7 @@ pub(crate) fn complete_assign_rhs(
                 if !rhs.existing_list_items.contains(&full) {
                     out.simple(
                         full,
-                        CompletionItemKind::Property,
+                        CompletionItemKind::PROPERTY,
                         0,
                         Some("authorization resource".into()),
                         None,
@@ -227,7 +227,7 @@ pub(crate) fn complete_assign_rhs(
                 if !rhs.existing_list_items.contains(&full) {
                     out.simple(
                         full,
-                        CompletionItemKind::Interface,
+                        CompletionItemKind::INTERFACE,
                         0,
                         Some("authorization role_policy".into()),
                         None,
@@ -244,7 +244,7 @@ pub(crate) fn complete_assign_rhs(
                 if !rhs.existing_list_items.contains(s) {
                     out.simple(
                         s,
-                        CompletionItemKind::Constant,
+                        CompletionItemKind::CONSTANT,
                         0,
                         Some("authorization scope".into()),
                         None,
@@ -270,7 +270,7 @@ pub(crate) fn complete_assign_rhs(
                 if !rhs.existing_list_items.contains(&full) {
                     out.simple(
                         full,
-                        CompletionItemKind::Struct,
+                        CompletionItemKind::STRUCT,
                         0,
                         Some(format!("group `/{}` in `{}`", g.path, r.name)),
                         None,
@@ -295,7 +295,7 @@ pub(crate) fn complete_assign_rhs(
         if matches!(block, Some("client" | "template_client")) {
             out.add(
                 "self",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Audience equal to this client's own ID".into()),
                 Some(
@@ -314,7 +314,7 @@ pub(crate) fn complete_assign_rhs(
                 let kind_label = client_kind_label(c.is_broker, c.public);
                 out.simple(
                     format!("client.{}", c.id),
-                    CompletionItemKind::Class,
+                    CompletionItemKind::CLASS,
                     1,
                     Some(format!("{kind_label} client in `{}`", r.name)),
                     c.name.clone(),
@@ -330,7 +330,7 @@ pub(crate) fn complete_assign_rhs(
             for f in r.flows.values() {
                 out.simple(
                     format!("flow.{}", f.alias),
-                    CompletionItemKind::Function,
+                    CompletionItemKind::FUNCTION,
                     0,
                     Some(format!("flow in `{}`", r.name)),
                     f.description.clone(),
@@ -340,7 +340,7 @@ pub(crate) fn complete_assign_rhs(
         if matches!(attr, "first_broker_login_flow" | "first_broker_login") {
             out.simple(
                 "\"first broker login\"",
-                CompletionItemKind::Value,
+                CompletionItemKind::VALUE,
                 1,
                 Some("built-in Keycloak flow".into()),
                 Some("Default Keycloak first broker login flow.".into()),
@@ -359,7 +359,7 @@ pub(crate) fn complete_assign_rhs(
                     .unwrap_or(&sym.qualified_name);
                 out.simple(
                     short,
-                    CompletionItemKind::Function,
+                    CompletionItemKind::FUNCTION,
                     0,
                     Some("flow template".into()),
                     sym.doc.clone(),
@@ -375,7 +375,7 @@ pub(crate) fn complete_assign_rhs(
                 let tier = if v.var_type.is_sensitive() { 0 } else { 1 };
                 out.add(
                     format!("var.{}", v.name),
-                    CompletionItemKind::Variable,
+                    CompletionItemKind::VARIABLE,
                     tier,
                     Some(v.var_type.display_dsl()),
                     v.description.clone(),
@@ -402,7 +402,7 @@ pub(crate) fn complete_assign_rhs(
             }
             out.add(
                 val,
-                CompletionItemKind::EnumMember,
+                CompletionItemKind::ENUM_MEMBER,
                 0,
                 Some(format!("{attr} value")),
                 Some(doc.into()),
@@ -421,7 +421,7 @@ pub(crate) fn complete_assign_rhs(
     ) {
         out.simple(
             "none",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("disable / unset".into()),
             Some("Explicitly disable or leave unset.".into()),
@@ -433,7 +433,7 @@ pub(crate) fn complete_assign_rhs(
             ] {
                 out.simple(
                     theme,
-                    CompletionItemKind::Value,
+                    CompletionItemKind::VALUE,
                     1,
                     Some("built-in Keycloak theme".into()),
                     Some(doc.into()),
@@ -448,7 +448,7 @@ pub(crate) fn complete_assign_rhs(
             if matches!(v.var_type, VarType::Bool) {
                 out.simple(
                     format!("var.{}", v.name),
-                    CompletionItemKind::Variable,
+                    CompletionItemKind::VARIABLE,
                     0,
                     Some("bool variable".into()),
                     v.description.clone(),
@@ -456,7 +456,7 @@ pub(crate) fn complete_assign_rhs(
             }
         }
         for &b in &["true", "false"] {
-            out.simple(b, CompletionItemKind::Value, 1, Some("bool".into()), None);
+            out.simple(b, CompletionItemKind::VALUE, 1, Some("bool".into()), None);
         }
         return;
     }
@@ -466,7 +466,7 @@ pub(crate) fn complete_assign_rhs(
             if matches!(v.var_type, VarType::Duration) {
                 out.simple(
                     format!("var.{}", v.name),
-                    CompletionItemKind::Variable,
+                    CompletionItemKind::VARIABLE,
                     0,
                     Some("duration variable".into()),
                     v.description.clone(),
@@ -476,7 +476,7 @@ pub(crate) fn complete_assign_rhs(
         for &(dur, doc) in presets {
             out.simple(
                 dur,
-                CompletionItemKind::Value,
+                CompletionItemKind::VALUE,
                 1,
                 Some("duration".into()),
                 Some(doc.into()),
@@ -507,7 +507,7 @@ fn complete_scope_values(
             if !excluded(&ext.name) {
                 out.simple(
                     &ext.name,
-                    CompletionItemKind::Constant,
+                    CompletionItemKind::CONSTANT,
                     0,
                     Some(format!(
                         "scope on `extern idp {ext_name}` (\"{}\")",
@@ -524,7 +524,7 @@ fn complete_scope_values(
             if !excluded(scope_name.as_str()) {
                 out.simple(
                     scope_name.as_str(),
-                    CompletionItemKind::Constant,
+                    CompletionItemKind::CONSTANT,
                     1,
                     Some(format!("custom client_scope in `{}`", r.name)),
                     None,
@@ -537,7 +537,7 @@ fn complete_scope_values(
         if !excluded(&ext.name) {
             out.simple(
                 &ext.name,
-                CompletionItemKind::Constant,
+                CompletionItemKind::CONSTANT,
                 1,
                 Some(format!("extern scope (\"{}\")", ext.wire_name)),
                 ext.doc.clone(),
@@ -549,7 +549,7 @@ fn complete_scope_values(
         if !excluded(scope) {
             out.simple(
                 scope,
-                CompletionItemKind::Constant,
+                CompletionItemKind::CONSTANT,
                 2,
                 Some("built-in OIDC scope".into()),
                 Some(doc.into()),
@@ -569,7 +569,7 @@ fn complete_role_ref_values(
             if !rhs.existing_list_items.contains(&full) {
                 out.simple(
                     full,
-                    CompletionItemKind::EnumMember,
+                    CompletionItemKind::ENUM_MEMBER,
                     0,
                     Some(format!("realm `{}` role", r.name)),
                     role.description.clone(),
@@ -582,7 +582,7 @@ fn complete_role_ref_values(
                 if !rhs.existing_list_items.contains(&full) {
                     out.simple(
                         full,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         1,
                         Some(format!("client `{}` role", c.id)),
                         role.description.clone(),
@@ -595,7 +595,7 @@ fn complete_role_ref_values(
     if !rhs.existing_list_items.contains(builtin_admin) {
         out.simple(
             builtin_admin,
-            CompletionItemKind::EnumMember,
+            CompletionItemKind::ENUM_MEMBER,
             2,
             Some("built-in Keycloak admin role".into()),
             Some("Full administrative access to this realm (`realm-management`).".into()),
@@ -603,7 +603,7 @@ fn complete_role_ref_values(
     }
     out.simple(
         "builtin.",
-        CompletionItemKind::Keyword,
+        CompletionItemKind::KEYWORD,
         2,
         Some("built-in Keycloak client role".into()),
         Some("Reference any built-in Keycloak role (`builtin.<client>.<role>`).".into()),
@@ -631,7 +631,7 @@ fn complete_source_group_values(
             if !rhs.existing_list_items.contains(&full) {
                 out.simple(
                     full,
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{}` in `{}`", g.path, r.name)),
                     None,
@@ -658,7 +658,7 @@ fn complete_broker_client_values(env: &CompletionEnv<'_>, out: &mut CompletionLi
             let kind_label = client_kind_label(c.is_broker, c.public);
             out.add(
                 format!("realm.{}.client.{}", r.name, c.id),
-                CompletionItemKind::Class,
+                CompletionItemKind::CLASS,
                 tier,
                 Some(format!("{kind_label} client in `{}`", r.name)),
                 c.name.clone(),
@@ -683,7 +683,7 @@ fn complete_secret_values(
             if v.var_type.is_map() && v.var_type.is_sensitive() {
                 out.add(
                     format!("var.{}.{cid}", v.name),
-                    CompletionItemKind::Variable,
+                    CompletionItemKind::VARIABLE,
                     0,
                     Some(format!(
                         "secret entry for `{cid}` in `{}`",
@@ -701,7 +701,7 @@ fn complete_secret_values(
         if v.var_type.is_secret() {
             out.simple(
                 format!("var.{}", v.name),
-                CompletionItemKind::Variable,
+                CompletionItemKind::VARIABLE,
                 0,
                 Some("secret".into()),
                 v.description.clone(),
@@ -709,7 +709,7 @@ fn complete_secret_values(
         } else if v.var_type.is_map() && v.var_type.is_sensitive() {
             out.simple(
                 format!("var.{}.", v.name),
-                CompletionItemKind::Variable,
+                CompletionItemKind::VARIABLE,
                 1,
                 Some(v.var_type.display_dsl()),
                 v.description.clone(),
@@ -720,7 +720,7 @@ fn complete_secret_values(
     if matches!(block, Some("client" | "template_client")) && attr == "secret" {
         out.simple(
             "none",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             2,
             Some("clear inherited secret".into()),
             None,
@@ -761,7 +761,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut
             };
             out.simple(
                 format!("var.{}", v.name),
-                CompletionItemKind::Variable,
+                CompletionItemKind::VARIABLE,
                 tier,
                 Some(v.var_type.display_dsl()),
                 v.description.clone(),
@@ -774,7 +774,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut
         for b in realm.lets.values() {
             out.simple(
                 format!("let.{}", b.name),
-                CompletionItemKind::Constant,
+                CompletionItemKind::CONSTANT,
                 2,
                 Some(format!("= {} (realm)", b.value_preview)),
                 b.doc.clone(),
@@ -784,7 +784,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut
     for b in env.program.lets.values() {
         out.simple(
             format!("let.{}", b.name),
-            CompletionItemKind::Constant,
+            CompletionItemKind::CONSTANT,
             2,
             Some(format!("= {}", b.value_preview)),
             b.doc.clone(),

@@ -7,7 +7,7 @@ use realmspec_source::{FileId, Span};
 use realmspec_syntax::token::{TokenKind, lex};
 
 use crate::context::block_context_per_token;
-use crate::protocol::{SemanticTokens, SemanticTokensParams};
+use crate::protocol::{SemanticToken, SemanticTokens, SemanticTokensParams};
 use crate::server::LspServer;
 use crate::util::uri_to_path;
 
@@ -62,16 +62,16 @@ impl LspServer {
         params: &SemanticTokensParams,
     ) -> SemanticTokens {
         let Some(snap) = self.snapshot.as_ref() else {
-            return SemanticTokens { data: Vec::new() };
+            return SemanticTokens::default();
         };
         let Some(path) = uri_to_path(&params.text_document.uri) else {
-            return SemanticTokens { data: Vec::new() };
+            return SemanticTokens::default();
         };
         let Some(&fid) = snap.path_to_file.get(&path) else {
-            return SemanticTokens { data: Vec::new() };
+            return SemanticTokens::default();
         };
         let Some(file) = snap.db.get(fid) else {
-            return SemanticTokens { data: Vec::new() };
+            return SemanticTokens::default();
         };
 
         let mut raw: Vec<RawSemToken> = Vec::new();
@@ -111,7 +111,7 @@ impl LspServer {
         // Sort by position, symbols first on ties, drop overlapping tokens
         raw.sort_by_key(|t| (t.line, t.start, t.priority));
 
-        let mut data: Vec<u32> = Vec::with_capacity(raw.len() * 5);
+        let mut data: Vec<SemanticToken> = Vec::with_capacity(raw.len());
         let mut prev_line = 0u32;
         let mut prev_start = 0u32;
         let mut last_end: Option<(u32, u32)> = None;
@@ -131,18 +131,23 @@ impl LspServer {
             } else {
                 tok.start
             };
-            data.push(delta_line);
-            data.push(delta_start);
-            data.push(tok.length);
-            data.push(tok.token_type);
-            data.push(tok.modifiers);
+            data.push(SemanticToken {
+                delta_line,
+                delta_start,
+                length: tok.length,
+                token_type: tok.token_type,
+                token_modifiers_bitset: tok.modifiers,
+            });
 
             prev_line = tok.line;
             prev_start = tok.start;
             last_end = Some((tok.line, tok.start + tok.length));
         }
 
-        SemanticTokens { data }
+        SemanticTokens {
+            result_id: None,
+            data,
+        }
     }
 }
 

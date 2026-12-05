@@ -8,3 +8,4 @@ license.workspace = true
 [dependencies]
 realmspec-source.workspace = true
 realmspec-syntax.workspace = true
+strsim.workspace = true

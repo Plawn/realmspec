@@ -1,59 +1,11 @@
-//! HCL pretty-printer, expression formatter, and deterministic OpenTofu address NewType (`TfAddr`).
+//! HCL pretty-printer, expression formatter, and OpenTofu address helpers.
 
 use std::collections::BTreeMap;
-use std::fmt;
-use std::ops::Deref;
 
 use realmspec_hir::*;
 use realmspec_syntax::ast::BinaryOp;
 
-/// Strongly-typed OpenTofu / Terraform resource address label (e.g. `core__client__grafana`).
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TfAddr(String);
-
-impl TfAddr {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for TfAddr {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl Deref for TfAddr {
-    type Target = str;
-
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// Build a deterministic, sanitized OpenTofu resource label from path parts.
-/// Prefixes `_` when the label would otherwise start with an ASCII digit (invalid HCL identifier).
-pub fn tf_ident(parts: &[&str]) -> TfAddr {
-    let mut raw = parts
-        .iter()
-        .map(|p| {
-            p.chars()
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() {
-                        c.to_ascii_lowercase()
-                    } else {
-                        '_'
-                    }
-                })
-                .collect::<String>()
-        })
-        .collect::<Vec<_>>()
-        .join("__");
-    if raw.bytes().next().is_some_and(|b| b.is_ascii_digit()) {
-        raw.insert(0, '_');
-    }
-    TfAddr(raw)
-}
+pub use realmspec_hir::{TfAddr, tf_ident};
 
 pub(crate) fn sanitize_filename(name: &str) -> String {
     name.chars()

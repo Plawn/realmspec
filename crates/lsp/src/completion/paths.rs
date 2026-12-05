@@ -76,7 +76,7 @@ pub(crate) fn complete_dotted_path(
                 if let Some(short) = spec.dsl_path.strip_prefix(&ns) {
                     out.add(
                         short,
-                        CompletionItemKind::Function,
+                        CompletionItemKind::FUNCTION,
                         0,
                         Some(format!("Keycloak `{}`", spec.keycloak_id)),
                         Some(format_authenticator_doc(spec)),
@@ -111,7 +111,7 @@ pub(crate) fn complete_dotted_path(
                 seen.insert(cid.to_string());
                 out.add(
                     cid,
-                    CompletionItemKind::Property,
+                    CompletionItemKind::PROPERTY,
                     0,
                     Some(format!("current client ID in `var.{vname}`")),
                     None,
@@ -121,28 +121,24 @@ pub(crate) fn complete_dotted_path(
             }
             for k in &v.required_keys {
                 if seen.insert(k.clone()) {
-                    out.add(
+                    out.simple(
                         k,
-                        CompletionItemKind::Property,
+                        CompletionItemKind::PROPERTY,
                         0,
                         Some(format!("key of `var.{vname}`")),
                         None,
-                        None,
-                        false,
                     );
                 }
             }
             for r in env.program.realms.values() {
                 for c in r.clients.values() {
                     if !c.public && seen.insert(c.id.to_string()) {
-                        out.add(
+                        out.simple(
                             c.id.as_str(),
-                            CompletionItemKind::Property,
+                            CompletionItemKind::PROPERTY,
                             1,
                             Some(format!("client ID in realm `{}`", r.name)),
                             c.name.clone(),
-                            None,
-                            false,
                         );
                     }
                 }
@@ -160,14 +156,12 @@ pub(crate) fn complete_dotted_path(
                 // Deprioritize the enclosing realm when writing `idp from realm.`
                 let is_self = env.ctx.enclosing_realm.as_deref() == Some(r.name.as_str());
                 let tier = if in_idp_from && is_self { 2 } else { 0 };
-                out.add(
+                out.simple(
                     r.name.as_str(),
-                    CompletionItemKind::Module,
+                    CompletionItemKind::MODULE,
                     tier,
                     Some(r.display_name.clone().unwrap_or_else(|| "realm".into())),
                     None,
-                    None,
-                    false,
                 );
             }
             true
@@ -177,23 +171,19 @@ pub(crate) fn complete_dotted_path(
             if !env.program.realms.contains_key(*rname) {
                 return false;
             }
-            out.add(
+            out.simple(
                 "client",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some(format!("clients in realm `{rname}`")),
                 None,
-                None,
-                false,
             );
-            out.add(
+            out.simple(
                 "group",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some(format!("groups in realm `{rname}`")),
                 None,
-                None,
-                false,
             );
             true
         }
@@ -212,7 +202,7 @@ pub(crate) fn complete_dotted_path(
                 let tier = if prefer_broker && c.is_broker { 0 } else { 1 };
                 out.add(
                     c.id.as_str(),
-                    CompletionItemKind::Class,
+                    CompletionItemKind::CLASS,
                     tier,
                     Some(format!("{kind_label} client in `{}`", r.name)),
                     c.name.clone(),
@@ -232,14 +222,12 @@ pub(crate) fn complete_dotted_path(
                 if is_already_in_list(env, &format!("realm.{rname}.group.{dotted}")) {
                     continue;
                 }
-                out.add(
+                out.simple(
                     dotted,
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{}` in `{}`", g.path, r.name)),
                     None,
-                    None,
-                    false,
                 );
             }
             true
@@ -254,14 +242,12 @@ pub(crate) fn complete_dotted_path(
             for g in r.groups.values() {
                 let dotted = g.path.replace('/', ".");
                 if let Some(sub) = dotted.strip_prefix(&prefix) {
-                    out.add(
+                    out.simple(
                         sub,
-                        CompletionItemKind::Struct,
+                        CompletionItemKind::STRUCT,
                         0,
                         Some(format!("group `/{}` in `{}`", g.path, r.name)),
                         None,
-                        None,
-                        false,
                     );
                 }
             }
@@ -274,14 +260,12 @@ pub(crate) fn complete_dotted_path(
                     if is_already_in_list(env, &format!("role.{}", role.name)) {
                         continue;
                     }
-                    out.add(
+                    out.simple(
                         role.name.as_str(),
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some(format!("realm `{}` role", r.name)),
                         role.description.clone(),
-                        None,
-                        false,
                     );
                 }
             }
@@ -292,25 +276,21 @@ pub(crate) fn complete_dotted_path(
             for r in &env.target_realms {
                 for c in r.clients.values() {
                     let kind_label = client_kind_label(c.is_broker, c.public);
-                    out.add(
+                    out.simple(
                         c.id.as_str(),
-                        CompletionItemKind::Class,
+                        CompletionItemKind::CLASS,
                         0,
                         Some(format!("{kind_label} client in `{}`", r.name)),
                         c.name.clone(),
-                        None,
-                        false,
                     );
                 }
                 for sc in r.saml_clients.values() {
-                    out.add(
+                    out.simple(
                         sc.id.as_str(),
-                        CompletionItemKind::Class,
+                        CompletionItemKind::CLASS,
                         1,
                         Some(format!("SAML client in `{}`", r.name)),
                         sc.name.clone(),
-                        None,
-                        false,
                     );
                 }
             }
@@ -326,7 +306,7 @@ pub(crate) fn complete_dotted_path(
             if has_roles {
                 out.add(
                     "role",
-                    CompletionItemKind::Keyword,
+                    CompletionItemKind::KEYWORD,
                     0,
                     Some(format!("client-scoped roles of `{cid}`")),
                     None,
@@ -345,14 +325,12 @@ pub(crate) fn complete_dotted_path(
                         if is_already_in_list(env, &format!("client.{cid}.role.{}", role.name)) {
                             continue;
                         }
-                        out.add(
+                        out.simple(
                             role.name.as_str(),
-                            CompletionItemKind::EnumMember,
+                            CompletionItemKind::ENUM_MEMBER,
                             0,
                             Some(format!("client `{cid}` role in `{}`", r.name)),
                             role.description.clone(),
-                            None,
-                            false,
                         );
                     }
                 }
@@ -367,14 +345,12 @@ pub(crate) fn complete_dotted_path(
                     if is_already_in_list(env, &format!("group.{dotted}")) {
                         continue;
                     }
-                    out.add(
+                    out.simple(
                         dotted,
-                        CompletionItemKind::Struct,
+                        CompletionItemKind::STRUCT,
                         0,
                         Some(format!("group `/{}` in `{}`", g.path, r.name)),
                         None,
-                        None,
-                        false,
                     );
                 }
             }
@@ -388,14 +364,12 @@ pub(crate) fn complete_dotted_path(
                 for g in r.groups.values() {
                     let dotted = g.path.replace('/', ".");
                     if let Some(sub) = dotted.strip_prefix(&prefix) {
-                        out.add(
+                        out.simple(
                             sub,
-                            CompletionItemKind::Struct,
+                            CompletionItemKind::STRUCT,
                             0,
                             Some(format!("group `/{}` in `{}`", g.path, r.name)),
                             None,
-                            None,
-                            false,
                         );
                     }
                 }
@@ -406,14 +380,12 @@ pub(crate) fn complete_dotted_path(
         ["flow"] => {
             for r in &env.target_realms {
                 for f in r.flows.values() {
-                    out.add(
+                    out.simple(
                         f.alias.as_str(),
-                        CompletionItemKind::Function,
+                        CompletionItemKind::FUNCTION,
                         0,
                         Some(format!("flow in `{}`", r.name)),
                         f.description.clone(),
-                        None,
-                        false,
                     );
                 }
             }
@@ -424,7 +396,7 @@ pub(crate) fn complete_dotted_path(
             for &(client_id, doc, _) in BUILTIN_CLIENTS {
                 out.add(
                     client_id,
-                    CompletionItemKind::Class,
+                    CompletionItemKind::CLASS,
                     0,
                     Some("built-in Keycloak client".to_string()),
                     Some(doc.to_string()),
@@ -442,14 +414,12 @@ pub(crate) fn complete_dotted_path(
                         if is_already_in_list(env, &format!("builtin.{cid}.{role}")) {
                             continue;
                         }
-                        out.add(
+                        out.simple(
                             role,
-                            CompletionItemKind::EnumMember,
+                            CompletionItemKind::ENUM_MEMBER,
                             if role == "realm-admin" { 0 } else { 1 },
                             Some(format!("built-in `{cid}` role")),
                             Some(doc.to_string()),
-                            None,
-                            false,
                         );
                     }
                     return true;
@@ -462,7 +432,7 @@ pub(crate) fn complete_dotted_path(
         ["extern"] => {
             out.add(
                 "idp",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("External IdP contracts (`extern.idp.<name>`)".into()),
                 None,
@@ -475,14 +445,12 @@ pub(crate) fn complete_dotted_path(
         // `extern.idp.<cursor>` -> declared `extern idp` contracts
         ["extern", "idp"] => {
             for ext in env.program.extern_idps.values() {
-                out.add(
+                out.simple(
                     &ext.name,
-                    CompletionItemKind::Interface,
+                    CompletionItemKind::INTERFACE,
                     0,
                     Some(format!("extern idp : {}", ext.kind)),
                     ext.doc.clone(),
-                    None,
-                    false,
                 );
             }
             true
@@ -495,7 +463,7 @@ pub(crate) fn complete_dotted_path(
             {
                 out.add(
                     "group",
-                    CompletionItemKind::Keyword,
+                    CompletionItemKind::KEYWORD,
                     0,
                     Some(format!("groups in `extern idp {ext_name}`")),
                     None,
@@ -513,14 +481,12 @@ pub(crate) fn complete_dotted_path(
                 return false;
             };
             for gp in ext.groups.keys() {
-                out.add(
+                out.simple(
                     gp.replace('/', "."),
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{gp}` in `extern idp {ext_name}`")),
                     None,
-                    None,
-                    false,
                 );
             }
             true
@@ -532,7 +498,7 @@ pub(crate) fn complete_dotted_path(
                 for idp in r.idps.values() {
                     out.simple(
                         idp.alias.as_str(),
-                        CompletionItemKind::Property,
+                        CompletionItemKind::PROPERTY,
                         0,
                         Some(format!("OIDC IdP in `{}`", r.name)),
                         idp.display_name.clone(),
@@ -541,7 +507,7 @@ pub(crate) fn complete_dotted_path(
                 for idp in r.saml_idps.values() {
                     out.simple(
                         idp.alias.as_str(),
-                        CompletionItemKind::Property,
+                        CompletionItemKind::PROPERTY,
                         0,
                         Some(format!("SAML IdP in `{}`", r.name)),
                         idp.display_name.clone(),
@@ -559,7 +525,7 @@ pub(crate) fn complete_dotted_path(
                     if !is_already_in_list(env, &full) {
                         out.simple(
                             &r.name,
-                            CompletionItemKind::Property,
+                            CompletionItemKind::PROPERTY,
                             0,
                             Some("authorization resource".into()),
                             None,
@@ -579,7 +545,7 @@ pub(crate) fn complete_dotted_path(
                     if !is_already_in_list(env, &full) {
                         out.simple(
                             &p.name,
-                            CompletionItemKind::Interface,
+                            CompletionItemKind::INTERFACE,
                             0,
                             Some("authorization role_policy".into()),
                             None,
@@ -604,14 +570,12 @@ pub(crate) fn complete_dotted_path(
                 && !ext.values.is_empty()
             {
                 for v in ext.values.values() {
-                    out.add(
+                    out.simple(
                         &v.name,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some(format!("\"{}\"", v.wire_value)),
                         v.doc.clone(),
-                        None,
-                        false,
                     );
                 }
                 return true;
@@ -629,7 +593,7 @@ pub(crate) fn complete_let_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
         for b in realm.lets.values() {
             out.simple(
                 b.name.as_str(),
-                CompletionItemKind::Constant,
+                CompletionItemKind::CONSTANT,
                 0,
                 Some(format!("= {} (realm)", b.value_preview)),
                 b.doc.clone(),
@@ -639,7 +603,7 @@ pub(crate) fn complete_let_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
     for b in env.program.lets.values() {
         out.simple(
             b.name.as_str(),
-            CompletionItemKind::Constant,
+            CompletionItemKind::CONSTANT,
             1,
             Some(format!("= {}", b.value_preview)),
             b.doc.clone(),
@@ -703,14 +667,12 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
             }
             _ => 1,
         };
-        out.add(
+        out.simple(
             v.name.as_str(),
-            CompletionItemKind::Variable,
+            CompletionItemKind::VARIABLE,
             tier,
             Some(v.var_type.display_dsl()),
             v.description.clone(),
-            None,
-            false,
         );
     }
 }

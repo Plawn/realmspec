@@ -46,7 +46,7 @@ pub(crate) fn complete_paren_call(
                     };
                     out.simple(
                         ty,
-                        CompletionItemKind::TypeParameter,
+                        CompletionItemKind::TYPE_PARAMETER,
                         tier,
                         Some("element type".into()),
                         Some(doc.into()),
@@ -75,7 +75,7 @@ fn complete_authenticator_call(
                 for param in &env.ctx.enclosing_flow_params {
                     out.add(
                         param,
-                        CompletionItemKind::Variable,
+                        CompletionItemKind::VARIABLE,
                         0,
                         Some("flow template parameter".into()),
                         None,
@@ -87,7 +87,7 @@ fn complete_authenticator_call(
                     for role in r.roles.values() {
                         out.simple(
                             format!("role.{}", role.name),
-                            CompletionItemKind::EnumMember,
+                            CompletionItemKind::ENUM_MEMBER,
                             1,
                             Some(format!("realm `{}` role", r.name)),
                             role.description.clone(),
@@ -97,7 +97,7 @@ fn complete_authenticator_call(
                         for role in c.roles.values() {
                             out.simple(
                                 format!("client.{}.role.{}", c.id, role.name),
-                                CompletionItemKind::EnumMember,
+                                CompletionItemKind::ENUM_MEMBER,
                                 2,
                                 Some(format!("client `{}` role", c.id)),
                                 role.description.clone(),
@@ -108,14 +108,14 @@ fn complete_authenticator_call(
             }
             "negate" | "regex" => {
                 for &b in &["true", "false"] {
-                    out.simple(b, CompletionItemKind::Value, 0, Some("bool".into()), None);
+                    out.simple(b, CompletionItemKind::VALUE, 0, Some("bool".into()), None);
                 }
             }
             "default_provider" => {
                 for param in &env.ctx.enclosing_flow_params {
                     out.simple(
                         param,
-                        CompletionItemKind::Variable,
+                        CompletionItemKind::VARIABLE,
                         0,
                         Some("flow template parameter".into()),
                         None,
@@ -125,7 +125,7 @@ fn complete_authenticator_call(
                     for idp in r.idps.values() {
                         out.simple(
                             format!("idp.{}", idp.alias),
-                            CompletionItemKind::Property,
+                            CompletionItemKind::PROPERTY,
                             1,
                             Some(format!("OIDC IdP in `{}`", r.name)),
                             idp.display_name.clone(),
@@ -134,7 +134,7 @@ fn complete_authenticator_call(
                     for idp in r.saml_idps.values() {
                         out.simple(
                             format!("idp.{}", idp.alias),
-                            CompletionItemKind::Property,
+                            CompletionItemKind::PROPERTY,
                             1,
                             Some(format!("SAML IdP in `{}`", r.name)),
                             idp.display_name.clone(),
@@ -146,7 +146,7 @@ fn complete_authenticator_call(
                 for param in &env.ctx.enclosing_flow_params {
                     out.simple(
                         param,
-                        CompletionItemKind::Variable,
+                        CompletionItemKind::VARIABLE,
                         0,
                         Some("flow template parameter".into()),
                         None,
@@ -168,7 +168,7 @@ fn complete_authenticator_call(
         };
         out.snippet(
             param.dsl_name,
-            CompletionItemKind::Field,
+            CompletionItemKind::FIELD,
             0,
             Some(format!("Keycloak `{}`", param.keycloak_key)),
             Some(param.doc.into()),
@@ -189,7 +189,7 @@ fn complete_client_mapper_options(
                 for &(ty, doc) in CLAIM_VALUE_TYPES {
                     out.add(
                         ty,
-                        CompletionItemKind::EnumMember,
+                        CompletionItemKind::ENUM_MEMBER,
                         0,
                         Some("claim value type".into()),
                         Some(doc.into()),
@@ -204,7 +204,7 @@ fn complete_client_mapper_options(
                         let kind_label = client_kind_label(c.is_broker, c.public);
                         out.simple(
                             format!("client.{}", c.id),
-                            CompletionItemKind::Class,
+                            CompletionItemKind::CLASS,
                             0,
                             Some(format!("{kind_label} client in `{}`", r.name)),
                             c.name.clone(),
@@ -214,7 +214,7 @@ fn complete_client_mapper_options(
             }
             "full_path" | "multivalued" | "aggregate_attributes" => {
                 for &b in &["true", "false"] {
-                    out.simple(b, CompletionItemKind::Value, 0, Some("bool".into()), None);
+                    out.simple(b, CompletionItemKind::VALUE, 0, Some("bool".into()), None);
                 }
             }
             _ => {}
@@ -230,7 +230,7 @@ fn complete_client_mapper_options(
         if !call.existing_args.contains(flag) {
             out.simple(
                 flag,
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("token flag".into()),
                 Some(doc.into()),
@@ -298,7 +298,7 @@ fn complete_client_mapper_options(
         };
         out.snippet(
             opt,
-            CompletionItemKind::Property,
+            CompletionItemKind::PROPERTY,
             1,
             Some(ty.into()),
             Some(doc.into()),
@@ -316,7 +316,7 @@ fn complete_idp_mapper_options(call: &ParenCallContext, out: &mut CompletionList
         ] {
             out.add(
                 val,
-                CompletionItemKind::EnumMember,
+                CompletionItemKind::ENUM_MEMBER,
                 0,
                 Some("sync mode".into()),
                 Some(doc.into()),
@@ -330,7 +330,7 @@ fn complete_idp_mapper_options(call: &ParenCallContext, out: &mut CompletionList
     if !call.existing_args.contains("sync") {
         out.add(
             "sync",
-            CompletionItemKind::Property,
+            CompletionItemKind::PROPERTY,
             0,
             Some("force | import | legacy".into()),
             Some("Synchronization mode for this IdP mapper.".into()),

@@ -103,7 +103,7 @@ pub(crate) fn complete_statement_or_header(
         if trimmed.starts_with("idp ") && !trimmed.contains("from") && !trimmed.contains(':') {
             out.add(
                 "from",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Consume an `extern idp` or intra-instance `realm.<name>`".into()),
                 None,
@@ -125,7 +125,7 @@ fn complete_var_default(trimmed: &str, out: &mut CompletionList) {
                 for &b in &["true", "false"] {
                     out.simple(
                         b,
-                        CompletionItemKind::Value,
+                        CompletionItemKind::VALUE,
                         0,
                         Some("bool default".into()),
                         None,
@@ -141,7 +141,7 @@ fn complete_var_default(trimmed: &str, out: &mut CompletionList) {
                 ] {
                     out.simple(
                         dur,
-                        CompletionItemKind::Value,
+                        CompletionItemKind::VALUE,
                         0,
                         Some("duration default".into()),
                         Some(doc.into()),
@@ -158,7 +158,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
         "template" => {
             out.snippet(
                 "realm",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Reusable realm template".into()),
                 Some("Declare a reusable realm template (`template realm <name> { ... }`).".into()),
@@ -166,7 +166,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
             );
             out.snippet(
                 "client",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Reusable client template".into()),
                 Some(
@@ -176,7 +176,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
             );
             out.snippet(
                 "flow",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Parameterized authentication flow template".into()),
                 Some(
@@ -190,7 +190,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
         "extern" => {
             out.snippet(
                 "idp",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("External Identity Provider contract".into()),
                 Some(
@@ -201,7 +201,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
             );
             out.snippet(
                 "scope",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("External OIDC scope alias".into()),
                 Some(
@@ -212,7 +212,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
             );
             out.snippet(
                 "claim",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("External JWT claim alias".into()),
                 Some(
@@ -226,7 +226,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
         "provider" => {
             out.add(
                 "keycloak",
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some("Keycloak OpenTofu provider".into()),
                 Some("Configure `provider keycloak { ... }`.".into()),
@@ -245,7 +245,7 @@ fn complete_top_level_compound(trimmed: &str, out: &mut CompletionList) -> bool 
 fn complete_flow_step(requirement: &str, out: &mut CompletionList) {
     out.snippet(
         "subflow",
-        CompletionItemKind::Keyword,
+        CompletionItemKind::KEYWORD,
         0,
         Some("Nested authentication subflow".into()),
         Some("Group steps into a nested authentication subflow.".into()),
@@ -256,7 +256,7 @@ fn complete_flow_step(requirement: &str, out: &mut CompletionList) {
         let tier = if prefer_cond { 0 } else { 1 };
         out.add(
             spec.dsl_path,
-            CompletionItemKind::Function,
+            CompletionItemKind::FUNCTION,
             tier,
             Some(format!("Keycloak `{}`", spec.keycloak_id)),
             Some(format_authenticator_doc(spec)),
@@ -266,7 +266,7 @@ fn complete_flow_step(requirement: &str, out: &mut CompletionList) {
     }
     out.simple(
         "raw.",
-        CompletionItemKind::Keyword,
+        CompletionItemKind::KEYWORD,
         2,
         Some("Raw Keycloak authenticator ID".into()),
         Some(
@@ -318,7 +318,7 @@ fn complete_client_map_clause(trimmed: &str, out: &mut CompletionList) {
         for &(label, detail, doc, snip) in sources {
             out.snippet(
                 label,
-                CompletionItemKind::Keyword,
+                CompletionItemKind::KEYWORD,
                 0,
                 Some(detail.into()),
                 Some(doc.into()),
@@ -330,7 +330,7 @@ fn complete_client_map_clause(trimmed: &str, out: &mut CompletionList) {
     if trimmed.ends_with("->") {
         out.add(
             "claim",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Target JWT claim".into()),
             Some("Specify the target JWT claim symbol (`-> claim <symbol>`).".into()),
@@ -342,7 +342,7 @@ fn complete_client_map_clause(trimmed: &str, out: &mut CompletionList) {
     if !trimmed.contains("->") {
         out.add(
             "->",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Map source to target JWT claim".into()),
             None,
@@ -356,7 +356,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
     if trimmed == "map" {
         out.snippet(
             "claim",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Map an upstream JWT claim to a role or group".into()),
             Some("Example: `map claim roles == roles.admin -> role.admin (sync = force)`".into()),
@@ -370,7 +370,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
                 let path = format!("realm.{src_realm}.group.{dotted}");
                 out.snippet(
                     path.clone(),
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{}` in source realm `{src_realm}`", g.path)),
                     None,
@@ -386,7 +386,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
                 let path = format!("extern.idp.{ext_name}.group.{dotted}");
                 out.snippet(
                     path.clone(),
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{gp}` in `extern idp {ext_name}`")),
                     None,
@@ -406,7 +406,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
                 let dotted = g.path.replace('/', ".");
                 out.snippet(
                     format!("group.{dotted}"),
-                    CompletionItemKind::Struct,
+                    CompletionItemKind::STRUCT,
                     0,
                     Some(format!("group `/{}` in `{}`", g.path, r.name)),
                     None,
@@ -416,7 +416,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
             for role in r.roles.values() {
                 out.snippet(
                     format!("role.{}", role.name),
-                    CompletionItemKind::EnumMember,
+                    CompletionItemKind::ENUM_MEMBER,
                     1,
                     Some(format!("realm `{}` role", r.name)),
                     role.description.clone(),
@@ -429,7 +429,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
     if trimmed.starts_with("map claim ") && !trimmed.contains("==") && !trimmed.contains("->") {
         out.add(
             "==",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Match claim value".into()),
             None,
@@ -441,7 +441,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
     if !trimmed.contains("->") {
         out.add(
             "->",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Map to target realm role or group".into()),
             None,
@@ -453,7 +453,7 @@ fn complete_idp_map_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Com
     if !trimmed.contains('(') {
         out.snippet(
             "(sync = force)",
-            CompletionItemKind::Snippet,
+            CompletionItemKind::SNIPPET,
             0,
             Some("IdP mapper sync option".into()),
             Some("Configure synchronization mode for this IdP mapper.".into()),
@@ -469,7 +469,7 @@ fn complete_gate_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Comple
                 let kind_label = client_kind_label(c.is_broker, c.public);
                 out.snippet(
                     format!("client.{}", c.id),
-                    CompletionItemKind::Class,
+                    CompletionItemKind::CLASS,
                     0,
                     Some(format!("{kind_label} client in `{}`", r.name)),
                     c.name.clone(),
@@ -482,7 +482,7 @@ fn complete_gate_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Comple
     if trimmed.starts_with("gate client.") && !trimmed.contains(" as ") {
         out.add(
             "as",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Gate app slug".into()),
             Some(
@@ -497,7 +497,7 @@ fn complete_gate_clause(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Comple
     if trimmed.contains(" as \"") && !trimmed.contains(" label ") {
         out.snippet(
             "label",
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             0,
             Some("Optional human-readable label".into()),
             Some("Optional display label passed to the flow template (`label \"My App\"`).".into()),
@@ -544,7 +544,7 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
             };
             out.add(
                 label,
-                CompletionItemKind::TypeParameter,
+                CompletionItemKind::TYPE_PARAMETER,
                 tier,
                 Some("RealmSpec variable type".into()),
                 Some(doc.into()),
@@ -559,7 +559,7 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
         for &(kind, doc) in IDP_PROVIDER_KINDS {
             out.simple(
                 kind,
-                CompletionItemKind::TypeParameter,
+                CompletionItemKind::TYPE_PARAMETER,
                 0,
                 Some("Identity Provider kind".into()),
                 Some(doc.into()),
@@ -585,7 +585,7 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
                 if !existing_bases.contains(short) {
                     out.simple(
                         short,
-                        CompletionItemKind::Interface,
+                        CompletionItemKind::INTERFACE,
                         0,
                         Some("realm template".into()),
                         sym.doc.clone(),
@@ -602,7 +602,7 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
             for &(arch, doc) in CLIENT_ARCHETYPES {
                 out.simple(
                     arch,
-                    CompletionItemKind::TypeParameter,
+                    CompletionItemKind::TYPE_PARAMETER,
                     0,
                     Some("client archetype".into()),
                     Some(doc.into()),
@@ -619,7 +619,7 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
                 if !existing_bases.contains(short) {
                     out.simple(
                         short,
-                        CompletionItemKind::Interface,
+                        CompletionItemKind::INTERFACE,
                         if is_first_base { 1 } else { 0 },
                         Some("client template".into()),
                         sym.doc.clone(),
@@ -636,14 +636,14 @@ fn complete_colon_header(env: &CompletionEnv<'_>, trimmed: &str, out: &mut Compl
 fn complete_idp_from(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     out.simple(
         "realm.",
-        CompletionItemKind::Keyword,
+        CompletionItemKind::KEYWORD,
         0,
         Some("intra-instance Keycloak realm".into()),
         Some("Broker authentication from another realm declared in this workspace.".into()),
     );
     out.simple(
         "extern.idp.",
-        CompletionItemKind::Keyword,
+        CompletionItemKind::KEYWORD,
         0,
         Some("external IdP contract".into()),
         Some("Consume a top-level `extern idp <name> : <kind>` contract.".into()),
@@ -654,7 +654,7 @@ fn complete_idp_from(env: &CompletionEnv<'_>, out: &mut CompletionList) {
         }
         out.simple(
             format!("realm.{}", r.name),
-            CompletionItemKind::Module,
+            CompletionItemKind::MODULE,
             0,
             Some(
                 r.display_name
@@ -667,7 +667,7 @@ fn complete_idp_from(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     for ext in env.program.extern_idps.values() {
         out.simple(
             format!("extern.idp.{}", ext.name),
-            CompletionItemKind::Interface,
+            CompletionItemKind::INTERFACE,
             0,
             Some(format!("extern idp : {}", ext.kind)),
             ext.doc.clone(),
@@ -682,7 +682,7 @@ fn complete_claim_symbols(env: &CompletionEnv<'_>, out: &mut CompletionList) {
         for ext in ext_idp.claims.values() {
             out.simple(
                 &ext.name,
-                CompletionItemKind::Constant,
+                CompletionItemKind::CONSTANT,
                 0,
                 Some(format!(
                     "claim on `extern idp {ext_name}` (\"{}\")",
@@ -695,7 +695,7 @@ fn complete_claim_symbols(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     for ext in env.program.extern_claims.values() {
         out.simple(
             &ext.name,
-            CompletionItemKind::Constant,
+            CompletionItemKind::CONSTANT,
             1,
             Some(format!("extern claim (\"{}\")", ext.wire_name)),
             ext.doc.clone(),
@@ -704,7 +704,7 @@ fn complete_claim_symbols(env: &CompletionEnv<'_>, out: &mut CompletionList) {
     for &(claim, doc) in STANDARD_OIDC_CLAIMS {
         out.simple(
             claim,
-            CompletionItemKind::Constant,
+            CompletionItemKind::CONSTANT,
             2,
             Some("standard OIDC claim".into()),
             Some(doc.into()),
@@ -739,7 +739,7 @@ fn complete_idp_claim_equality_rhs(
         for v in ext.values.values() {
             out.simple(
                 format!("{claim_sym}.{}", v.name),
-                CompletionItemKind::EnumMember,
+                CompletionItemKind::ENUM_MEMBER,
                 0,
                 Some(format!("\"{}\"", v.wire_value)),
                 v.doc.clone(),

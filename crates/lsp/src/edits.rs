@@ -1,17 +1,17 @@
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use realmspec_source::Span;
 use realmspec_syntax::format_source;
 
 use crate::protocol::{
-    CodeAction, CodeActionParams, DiagnosticFixData, DocumentFormattingParams, Position, Range,
-    RenameParams, TextEdit, WorkspaceEdit,
+    CodeAction, CodeActionKind, CodeActionParams, DiagnosticFixData, DocumentSymbolParams,
+    Position, Range, RenameParams, TextEdit, Url, WorkspaceEdit,
 };
 use crate::server::LspServer;
 use crate::util::{path_to_uri, span_to_lsp_range, uri_to_path};
 
 impl LspServer {
-    pub(crate) fn handle_formatting(&self, params: &DocumentFormattingParams) -> Vec<TextEdit> {
+    pub(crate) fn handle_formatting(&self, params: &DocumentSymbolParams) -> Vec<TextEdit> {
         let Some(snap) = self.snapshot.as_ref() else {
             return Vec::new();
         };
@@ -45,11 +45,14 @@ impl LspServer {
     }
 
     pub(crate) fn handle_rename(&self, params: &RenameParams) -> Option<WorkspaceEdit> {
-        let (fid, offset) = self.resolve_position(&params.text_document.uri, params.position)?;
+        let (fid, offset) = self.resolve_position(
+            &params.text_document_position.text_document.uri,
+            params.text_document_position.position,
+        )?;
         let snap = self.snapshot.as_ref()?;
         let sym = snap.program.symbols.symbol_at(fid, offset)?;
 
-        let mut changes: BTreeMap<String, Vec<TextEdit>> = BTreeMap::new();
+        let mut changes: HashMap<Url, Vec<TextEdit>> = HashMap::new();
         let mut all_spans = Vec::with_capacity(1 + sym.references.len());
         if !sym.def_span.is_dummy() {
             all_spans.push(sym.def_span);
@@ -79,7 +82,10 @@ impl LspServer {
             });
         }
 
-        Some(WorkspaceEdit { changes })
+        Some(WorkspaceEdit {
+            changes: Some(changes),
+            ..Default::default()
+        })
     }
 
     pub(crate) fn handle_code_action(&self, params: &CodeActionParams) -> Vec<CodeAction> {
@@ -87,10 +93,13 @@ impl LspServer {
         let mut actions = Vec::new();
 
         for diag in &params.context.diagnostics {
-            let Some(fix) = &diag.data else {
+            let Some(data) = &diag.data else {
                 continue;
             };
-            let (title, is_preferred, edit) = match fix {
+            let Ok(fix) = serde_json::from_value::<DiagnosticFixData>(data.clone()) else {
+                continue;
+            };
+            let (title, is_preferred, edit) = match &fix {
                 DiagnosticFixData::ReplacePrimary { title, replacement } => (
                     title.clone(),
                     Some(true),
@@ -143,14 +152,18 @@ impl LspServer {
                 }
             };
 
-            let mut changes = BTreeMap::new();
+            let mut changes = HashMap::new();
             changes.insert(uri.clone(), vec![edit]);
             actions.push(CodeAction {
                 title,
-                kind: "quickfix",
+                kind: Some(CodeActionKind::QUICKFIX),
                 is_preferred,
-                diagnostics: vec![diag.clone()],
-                edit: WorkspaceEdit { changes },
+                diagnostics: Some(vec![diag.clone()]),
+                edit: Some(WorkspaceEdit {
+                    changes: Some(changes),
+                    ..Default::default()
+                }),
+                ..Default::default()
             });
         }
 

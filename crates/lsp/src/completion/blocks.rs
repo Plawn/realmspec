@@ -17,7 +17,7 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
             let snip = (!env.ctx.has_assign_after_cursor).then(|| "composite = [$0]".to_string());
             out.add(
                 "composite",
-                CompletionItemKind::Property,
+                CompletionItemKind::PROPERTY,
                 0,
                 Some("list(role)".to_string()),
                 Some(
@@ -68,7 +68,7 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
 
             out.add(
                 spec.canonical,
-                CompletionItemKind::Property,
+                CompletionItemKind::PROPERTY,
                 tier,
                 Some(detail),
                 Some(spec.doc.to_string()),
@@ -90,7 +90,7 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
         }
         out.add(
             kw,
-            CompletionItemKind::Keyword,
+            CompletionItemKind::KEYWORD,
             kw_tier,
             Some(detail.to_string()),
             Some(doc.to_string()),

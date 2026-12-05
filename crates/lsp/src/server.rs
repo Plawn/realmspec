@@ -29,7 +29,7 @@ pub struct LspServer {
     open_docs: BTreeMap<PathBuf, String>,
     /// Cached `.realm` files discovered on disk (refreshed on open/save/close/watchedFiles, NOT on every keystroke).
     disk_files: BTreeMap<PathBuf, String>,
-    published_uris: BTreeSet<String>,
+    published_uris: BTreeSet<Url>,
     pub(crate) snapshot: Option<WorkspaceSnapshot>,
     pub(crate) snippet_support: bool,
     shutdown_requested: bool,
@@ -101,38 +101,67 @@ impl LspServer {
 
         match msg.method.as_str() {
             "initialize" => {
+                let mut raw_params = msg.params;
+                let has_caps = raw_params.get("capabilities").is_some();
+                if let Some(obj) = raw_params.as_object_mut() {
+                    obj.entry("capabilities")
+                        .or_insert_with(|| serde_json::json!({}));
+                }
                 let params: InitializeParams =
-                    serde_json::from_value(msg.params).unwrap_or_default();
-                self.init_roots(params);
+                    serde_json::from_value(raw_params).unwrap_or_default();
+                self.init_roots(params, has_caps);
                 let result = InitializeResult {
                     capabilities: ServerCapabilities {
-                        text_document_sync: TextDocumentSyncOptions {
-                            open_close: true,
-                            change: TextDocumentSyncKind::Full,
-                            save: SaveOptions { include_text: true },
-                        },
-                        definition_provider: true,
-                        references_provider: true,
-                        hover_provider: true,
-                        document_symbol_provider: true,
-                        document_formatting_provider: true,
-                        rename_provider: true,
-                        code_action_provider: true,
-                        semantic_tokens_provider: SemanticTokensOptions {
-                            legend: SemanticTokensLegend {
-                                token_types: SEMANTIC_TOKEN_TYPES,
-                                token_modifiers: SEMANTIC_TOKEN_MODIFIERS,
+                        text_document_sync: Some(TextDocumentSyncCapability::Options(
+                            TextDocumentSyncOptions {
+                                open_close: Some(true),
+                                change: Some(TextDocumentSyncKind::FULL),
+                                save: Some(TextDocumentSyncSaveOptions::SaveOptions(SaveOptions {
+                                    include_text: Some(true),
+                                })),
+                                ..Default::default()
                             },
-                            full: true,
-                        },
-                        completion_provider: CompletionOptions {
-                            trigger_characters: &[".", ":", "\"", " ", "[", "("],
-                        },
+                        )),
+                        definition_provider: Some(OneOf::Left(true)),
+                        references_provider: Some(OneOf::Left(true)),
+                        hover_provider: Some(HoverProviderCapability::Simple(true)),
+                        document_symbol_provider: Some(OneOf::Left(true)),
+                        document_formatting_provider: Some(OneOf::Left(true)),
+                        rename_provider: Some(OneOf::Left(true)),
+                        code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
+                        semantic_tokens_provider: Some(
+                            SemanticTokensServerCapabilities::SemanticTokensOptions(
+                                SemanticTokensOptions {
+                                    legend: SemanticTokensLegend {
+                                        token_types: SEMANTIC_TOKEN_TYPES
+                                            .iter()
+                                            .map(|&s| SemanticTokenType::new(s))
+                                            .collect(),
+                                        token_modifiers: SEMANTIC_TOKEN_MODIFIERS
+                                            .iter()
+                                            .map(|&s| SemanticTokenModifier::new(s))
+                                            .collect(),
+                                    },
+                                    full: Some(SemanticTokensFullOptions::Bool(true)),
+                                    ..Default::default()
+                                },
+                            ),
+                        ),
+                        completion_provider: Some(CompletionOptions {
+                            trigger_characters: Some(
+                                [".", ":", "\"", " ", "[", "("]
+                                    .iter()
+                                    .map(|s| (*s).to_string())
+                                    .collect(),
+                            ),
+                            ..Default::default()
+                        }),
+                        ..Default::default()
                     },
-                    server_info: ServerInfo {
-                        name: "realmspec-lsp",
-                        version: env!("CARGO_PKG_VERSION"),
-                    },
+                    server_info: Some(ServerInfo {
+                        name: "realmspec-lsp".to_string(),
+                        version: Some(env!("CARGO_PKG_VERSION").to_string()),
+                    }),
                 };
                 vec![ok_response(msg.id, result)]
             }
@@ -220,7 +249,12 @@ impl LspServer {
                 dispatch_request(msg.id, msg.params, |p| self.handle_rename(&p))
             }
             "textDocument/codeAction" => {
-                dispatch_request(msg.id, msg.params, |p| self.handle_code_action(&p))
+                let mut params = msg.params;
+                if let Some(obj) = params.as_object_mut() {
+                    obj.entry("range")
+                        .or_insert_with(|| serde_json::to_value(Range::default()).unwrap());
+                }
+                dispatch_request(msg.id, params, |p| self.handle_code_action(&p))
             }
             "textDocument/semanticTokens/full" => {
                 dispatch_request(msg.id, msg.params, |p| self.handle_semantic_tokens_full(&p))
@@ -238,15 +272,18 @@ impl LspServer {
         }
     }
 
-    fn init_roots(&mut self, params: InitializeParams) {
-        self.snippet_support = match params.capabilities {
-            None => true,
-            Some(caps) => caps
+    #[allow(deprecated)]
+    fn init_roots(&mut self, params: InitializeParams, has_caps: bool) {
+        self.snippet_support = if !has_caps {
+            true
+        } else {
+            params
+                .capabilities
                 .text_document
                 .and_then(|td| td.completion)
                 .and_then(|c| c.completion_item)
                 .and_then(|ci| ci.snippet_support)
-                .unwrap_or(false),
+                .unwrap_or(false)
         };
         self.root_dirs.clear();
         if let Some(folders) = params.workspace_folders {
@@ -334,7 +371,7 @@ impl LspServer {
         let diags = filter_diagnostics(&db, diags, &[]);
 
         // Group diagnostics by URI
-        let mut per_uri: BTreeMap<String, Vec<LspDiagnostic>> = BTreeMap::new();
+        let mut per_uri: BTreeMap<Url, Vec<LspDiagnostic>> = BTreeMap::new();
         for file in db.files() {
             if let Some(uri) = path_to_uri(&file.path) {
                 per_uri.entry(uri).or_default();
@@ -375,24 +412,29 @@ impl LspServer {
 
             per_uri.entry(uri).or_default().push(LspDiagnostic {
                 range,
-                severity: Some(DiagnosticSeverity::from(diag.severity)),
-                code: Some(diag.code.to_string()),
-                code_description: Some(CodeDescription {
-                    href: format!(
-                        "https://plawn.github.io/realmspec/diagnostics.html#{}",
-                        diag.code.to_ascii_lowercase()
-                    ),
-                }),
+                severity: Some(diag_severity(diag.severity)),
+                code: Some(NumberOrString::String(diag.code.to_string())),
+                code_description: Url::parse(&format!(
+                    "https://plawn.github.io/realmspec/diagnostics.html#{}",
+                    diag.code.to_ascii_lowercase()
+                ))
+                .ok()
+                .map(|href| CodeDescription { href }),
                 source: Some("realmspec".to_string()),
                 message,
-                related_information,
-                data: diag.fix.as_ref().map(DiagnosticFixData::from),
+                related_information: (!related_information.is_empty())
+                    .then_some(related_information),
+                tags: None,
+                data: diag
+                    .fix
+                    .as_ref()
+                    .and_then(|f| serde_json::to_value(DiagnosticFixData::from(f)).ok()),
             });
         }
 
         // Clear diagnostics for previously published URIs no longer present
         let mut notifications = Vec::new();
-        let stale: Vec<String> = self
+        let stale: Vec<Url> = self
             .published_uris
             .iter()
             .filter(|uri| !per_uri.contains_key(*uri))
@@ -405,6 +447,7 @@ impl LspServer {
                 PublishDiagnosticsParams {
                     uri: old_uri,
                     diagnostics: Vec::new(),
+                    version: None,
                 },
             ));
         }
@@ -412,7 +455,11 @@ impl LspServer {
             self.published_uris.insert(uri.clone());
             notifications.push(notification(
                 "textDocument/publishDiagnostics",
-                PublishDiagnosticsParams { uri, diagnostics },
+                PublishDiagnosticsParams {
+                    uri,
+                    diagnostics,
+                    version: None,
+                },
             ));
         }
 
@@ -425,7 +472,7 @@ impl LspServer {
         notifications
     }
 
-    pub(crate) fn resolve_position(&self, uri: &str, pos: Position) -> Option<(FileId, usize)> {
+    pub(crate) fn resolve_position(&self, uri: &Url, pos: Position) -> Option<(FileId, usize)> {
         let snap = self.snapshot.as_ref()?;
         let path = uri_to_path(uri)?;
         let fid = *snap.path_to_file.get(&path)?;

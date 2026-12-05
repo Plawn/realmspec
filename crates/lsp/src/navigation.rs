@@ -12,7 +12,7 @@ use crate::context::{
 };
 use crate::protocol::{
     DocumentSymbol, DocumentSymbolParams, Hover, Location, LspSymbolKind, ReferenceParams,
-    TextDocumentPositionParams,
+    TextDocumentPositionParams, hover_markdown,
 };
 use crate::server::LspServer;
 use crate::util::{span_to_location, span_to_lsp_range, uri_to_path};
@@ -29,8 +29,10 @@ impl LspServer {
     }
 
     pub(crate) fn handle_references(&self, params: &ReferenceParams) -> Vec<Location> {
-        let Some((fid, offset)) = self.resolve_position(&params.text_document.uri, params.position)
-        else {
+        let Some((fid, offset)) = self.resolve_position(
+            &params.text_document_position.text_document.uri,
+            params.text_document_position.position,
+        ) else {
             return Vec::new();
         };
         let Some(snap) = self.snapshot.as_ref() else {
@@ -81,7 +83,7 @@ impl LspServer {
                 }
             }
             md.push_str(&format!("\n\n*{} reference(s)*", sym.references.len()));
-            return Some(Hover::markdown(md));
+            return Some(hover_markdown(md));
         }
 
         let word = extract_dotted_word(&file.text, offset);
@@ -115,12 +117,12 @@ impl LspServer {
                     ));
                 }
             }
-            return Some(Hover::markdown(md));
+            return Some(hover_markdown(md));
         }
 
         if let Some(dur_secs) = parse_duration_str(&word) {
             let formatted = format_keycloak_duration(dur_secs);
-            return Some(Hover::markdown(format!(
+            return Some(hover_markdown(format!(
                 "Duration `{word}` → Keycloak `\"{formatted}\"` ({dur_secs}s)"
             )));
         }
@@ -128,30 +130,30 @@ impl LspServer {
         let line_prefix = extract_prefix_before_cursor(&file.text, offset);
         if line_prefix.trim_start().starts_with("extern idp ") {
             if let Some(doc) = lookup_idp_kind(&word) {
-                return Some(Hover::markdown(format!(
+                return Some(hover_markdown(format!(
                     "**Identity Provider kind** `{word}`\n\n{doc}"
                 )));
             }
         }
 
         if let Some((_, doc)) = CLIENT_ARCHETYPES.iter().find(|(a, _)| *a == word) {
-            return Some(Hover::markdown(format!(
+            return Some(hover_markdown(format!(
                 "**Client archetype** `{word}`\n\n{doc}"
             )));
         }
 
         if let Some(doc) = lookup_idp_kind(&word) {
-            return Some(Hover::markdown(format!(
+            return Some(hover_markdown(format!(
                 "**Identity Provider kind** `{word}`\n\n{doc}"
             )));
         }
 
         if let Some(doc) = lookup_var_type(&word) {
-            return Some(Hover::markdown(format!("**Type** `{word}`\n\n{doc}")));
+            return Some(hover_markdown(format!("**Type** `{word}`\n\n{doc}")));
         }
 
         if let Some(doc) = lookup_claim_value_type(&word) {
-            return Some(Hover::markdown(format!(
+            return Some(hover_markdown(format!(
                 "**Claim value type** `{word}`\n\n{doc}"
             )));
         }
@@ -163,7 +165,7 @@ impl LspServer {
             )
         {
             if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {
-                return Some(Hover::markdown(format!(
+                return Some(hover_markdown(format!(
                     "**Built-in OIDC scope** `{word}`\n\n{doc}"
                 )));
             }
@@ -171,7 +173,7 @@ impl LspServer {
 
         if line_prefix.contains("claim ") {
             if let Some(doc) = lookup_standard_claim(&word) {
-                return Some(Hover::markdown(format!(
+                return Some(hover_markdown(format!(
                     "**Standard OIDC claim** `{word}`\n\n{doc}"
                 )));
             }
@@ -215,36 +217,40 @@ fn format_attr_hover(block: &str, spec: &realmspec_hir::AttrSpec) -> Hover {
     if !spec.aliases.is_empty() {
         md.push_str(&format!("\n\n*Aliases:* `{}`", spec.aliases.join("`, `")));
     }
-    Hover::markdown(md)
+    hover_markdown(md)
 }
 
+#[allow(deprecated)]
 fn symbol_to_document_symbol(db: &SourceDb, sym: &Symbol) -> DocumentSymbol {
     let kind = match sym.kind {
-        SymbolKind::Realm => LspSymbolKind::Module,
-        SymbolKind::Var => LspSymbolKind::Variable,
-        SymbolKind::Let => LspSymbolKind::Constant,
-        SymbolKind::ExternScope => LspSymbolKind::Struct,
-        SymbolKind::ExternClaim => LspSymbolKind::Field,
-        SymbolKind::ExternClaimValue => LspSymbolKind::EnumMember,
-        SymbolKind::ExternIdp => LspSymbolKind::Interface,
+        SymbolKind::Realm => LspSymbolKind::MODULE,
+        SymbolKind::Var => LspSymbolKind::VARIABLE,
+        SymbolKind::Let => LspSymbolKind::CONSTANT,
+        SymbolKind::ExternScope => LspSymbolKind::STRUCT,
+        SymbolKind::ExternClaim => LspSymbolKind::FIELD,
+        SymbolKind::ExternClaimValue => LspSymbolKind::ENUM_MEMBER,
+        SymbolKind::ExternIdp => LspSymbolKind::INTERFACE,
         SymbolKind::RealmTemplate | SymbolKind::ClientTemplate | SymbolKind::FlowTemplate => {
-            LspSymbolKind::Interface
+            LspSymbolKind::INTERFACE
         }
-        SymbolKind::Client => LspSymbolKind::Class,
-        SymbolKind::ClientScope | SymbolKind::AuthzScope => LspSymbolKind::Struct,
-        SymbolKind::AuthzResource => LspSymbolKind::Field,
-        SymbolKind::AuthzPolicy => LspSymbolKind::Interface,
-        SymbolKind::Group => LspSymbolKind::Namespace,
-        SymbolKind::RealmRole | SymbolKind::ClientRole => LspSymbolKind::EnumMember,
-        SymbolKind::Flow => LspSymbolKind::Function,
-        SymbolKind::Idp => LspSymbolKind::Field,
+        SymbolKind::Client => LspSymbolKind::CLASS,
+        SymbolKind::ClientScope | SymbolKind::AuthzScope => LspSymbolKind::STRUCT,
+        SymbolKind::AuthzResource => LspSymbolKind::FIELD,
+        SymbolKind::AuthzPolicy => LspSymbolKind::INTERFACE,
+        SymbolKind::Group => LspSymbolKind::NAMESPACE,
+        SymbolKind::RealmRole | SymbolKind::ClientRole => LspSymbolKind::ENUM_MEMBER,
+        SymbolKind::Flow => LspSymbolKind::FUNCTION,
+        SymbolKind::Idp => LspSymbolKind::FIELD,
     };
     let range = span_to_lsp_range(db, sym.def_span);
     DocumentSymbol {
         name: sym.qualified_name.clone(),
-        detail: sym.doc.clone().unwrap_or_default(),
+        detail: Some(sym.doc.clone().unwrap_or_default()),
         kind,
+        tags: None,
+        deprecated: None,
         range,
         selection_range: range,
+        children: None,
     }
 }
