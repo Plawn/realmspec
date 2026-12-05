@@ -18,7 +18,7 @@ pub(crate) fn emit_ldap(
         w.attr_str("users_dn", &ldap.users_dn);
         w.opt_str("bind_dn", ldap.bind_dn.as_deref());
         w.opt_expr("bind_credential", ldap.bind_credential.as_ref());
-        w.attr_str("vendor", &ldap.vendor);
+        w.attr_str("vendor", &ldap.vendor.to_ascii_uppercase());
         w.attr_str("edit_mode", &ldap.edit_mode);
         w.attr_str("username_ldap_attribute", &ldap.username_attr);
         w.attr_str("rdn_ldap_attribute", &ldap.rdn_attr);
@@ -48,6 +48,7 @@ pub(crate) fn emit_ldap(
             w.attr_str("group_name_ldap_attribute", &sg.group_name_attr);
             w.attr_str_list("group_object_classes", &sg.group_object_classes);
             w.attr_str("membership_ldap_attribute", &sg.membership_attr);
+            w.attr_str("membership_user_ldap_attribute", &ldap.username_attr);
         });
     }
 }
@@ -56,6 +57,7 @@ pub(crate) fn emit_user(
     w: &mut HclWriter,
     realm_name: &str,
     realm_id_ref: &str,
+    has_user_profile: bool,
     user: &DeclarativeUser,
 ) {
     let u_addr = tf_ident(&[realm_name, "user", &user.username]);
@@ -75,6 +77,13 @@ pub(crate) fn emit_user(
                 w.attr_expr("value", pw);
                 w.attr_bool("temporary", user.temporary_password);
             });
+        }
+        if has_user_profile {
+            let up_addr = tf_ident(&[realm_name, "user_profile"]);
+            w.attr_raw_list(
+                "depends_on",
+                &[format!("keycloak_realm_user_profile.{up_addr}")],
+            );
         }
     });
 

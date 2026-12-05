@@ -3,3 +3,6 @@ book/dist
 editors/vscode/node_modules
 editors/vscode/dist
 editors/vscode/*.vsix
+lcov.info
+coverage/
+mutants.out*

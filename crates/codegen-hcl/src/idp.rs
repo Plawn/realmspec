@@ -97,6 +97,9 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             "first_broker_login_flow_alias",
             idp.first_broker_login_flow.as_deref(),
         );
+        if idp.allow_admin_role_mapping {
+            w.attr_bool("allow_admin_role_mapping", true);
+        }
 
         let mut extra = idp.extra_config.clone();
         if tf_resource_type == "keycloak_oidc_identity_provider" && idp.pkce_enabled {
@@ -104,9 +107,6 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             if let Some(m) = &idp.pkce_method {
                 extra.insert("pkceMethod".to_string(), m.clone());
             }
-        }
-        if idp.allow_admin_role_mapping {
-            extra.insert("allowAdminRoleMapping".to_string(), "true".to_string());
         }
         if !extra.is_empty() {
             w.blank();

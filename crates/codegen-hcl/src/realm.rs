@@ -21,7 +21,7 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
     emit_roles_and_defaults(&mut w, realm, &realm_id_ref);
 
     w.section_for("Client scopes", realm.client_scopes.values(), |w, scope| {
-        emit_client_scope(w, &realm.name, &realm_id_ref, scope);
+        emit_client_scope(w, realm, &realm_id_ref, scope);
     });
     w.section_for("OIDC clients", realm.clients.values(), |w, client| {
         emit_client(w, realm, &realm_id_ref, client);
@@ -67,7 +67,13 @@ pub(crate) fn emit_realm(realm: &Realm) -> String {
         |w, ldap| emit_ldap(w, &realm.name, &realm_id_ref, ldap),
     );
     w.section_for("Users", realm.users.values(), |w, user| {
-        emit_user(w, &realm.name, &realm_id_ref, user);
+        emit_user(
+            w,
+            &realm.name,
+            &realm_id_ref,
+            realm.user_profile.is_some(),
+            user,
+        );
     });
 
     if !realm.hcl_resources.is_empty() {

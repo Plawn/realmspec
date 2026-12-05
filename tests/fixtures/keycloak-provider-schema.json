@@ -1,0 +1,4140 @@
+{
+  "provider": "keycloak/keycloak",
+  "version": "5.11.0",
+  "resource_schemas": {
+    "keycloak_attribute_importer_identity_provider_mapper": {
+      "attributes": {
+        "attribute_friendly_name": {},
+        "attribute_name": {},
+        "claim_name": {},
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "user_attribute": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_attribute_to_role_identity_provider_mapper": {
+      "attributes": {
+        "attribute_friendly_name": {},
+        "attribute_name": {},
+        "attribute_value": {},
+        "claim_name": {},
+        "claim_value": {},
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "role": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_authentication_bindings": {
+      "attributes": {
+        "browser_flow": {},
+        "client_authentication_flow": {},
+        "direct_grant_flow": {},
+        "docker_authentication_flow": {},
+        "first_broker_login_flow": {},
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "registration_flow": {},
+        "reset_credentials_flow": {}
+      }
+    },
+    "keycloak_authentication_execution": {
+      "attributes": {
+        "authenticator": {
+          "required": true
+        },
+        "id": {},
+        "parent_flow_alias": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "requirement": {}
+      }
+    },
+    "keycloak_authentication_execution_config": {
+      "attributes": {
+        "alias": {
+          "required": true
+        },
+        "config": {
+          "required": true
+        },
+        "execution_id": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_authentication_flow": {
+      "attributes": {
+        "alias": {
+          "required": true
+        },
+        "copy_from": {},
+        "description": {},
+        "id": {},
+        "provider_id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_authentication_subflow": {
+      "attributes": {
+        "alias": {
+          "required": true
+        },
+        "authenticator": {},
+        "description": {},
+        "id": {},
+        "parent_flow_alias": {
+          "required": true
+        },
+        "priority": {},
+        "provider_id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "requirement": {}
+      }
+    },
+    "keycloak_client_scope_assignments": {
+      "attributes": {
+        "client_id": {},
+        "default_scopes": {
+          "required": true
+        },
+        "id": {},
+        "optional_scopes": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_custom_identity_provider_mapper": {
+      "attributes": {
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "identity_provider_mapper": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_custom_user_federation": {
+      "attributes": {
+        "cache_policy": {},
+        "changed_sync_period": {},
+        "config": {},
+        "enabled": {},
+        "full_sync_period": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "parent_id": {},
+        "priority": {},
+        "provider_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_default_groups": {
+      "attributes": {
+        "group_ids": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_default_roles": {
+      "attributes": {
+        "default_roles": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_generic_client_authorization_policy": {
+      "attributes": {
+        "config": {},
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "type": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_generic_client_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "config": {
+          "required": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "protocol": {
+          "required": true
+        },
+        "protocol_mapper": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_generic_client_role_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_generic_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "config": {
+          "required": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "protocol": {
+          "required": true
+        },
+        "protocol_mapper": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_generic_role_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_group": {
+      "attributes": {
+        "attributes": {},
+        "description": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "organization_id": {},
+        "parent_id": {},
+        "path": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_group_admin_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "decision_strategy": {},
+        "description": {},
+        "enabled": {
+          "read_only": true
+        },
+        "group_ids": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "permission_id": {
+          "read_only": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "scopes": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_group_memberships": {
+      "attributes": {
+        "group_id": {},
+        "id": {},
+        "members": {
+          "required": true
+        },
+        "organization_id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_group_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "group_id": {
+          "required": true
+        },
+        "id": {},
+        "organization_id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      },
+      "block_types": {
+        "manage_members_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "manage_membership_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "manage_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "view_members_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "view_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        }
+      }
+    },
+    "keycloak_group_roles": {
+      "attributes": {
+        "exhaustive": {},
+        "group_id": {
+          "required": true
+        },
+        "id": {},
+        "organization_id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_ids": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_hardcoded_attribute_identity_provider_mapper": {
+      "attributes": {
+        "attribute_name": {},
+        "attribute_value": {},
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "user_session": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_hardcoded_attribute_mapper": {
+      "attributes": {
+        "attribute_name": {
+          "required": true
+        },
+        "attribute_value": {
+          "required": true
+        },
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_hardcoded_group_identity_provider_mapper": {
+      "attributes": {
+        "extra_config": {},
+        "group": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_hardcoded_role_identity_provider_mapper": {
+      "attributes": {
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "role": {}
+      }
+    },
+    "keycloak_identity_provider_token_exchange_scope_permission": {
+      "attributes": {
+        "authorization_idp_resource_id": {
+          "read_only": true
+        },
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "authorization_token_exchange_scope_permission_id": {
+          "read_only": true
+        },
+        "clients": {
+          "required": true
+        },
+        "id": {},
+        "policy_id": {
+          "read_only": true
+        },
+        "policy_type": {},
+        "provider_alias": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_kubernetes_identity_provider": {
+      "attributes": {
+        "add_read_token_role_on_create": {},
+        "alias": {
+          "required": true
+        },
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {
+          "read_only": true
+        },
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "issuer": {
+          "required": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {}
+      }
+    },
+    "keycloak_ldap_custom_mapper": {
+      "attributes": {
+        "config": {},
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "provider_id": {
+          "required": true
+        },
+        "provider_type": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_ldap_full_name_mapper": {
+      "attributes": {
+        "id": {},
+        "ldap_full_name_attribute": {
+          "required": true
+        },
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "read_only": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "write_only": {}
+      }
+    },
+    "keycloak_ldap_group_mapper": {
+      "attributes": {
+        "drop_non_existing_groups_during_sync": {},
+        "group_name_ldap_attribute": {
+          "required": true
+        },
+        "group_object_classes": {
+          "required": true
+        },
+        "groups_ldap_filter": {},
+        "groups_path": {},
+        "id": {},
+        "ignore_missing_groups": {},
+        "ldap_groups_dn": {
+          "required": true
+        },
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "mapped_group_attributes": {},
+        "memberof_ldap_attribute": {},
+        "membership_attribute_type": {},
+        "membership_ldap_attribute": {
+          "required": true
+        },
+        "membership_user_ldap_attribute": {
+          "required": true
+        },
+        "mode": {},
+        "name": {
+          "required": true
+        },
+        "preserve_group_inheritance": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "user_roles_retrieve_strategy": {}
+      }
+    },
+    "keycloak_ldap_hardcoded_attribute_mapper": {
+      "attributes": {
+        "attribute_name": {
+          "required": true
+        },
+        "attribute_value": {
+          "required": true
+        },
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_ldap_hardcoded_group_mapper": {
+      "attributes": {
+        "group": {
+          "required": true
+        },
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_ldap_hardcoded_role_mapper": {
+      "attributes": {
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_ldap_msad_lds_user_account_control_mapper": {
+      "attributes": {
+        "id": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_ldap_msad_user_account_control_mapper": {
+      "attributes": {
+        "always_read_enabled_value_from_ldap": {},
+        "id": {},
+        "ldap_password_policy_hints_enabled": {},
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_ldap_role_mapper": {
+      "attributes": {
+        "client_id": {},
+        "id": {},
+        "ldap_roles_dn": {
+          "required": true
+        },
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "memberof_ldap_attribute": {},
+        "membership_attribute_type": {},
+        "membership_ldap_attribute": {
+          "required": true
+        },
+        "membership_user_ldap_attribute": {
+          "required": true
+        },
+        "mode": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_name_ldap_attribute": {
+          "required": true
+        },
+        "role_object_classes": {
+          "required": true
+        },
+        "roles_ldap_filter": {},
+        "use_realm_roles_mapping": {},
+        "user_roles_retrieve_strategy": {}
+      }
+    },
+    "keycloak_ldap_user_attribute_mapper": {
+      "attributes": {
+        "always_read_value_from_ldap": {},
+        "attribute_default_value": {},
+        "attribute_force_default": {},
+        "id": {},
+        "is_binary_attribute": {},
+        "is_mandatory_in_ldap": {},
+        "ldap_attribute": {
+          "required": true
+        },
+        "ldap_user_federation_id": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "read_only": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "user_model_attribute": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_ldap_user_federation": {
+      "attributes": {
+        "batch_size_for_sync": {},
+        "bind_credential": {},
+        "bind_credential_wo": {},
+        "bind_credential_wo_version": {},
+        "bind_dn": {},
+        "changed_sync_period": {},
+        "connection_pooling": {},
+        "connection_timeout": {},
+        "connection_url": {
+          "required": true
+        },
+        "custom_user_search_filter": {},
+        "debug": {},
+        "delete_default_mappers": {},
+        "edit_mode": {},
+        "enabled": {},
+        "full_sync_period": {},
+        "id": {},
+        "import_enabled": {},
+        "krb_principal_attribute": {},
+        "name": {
+          "required": true
+        },
+        "pagination": {},
+        "priority": {},
+        "rdn_ldap_attribute": {
+          "required": true
+        },
+        "read_timeout": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "referral": {},
+        "relative_create_dn": {},
+        "search_scope": {},
+        "start_tls": {},
+        "sync_registrations": {},
+        "trust_email": {},
+        "use_password_modify_extended_op": {},
+        "use_truststore_spi": {},
+        "user_object_classes": {
+          "required": true
+        },
+        "username_ldap_attribute": {
+          "required": true
+        },
+        "users_dn": {
+          "required": true
+        },
+        "uuid_ldap_attribute": {
+          "required": true
+        },
+        "validate_password_policy": {},
+        "vendor": {}
+      },
+      "block_types": {
+        "cache": {
+          "attributes": {
+            "eviction_day": {},
+            "eviction_hour": {},
+            "eviction_minute": {},
+            "max_lifespan": {},
+            "policy": {}
+          }
+        },
+        "kerberos": {
+          "attributes": {
+            "kerberos_realm": {
+              "required": true
+            },
+            "key_tab": {
+              "required": true
+            },
+            "server_principal": {
+              "required": true
+            },
+            "use_kerberos_for_password_authentication": {}
+          }
+        }
+      }
+    },
+    "keycloak_oidc_facebook_identity_provider": {
+      "attributes": {
+        "accepts_prompt_none_forward_from_client": {},
+        "add_read_token_role_on_create": {},
+        "alias": {},
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {
+          "required": true
+        },
+        "default_scopes": {},
+        "disable_user_info": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "fetched_fields": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {}
+      }
+    },
+    "keycloak_oidc_github_identity_provider": {
+      "attributes": {
+        "add_read_token_role_on_create": {},
+        "alias": {},
+        "allow_admin_role_mapping": {},
+        "api_url": {},
+        "authenticate_by_default": {},
+        "base_url": {},
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {
+          "required": true
+        },
+        "default_scopes": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "github_json_format": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {}
+      }
+    },
+    "keycloak_oidc_google_identity_provider": {
+      "attributes": {
+        "accepts_prompt_none_forward_from_client": {},
+        "add_read_token_role_on_create": {},
+        "alias": {},
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {
+          "required": true
+        },
+        "default_scopes": {},
+        "disable_user_info": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "hosted_domain": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "login_hint": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "request_refresh_token": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {},
+        "use_user_ip_param": {}
+      }
+    },
+    "keycloak_oidc_identity_provider": {
+      "attributes": {
+        "accepts_prompt_none_forward_from_client": {},
+        "add_read_token_role_on_create": {},
+        "alias": {
+          "required": true
+        },
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "authorization_url": {},
+        "backchannel_supported": {},
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {},
+        "client_secret_wo": {},
+        "client_secret_wo_version": {},
+        "default_scopes": {},
+        "disable_type_claim_check": {},
+        "disable_user_info": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "issuer": {},
+        "jwks_url": {},
+        "link_only": {},
+        "login_hint": {},
+        "logout_url": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "token_url": {},
+        "trust_email": {},
+        "ui_locales": {},
+        "user_info_url": {},
+        "validate_signature": {}
+      }
+    },
+    "keycloak_oidc_microsoft_identity_provider": {
+      "attributes": {
+        "accepts_prompt_none_forward_from_client": {},
+        "add_read_token_role_on_create": {},
+        "alias": {},
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {
+          "required": true
+        },
+        "default_scopes": {},
+        "disable_user_info": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "prompt": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "tenant_id": {},
+        "trust_email": {}
+      }
+    },
+    "keycloak_oidc_openshift_v4_identity_provider": {
+      "attributes": {
+        "add_read_token_role_on_create": {},
+        "alias": {},
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "base_url": {
+          "required": true
+        },
+        "client_id": {
+          "required": true
+        },
+        "client_secret": {
+          "required": true
+        },
+        "default_scopes": {},
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {}
+      }
+    },
+    "keycloak_openid_audience_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_token_introspection": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "included_client_audience": {},
+        "included_custom_audience": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_audience_resolve_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client": {
+      "attributes": {
+        "access_token_lifespan": {},
+        "access_type": {
+          "required": true
+        },
+        "admin_url": {},
+        "allow_refresh_token_in_standard_token_exchange": {},
+        "always_display_in_console": {},
+        "backchannel_logout_revoke_offline_sessions": {},
+        "backchannel_logout_session_required": {},
+        "backchannel_logout_url": {},
+        "base_url": {},
+        "client_authenticator_type": {},
+        "client_id": {
+          "required": true
+        },
+        "client_offline_session_idle_timeout": {},
+        "client_offline_session_max_lifespan": {},
+        "client_secret": {},
+        "client_secret_regenerate_when_changed": {},
+        "client_secret_wo": {},
+        "client_secret_wo_version": {},
+        "client_session_idle_timeout": {},
+        "client_session_max_lifespan": {},
+        "consent_required": {},
+        "consent_screen_text": {},
+        "description": {},
+        "direct_access_grants_enabled": {},
+        "display_on_consent_screen": {},
+        "enabled": {},
+        "exclude_issuer_from_auth_response": {},
+        "exclude_session_state_from_auth_response": {},
+        "extra_config": {},
+        "frontchannel_logout_enabled": {},
+        "frontchannel_logout_url": {},
+        "full_scope_allowed": {},
+        "id": {},
+        "implicit_flow_enabled": {},
+        "import": {},
+        "login_theme": {},
+        "name": {},
+        "oauth2_device_authorization_grant_enabled": {},
+        "oauth2_device_code_lifespan": {},
+        "oauth2_device_polling_interval": {},
+        "oauth2_jwt_authorization_grant_enabled": {},
+        "oauth2_jwt_authorization_grant_idp": {},
+        "pkce_code_challenge_method": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "require_dpop_bound_tokens": {},
+        "resource_server_id": {
+          "read_only": true
+        },
+        "root_url": {},
+        "service_account_user_id": {
+          "read_only": true
+        },
+        "service_accounts_enabled": {},
+        "standard_flow_enabled": {},
+        "standard_token_exchange_enabled": {},
+        "use_refresh_tokens": {},
+        "use_refresh_tokens_client_credentials": {},
+        "valid_post_logout_redirect_uris": {},
+        "valid_redirect_uris": {},
+        "web_origins": {}
+      },
+      "block_types": {
+        "authentication_flow_binding_overrides": {
+          "attributes": {
+            "browser_id": {},
+            "direct_grant_id": {}
+          }
+        },
+        "authorization": {
+          "attributes": {
+            "allow_remote_resource_management": {},
+            "decision_strategy": {},
+            "keep_defaults": {},
+            "policy_enforcement_mode": {
+              "required": true
+            }
+          }
+        }
+      }
+    },
+    "keycloak_openid_client_admin_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "client_ids": {},
+        "decision_strategy": {},
+        "description": {},
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "permission_id": {
+          "read_only": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "scopes": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_aggregate_policy": {
+      "attributes": {
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "policies": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_authorization_client_scope_policy": {
+      "attributes": {
+        "decision_strategy": {},
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      },
+      "block_types": {
+        "scope": {
+          "attributes": {
+            "id": {
+              "required": true
+            },
+            "required": {}
+          },
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_authorization_permission": {
+      "attributes": {
+        "decision_strategy": {},
+        "description": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "resource_type": {},
+        "resources": {},
+        "scopes": {},
+        "type": {}
+      }
+    },
+    "keycloak_openid_client_authorization_resource": {
+      "attributes": {
+        "attributes": {},
+        "display_name": {},
+        "icon_uri": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "owner_managed_access": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "scopes": {},
+        "type": {},
+        "uris": {}
+      }
+    },
+    "keycloak_openid_client_authorization_scope": {
+      "attributes": {
+        "display_name": {},
+        "icon_uri": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_client_policy": {
+      "attributes": {
+        "clients": {
+          "required": true
+        },
+        "decision_strategy": {},
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_default_scopes": {
+      "attributes": {
+        "client_id": {
+          "required": true
+        },
+        "default_scopes": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client_group_policy": {
+      "attributes": {
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "groups_claim": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      },
+      "block_types": {
+        "groups": {
+          "attributes": {
+            "extend_children": {
+              "required": true
+            },
+            "id": {
+              "required": true
+            },
+            "path": {
+              "required": true
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_js_policy": {
+      "attributes": {
+        "code": {
+          "required": true
+        },
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "type": {}
+      }
+    },
+    "keycloak_openid_client_optional_scopes": {
+      "attributes": {
+        "client_id": {
+          "required": true
+        },
+        "id": {},
+        "optional_scopes": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "client_id": {
+          "required": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      },
+      "block_types": {
+        "configure_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "manage_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "map_roles_client_scope_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "map_roles_composite_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "map_roles_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "token_exchange_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "view_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        }
+      }
+    },
+    "keycloak_openid_client_regex_policy": {
+      "attributes": {
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "pattern": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "target_claim": {
+          "required": true
+        },
+        "target_context_attributes": {}
+      }
+    },
+    "keycloak_openid_client_role_policy": {
+      "attributes": {
+        "decision_strategy": {},
+        "description": {},
+        "fetch_roles": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "type": {
+          "required": true
+        }
+      },
+      "block_types": {
+        "role": {
+          "attributes": {
+            "id": {
+              "required": true
+            },
+            "required": {
+              "required": true
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_scope": {
+      "attributes": {
+        "consent_screen_text": {},
+        "description": {},
+        "display_on_consent_screen": {},
+        "extra_config": {},
+        "gui_order": {},
+        "id": {},
+        "include_in_openid_provider_metadata": {},
+        "include_in_token_scope": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client_service_account_realm_role": {
+      "attributes": {
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role": {
+          "required": true
+        },
+        "service_account_user_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_service_account_role": {
+      "attributes": {
+        "client_id": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role": {
+          "required": true
+        },
+        "service_account_user_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_time_policy": {
+      "attributes": {
+        "day_month": {},
+        "day_month_end": {},
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "hour": {},
+        "hour_end": {},
+        "id": {},
+        "logic": {},
+        "minute": {},
+        "minute_end": {},
+        "month": {},
+        "month_end": {},
+        "name": {
+          "required": true
+        },
+        "not_before": {},
+        "not_on_or_after": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "year": {},
+        "year_end": {}
+      }
+    },
+    "keycloak_openid_client_user_policy": {
+      "attributes": {
+        "decision_strategy": {
+          "required": true
+        },
+        "description": {},
+        "id": {},
+        "logic": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "users": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_full_name_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_userinfo": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_group_membership_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_token_introspection": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "client_id": {},
+        "client_scope_id": {},
+        "full_path": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_hardcoded_claim_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_hardcoded_role_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_sub_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_token_introspection": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_user_attribute_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_token_introspection": {},
+        "add_to_userinfo": {},
+        "aggregate_attributes": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "multivalued": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "user_attribute": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_user_client_role_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_id_for_role_mappings": {},
+        "client_role_prefix": {},
+        "client_scope_id": {},
+        "id": {},
+        "multivalued": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_user_property_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "user_property": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_user_realm_role_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_token_introspection": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "multivalued": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "realm_role_prefix": {}
+      }
+    },
+    "keycloak_openid_user_session_note_protocol_mapper": {
+      "attributes": {
+        "add_to_access_token": {},
+        "add_to_id_token": {},
+        "add_to_token_introspection": {},
+        "add_to_userinfo": {},
+        "claim_name": {
+          "required": true
+        },
+        "claim_value_type": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "session_note": {}
+      }
+    },
+    "keycloak_organization": {
+      "attributes": {
+        "alias": {},
+        "attributes": {},
+        "description": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "redirect_url": {}
+      },
+      "block_types": {
+        "domain": {
+          "attributes": {
+            "name": {
+              "required": true
+            },
+            "verified": {}
+          }
+        }
+      }
+    },
+    "keycloak_organization_admin_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "decision_strategy": {},
+        "description": {},
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "organization_ids": {},
+        "permission_id": {
+          "read_only": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "scopes": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_organization_memberships": {
+      "attributes": {
+        "id": {},
+        "members": {
+          "required": true
+        },
+        "organization_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm": {
+      "attributes": {
+        "access_code_lifespan": {},
+        "access_code_lifespan_login": {},
+        "access_code_lifespan_user_action": {},
+        "access_token_lifespan": {},
+        "access_token_lifespan_for_implicit_flow": {},
+        "account_theme": {},
+        "action_token_generated_by_admin_lifespan": {},
+        "action_token_generated_by_user_lifespan": {},
+        "admin_permissions_enabled": {},
+        "admin_theme": {},
+        "attributes": {},
+        "browser_flow": {},
+        "client_authentication_flow": {},
+        "client_session_idle_timeout": {},
+        "client_session_max_lifespan": {},
+        "default_default_client_scopes": {},
+        "default_optional_client_scopes": {},
+        "default_signature_algorithm": {},
+        "direct_grant_flow": {},
+        "display_name": {},
+        "display_name_html": {},
+        "docker_authentication_flow": {},
+        "duplicate_emails_allowed": {},
+        "edit_username_allowed": {},
+        "email_theme": {},
+        "enabled": {},
+        "first_broker_login_flow": {},
+        "id": {},
+        "internal_id": {},
+        "login_theme": {},
+        "login_with_email_allowed": {},
+        "oauth2_device_code_lifespan": {},
+        "oauth2_device_polling_interval": {},
+        "offline_session_idle_timeout": {},
+        "offline_session_max_lifespan": {},
+        "offline_session_max_lifespan_enabled": {},
+        "organizations_enabled": {},
+        "password_policy": {},
+        "realm": {
+          "required": true
+        },
+        "refresh_token_max_reuse": {},
+        "registration_allowed": {},
+        "registration_email_as_username": {},
+        "registration_flow": {},
+        "remember_me": {},
+        "reset_credentials_flow": {},
+        "reset_password_allowed": {},
+        "revoke_refresh_token": {},
+        "ssl_required": {},
+        "sso_session_idle_timeout": {},
+        "sso_session_idle_timeout_remember_me": {},
+        "sso_session_max_lifespan": {},
+        "sso_session_max_lifespan_remember_me": {},
+        "terraform_deletion_protection": {},
+        "user_managed_access": {},
+        "verify_email": {}
+      },
+      "block_types": {
+        "internationalization": {
+          "attributes": {
+            "default_locale": {
+              "required": true
+            },
+            "supported_locales": {
+              "required": true
+            }
+          }
+        },
+        "otp_policy": {
+          "attributes": {
+            "algorithm": {},
+            "code_reusable": {},
+            "digits": {},
+            "initial_counter": {},
+            "look_ahead_window": {},
+            "period": {},
+            "type": {}
+          }
+        },
+        "security_defenses": {
+          "attributes": {},
+          "block_types": {
+            "brute_force_detection": {
+              "attributes": {
+                "brute_force_strategy": {},
+                "failure_reset_time_seconds": {},
+                "max_failure_wait_seconds": {},
+                "max_login_failures": {},
+                "max_secondary_auth_failures": {},
+                "max_temporary_lockouts": {},
+                "minimum_quick_login_wait_seconds": {},
+                "permanent_lockout": {},
+                "quick_login_check_milli_seconds": {},
+                "wait_increment_seconds": {}
+              }
+            },
+            "headers": {
+              "attributes": {
+                "content_security_policy": {},
+                "content_security_policy_report_only": {},
+                "referrer_policy": {},
+                "strict_transport_security": {},
+                "x_content_type_options": {},
+                "x_frame_options": {},
+                "x_robots_tag": {},
+                "x_xss_protection": {}
+              }
+            }
+          }
+        },
+        "smtp_server": {
+          "attributes": {
+            "allow_utf8": {},
+            "envelope_from": {},
+            "from": {
+              "required": true
+            },
+            "from_display_name": {},
+            "host": {
+              "required": true
+            },
+            "port": {},
+            "reply_to": {},
+            "reply_to_display_name": {},
+            "ssl": {},
+            "starttls": {}
+          },
+          "block_types": {
+            "auth": {
+              "attributes": {
+                "password": {},
+                "password_wo": {},
+                "password_wo_version": {},
+                "username": {
+                  "required": true
+                }
+              }
+            },
+            "token_auth": {
+              "attributes": {
+                "client_id": {
+                  "required": true
+                },
+                "client_secret": {
+                  "required": true
+                },
+                "scope": {
+                  "required": true
+                },
+                "url": {
+                  "required": true
+                },
+                "username": {
+                  "required": true
+                }
+              }
+            }
+          }
+        },
+        "web_authn_passwordless_policy": {
+          "attributes": {
+            "acceptable_aaguids": {},
+            "attestation_conveyance_preference": {},
+            "authenticator_attachment": {},
+            "avoid_same_authenticator_register": {},
+            "create_timeout": {},
+            "discoverable_credential": {},
+            "extra_origins": {},
+            "passwordless_passkeys_enabled": {},
+            "relying_party_entity_name": {},
+            "relying_party_id": {},
+            "require_resident_key": {},
+            "signature_algorithms": {},
+            "signature_algorithms_ordered": {},
+            "user_verification_requirement": {}
+          }
+        },
+        "web_authn_policy": {
+          "attributes": {
+            "acceptable_aaguids": {},
+            "attestation_conveyance_preference": {},
+            "authenticator_attachment": {},
+            "avoid_same_authenticator_register": {},
+            "create_timeout": {},
+            "discoverable_credential": {},
+            "extra_origins": {},
+            "relying_party_entity_name": {},
+            "relying_party_id": {},
+            "require_resident_key": {},
+            "signature_algorithms": {},
+            "signature_algorithms_ordered": {},
+            "user_verification_requirement": {}
+          }
+        }
+      }
+    },
+    "keycloak_realm_client_policy_profile": {
+      "attributes": {
+        "description": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      },
+      "block_types": {
+        "executor": {
+          "attributes": {
+            "configuration": {},
+            "name": {
+              "required": true
+            }
+          }
+        }
+      }
+    },
+    "keycloak_realm_client_policy_profile_policy": {
+      "attributes": {
+        "description": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "profiles": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      },
+      "block_types": {
+        "condition": {
+          "attributes": {
+            "configuration": {},
+            "name": {
+              "required": true
+            }
+          }
+        }
+      }
+    },
+    "keycloak_realm_client_registration_policy": {
+      "attributes": {
+        "config": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "provider_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "sub_type": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_realm_default_client_scopes": {
+      "attributes": {
+        "default_scopes": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_events": {
+      "attributes": {
+        "admin_events_details_enabled": {},
+        "admin_events_enabled": {},
+        "enabled_event_types": {},
+        "events_enabled": {},
+        "events_expiration": {},
+        "events_listeners": {},
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_aes_generated": {
+      "attributes": {
+        "active": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "secret_size": {}
+      }
+    },
+    "keycloak_realm_keystore_custom": {
+      "attributes": {
+        "config": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "provider_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_ecdh_generated": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "elliptic_curve_key": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_ecdsa_generated": {
+      "attributes": {
+        "active": {},
+        "elliptic_curve_key": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_hmac_generated": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "secret_size": {}
+      }
+    },
+    "keycloak_realm_keystore_java_keystore": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "enabled": {},
+        "id": {},
+        "key_alias": {
+          "required": true
+        },
+        "key_password": {
+          "required": true
+        },
+        "key_use": {},
+        "keystore": {
+          "required": true
+        },
+        "keystore_password": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "parent_id": {
+          "read_only": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_rsa": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "certificate": {},
+        "certificate_wo": {},
+        "certificate_wo_version": {},
+        "enabled": {},
+        "extra_config": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "private_key": {},
+        "private_key_wo": {},
+        "private_key_wo_version": {},
+        "provider_id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_rsa_enc_generated": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "enabled": {},
+        "id": {},
+        "key_size": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_keystore_rsa_generated": {
+      "attributes": {
+        "active": {},
+        "algorithm": {},
+        "enabled": {},
+        "id": {},
+        "key_size": {},
+        "name": {
+          "required": true
+        },
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_localization": {
+      "attributes": {
+        "id": {},
+        "locale": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "texts": {}
+      }
+    },
+    "keycloak_realm_optional_client_scopes": {
+      "attributes": {
+        "id": {},
+        "optional_scopes": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_realm_user_profile": {
+      "attributes": {
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "unmanaged_attribute_policy": {}
+      },
+      "block_types": {
+        "attribute": {
+          "attributes": {
+            "annotations": {},
+            "default_value": {},
+            "display_name": {},
+            "enabled_when_scope": {},
+            "group": {},
+            "multi_valued": {},
+            "name": {
+              "required": true
+            },
+            "required_for_roles": {},
+            "required_for_scopes": {}
+          },
+          "block_types": {
+            "permissions": {
+              "attributes": {
+                "edit": {
+                  "required": true
+                },
+                "view": {
+                  "required": true
+                }
+              }
+            },
+            "validator": {
+              "attributes": {
+                "config": {},
+                "name": {
+                  "required": true
+                }
+              }
+            }
+          }
+        },
+        "group": {
+          "attributes": {
+            "annotations": {},
+            "display_description": {},
+            "display_header": {},
+            "name": {
+              "required": true
+            }
+          }
+        }
+      }
+    },
+    "keycloak_required_action": {
+      "attributes": {
+        "alias": {
+          "required": true
+        },
+        "config": {},
+        "default_action": {},
+        "enabled": {},
+        "id": {},
+        "name": {},
+        "priority": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_role": {
+      "attributes": {
+        "attributes": {},
+        "client_id": {},
+        "composite_roles": {},
+        "description": {},
+        "id": {},
+        "import": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_role_admin_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "decision_strategy": {},
+        "description": {},
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "permission_id": {
+          "read_only": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_ids": {},
+        "scopes": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_saml_client": {
+      "attributes": {
+        "always_display_in_console": {},
+        "assertion_consumer_post_url": {},
+        "assertion_consumer_redirect_url": {},
+        "base_url": {},
+        "canonicalization_method": {},
+        "client_id": {
+          "required": true
+        },
+        "client_signature_required": {},
+        "consent_required": {},
+        "description": {},
+        "enabled": {},
+        "encrypt_assertions": {},
+        "encryption_algorithm": {},
+        "encryption_certificate": {},
+        "encryption_certificate_sha1": {
+          "read_only": true
+        },
+        "encryption_digest_method": {},
+        "encryption_key_algorithm": {},
+        "encryption_mask_generation_function": {},
+        "extra_config": {},
+        "force_name_id_format": {},
+        "force_post_binding": {},
+        "front_channel_logout": {},
+        "full_scope_allowed": {},
+        "id": {},
+        "idp_initiated_sso_relay_state": {},
+        "idp_initiated_sso_url_name": {},
+        "include_authn_statement": {},
+        "login_theme": {},
+        "logout_service_post_binding_url": {},
+        "logout_service_redirect_binding_url": {},
+        "master_saml_processing_url": {},
+        "name": {},
+        "name_id_format": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "root_url": {},
+        "sign_assertions": {},
+        "sign_documents": {},
+        "signature_algorithm": {},
+        "signature_key_name": {},
+        "signing_certificate": {},
+        "signing_certificate_sha1": {
+          "read_only": true
+        },
+        "signing_private_key": {},
+        "signing_private_key_sha1": {
+          "read_only": true
+        },
+        "valid_redirect_uris": {}
+      },
+      "block_types": {
+        "authentication_flow_binding_overrides": {
+          "attributes": {
+            "browser_id": {},
+            "direct_grant_id": {}
+          }
+        }
+      }
+    },
+    "keycloak_saml_client_default_scopes": {
+      "attributes": {
+        "client_id": {
+          "required": true
+        },
+        "default_scopes": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_saml_client_scope": {
+      "attributes": {
+        "consent_screen_text": {},
+        "description": {},
+        "display_on_consent_screen": {},
+        "extra_config": {},
+        "gui_order": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_saml_identity_provider": {
+      "attributes": {
+        "add_read_token_role_on_create": {},
+        "alias": {
+          "required": true
+        },
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "authn_context_class_refs": {},
+        "authn_context_comparison_type": {},
+        "authn_context_decl_refs": {},
+        "backchannel_supported": {},
+        "display_name": {},
+        "enabled": {},
+        "entity_id": {
+          "required": true
+        },
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "force_authn": {},
+        "gui_order": {},
+        "hide_on_login_page": {},
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "login_hint": {},
+        "name_id_policy_format": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_binding_authn_request": {},
+        "post_binding_logout": {},
+        "post_binding_response": {},
+        "post_broker_login_flow_alias": {},
+        "principal_attribute": {},
+        "principal_type": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "signature_algorithm": {},
+        "signing_certificate": {},
+        "single_logout_service_url": {},
+        "single_sign_on_service_url": {
+          "required": true
+        },
+        "store_token": {},
+        "sync_mode": {},
+        "trust_email": {},
+        "validate_signature": {},
+        "want_assertions_encrypted": {},
+        "want_assertions_signed": {},
+        "want_authn_requests_signed": {},
+        "xml_sign_key_info_key_name_transformer": {}
+      }
+    },
+    "keycloak_saml_user_attribute_protocol_mapper": {
+      "attributes": {
+        "aggregate_attributes": {},
+        "client_id": {},
+        "client_scope_id": {},
+        "friendly_name": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "saml_attribute_name": {
+          "required": true
+        },
+        "saml_attribute_name_format": {
+          "required": true
+        },
+        "user_attribute": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_saml_user_property_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "friendly_name": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "saml_attribute_name": {
+          "required": true
+        },
+        "saml_attribute_name_format": {
+          "required": true
+        },
+        "user_property": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_spiffe_identity_provider": {
+      "attributes": {
+        "add_read_token_role_on_create": {},
+        "alias": {
+          "required": true
+        },
+        "allow_admin_role_mapping": {},
+        "authenticate_by_default": {},
+        "bundle_endpoint": {
+          "required": true
+        },
+        "display_name": {},
+        "enabled": {},
+        "extra_config": {},
+        "first_broker_login_flow_alias": {},
+        "gui_order": {},
+        "hide_on_login_page": {
+          "read_only": true
+        },
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "link_only": {},
+        "org_domain": {},
+        "org_redirect_mode_email_matches": {},
+        "organization_id": {},
+        "post_broker_login_flow_alias": {},
+        "provider_id": {},
+        "realm": {},
+        "realm_internal_id": {},
+        "store_token": {},
+        "sync_mode": {},
+        "trust_domain": {
+          "required": true
+        },
+        "trust_email": {}
+      }
+    },
+    "keycloak_user": {
+      "attributes": {
+        "attributes": {},
+        "email": {},
+        "email_verified": {},
+        "enabled": {},
+        "first_name": {},
+        "id": {},
+        "import": {},
+        "last_name": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "required_actions": {},
+        "username": {
+          "required": true
+        }
+      },
+      "block_types": {
+        "federated_identity": {
+          "attributes": {
+            "identity_provider": {
+              "required": true
+            },
+            "user_id": {
+              "required": true
+            },
+            "user_name": {
+              "required": true
+            }
+          }
+        },
+        "initial_password": {
+          "attributes": {
+            "temporary": {},
+            "value": {},
+            "value_wo": {},
+            "value_wo_version": {}
+          }
+        }
+      }
+    },
+    "keycloak_user_groups": {
+      "attributes": {
+        "exhaustive": {},
+        "group_ids": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "user_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_user_roles": {
+      "attributes": {
+        "exhaustive": {},
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_ids": {
+          "required": true
+        },
+        "user_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_user_template_importer_identity_provider_mapper": {
+      "attributes": {
+        "extra_config": {},
+        "id": {},
+        "identity_provider_alias": {
+          "required": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "template": {}
+      }
+    },
+    "keycloak_users_admin_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "decision_strategy": {},
+        "description": {},
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "permission_id": {
+          "read_only": true
+        },
+        "policies": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "scopes": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_users_permissions": {
+      "attributes": {
+        "authorization_resource_server_id": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      },
+      "block_types": {
+        "impersonate_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "manage_group_membership_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "manage_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "map_roles_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "user_impersonated_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        },
+        "view_scope": {
+          "attributes": {
+            "decision_strategy": {},
+            "description": {},
+            "policies": {}
+          }
+        }
+      }
+    },
+    "keycloak_workflow": {
+      "attributes": {
+        "cancel_in_progress": {},
+        "conditions": {},
+        "enabled": {},
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "on": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "restart_in_progress": {},
+        "state": {
+          "read_only": true
+        }
+      },
+      "block_types": {
+        "schedule": {
+          "attributes": {
+            "after": {},
+            "batch_size": {}
+          }
+        },
+        "step": {
+          "attributes": {
+            "after": {},
+            "config": {},
+            "priority": {},
+            "scheduled_at": {
+              "read_only": true
+            },
+            "status": {
+              "read_only": true
+            },
+            "uses": {
+              "required": true
+            }
+          },
+          "required": true
+        }
+      }
+    }
+  },
+  "data_source_schemas": {
+    "keycloak_authentication_execution": {
+      "attributes": {
+        "id": {},
+        "parent_flow_alias": {
+          "required": true
+        },
+        "priority": {
+          "read_only": true
+        },
+        "provider_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_authentication_flow": {
+      "attributes": {
+        "alias": {
+          "required": true
+        },
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_authentication_subflow": {
+      "attributes": {
+        "alias": {},
+        "authenticator": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "id": {},
+        "parent_flow_alias": {
+          "required": true
+        },
+        "priority": {
+          "read_only": true
+        },
+        "provider_id": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "requirement": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_client_description_converter": {
+      "attributes": {
+        "access": {
+          "read_only": true
+        },
+        "admin_url": {
+          "read_only": true
+        },
+        "always_display_in_console": {
+          "read_only": true
+        },
+        "attributes": {
+          "read_only": true
+        },
+        "authentication_flow_binding_overrides": {
+          "read_only": true
+        },
+        "authorization_services_enabled": {
+          "read_only": true
+        },
+        "authorization_settings": {
+          "read_only": true
+        },
+        "base_url": {
+          "read_only": true
+        },
+        "bearer_only": {
+          "read_only": true
+        },
+        "body": {
+          "required": true
+        },
+        "client_authenticator_type": {
+          "read_only": true
+        },
+        "client_id": {
+          "read_only": true
+        },
+        "consent_required": {
+          "read_only": true
+        },
+        "default_client_scopes": {
+          "read_only": true
+        },
+        "default_roles": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "direct_access_grants_enabled": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "frontchannel_logout": {
+          "read_only": true
+        },
+        "full_scope_allowed": {
+          "read_only": true
+        },
+        "id": {},
+        "implicit_flow_enabled": {
+          "read_only": true
+        },
+        "name": {
+          "read_only": true
+        },
+        "not_before": {
+          "read_only": true
+        },
+        "optional_client_scopes": {
+          "read_only": true
+        },
+        "origin": {
+          "read_only": true
+        },
+        "protocol": {
+          "read_only": true
+        },
+        "protocol_mappers": {
+          "read_only": true
+        },
+        "public_client": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "redirect_uris": {
+          "read_only": true
+        },
+        "registered_nodes": {
+          "read_only": true
+        },
+        "registration_access_token": {
+          "read_only": true
+        },
+        "root_url": {
+          "read_only": true
+        },
+        "secret": {
+          "read_only": true
+        },
+        "service_accounts_enabled": {
+          "read_only": true
+        },
+        "standard_flow_enabled": {
+          "read_only": true
+        },
+        "surrogate_auth_required": {
+          "read_only": true
+        },
+        "web_origins": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_generic_protocol_mapper": {
+      "attributes": {
+        "client_id": {},
+        "client_scope_id": {},
+        "config": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "protocol": {
+          "read_only": true
+        },
+        "protocol_mapper": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_group": {
+      "attributes": {
+        "attributes": {
+          "read_only": true
+        },
+        "description": {},
+        "group_path": {},
+        "id": {},
+        "name": {},
+        "organization_id": {},
+        "parent_id": {
+          "read_only": true
+        },
+        "path": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client": {
+      "attributes": {
+        "access_token_lifespan": {
+          "read_only": true
+        },
+        "access_type": {
+          "read_only": true
+        },
+        "admin_url": {
+          "read_only": true
+        },
+        "allow_refresh_token_in_standard_token_exchange": {
+          "read_only": true
+        },
+        "always_display_in_console": {},
+        "authentication_flow_binding_overrides": {
+          "read_only": true
+        },
+        "authorization": {
+          "read_only": true
+        },
+        "backchannel_logout_revoke_offline_sessions": {
+          "read_only": true
+        },
+        "backchannel_logout_session_required": {
+          "read_only": true
+        },
+        "backchannel_logout_url": {
+          "read_only": true
+        },
+        "base_url": {
+          "read_only": true
+        },
+        "client_authenticator_type": {
+          "read_only": true
+        },
+        "client_id": {
+          "required": true
+        },
+        "client_offline_session_idle_timeout": {
+          "read_only": true
+        },
+        "client_offline_session_max_lifespan": {
+          "read_only": true
+        },
+        "client_secret": {
+          "read_only": true
+        },
+        "client_session_idle_timeout": {
+          "read_only": true
+        },
+        "client_session_max_lifespan": {
+          "read_only": true
+        },
+        "consent_required": {
+          "read_only": true
+        },
+        "consent_screen_text": {},
+        "description": {
+          "read_only": true
+        },
+        "direct_access_grants_enabled": {
+          "read_only": true
+        },
+        "display_on_consent_screen": {},
+        "enabled": {
+          "read_only": true
+        },
+        "exclude_issuer_from_auth_response": {
+          "read_only": true
+        },
+        "exclude_session_state_from_auth_response": {
+          "read_only": true
+        },
+        "extra_config": {},
+        "frontchannel_logout_enabled": {
+          "read_only": true
+        },
+        "frontchannel_logout_url": {
+          "read_only": true
+        },
+        "full_scope_allowed": {
+          "read_only": true
+        },
+        "id": {},
+        "implicit_flow_enabled": {
+          "read_only": true
+        },
+        "login_theme": {
+          "read_only": true
+        },
+        "name": {
+          "read_only": true
+        },
+        "oauth2_device_authorization_grant_enabled": {},
+        "oauth2_device_code_lifespan": {},
+        "oauth2_device_polling_interval": {},
+        "oauth2_jwt_authorization_grant_enabled": {},
+        "oauth2_jwt_authorization_grant_idp": {},
+        "pkce_code_challenge_method": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "require_dpop_bound_tokens": {
+          "read_only": true
+        },
+        "resource_server_id": {
+          "read_only": true
+        },
+        "root_url": {
+          "read_only": true
+        },
+        "service_account_user_id": {
+          "read_only": true
+        },
+        "service_accounts_enabled": {
+          "read_only": true
+        },
+        "standard_flow_enabled": {
+          "read_only": true
+        },
+        "standard_token_exchange_enabled": {
+          "read_only": true
+        },
+        "use_refresh_tokens": {
+          "read_only": true
+        },
+        "use_refresh_tokens_client_credentials": {
+          "read_only": true
+        },
+        "valid_post_logout_redirect_uris": {
+          "read_only": true
+        },
+        "valid_redirect_uris": {
+          "read_only": true
+        },
+        "web_origins": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_openid_client_authorization_policy": {
+      "attributes": {
+        "decision_strategy": {
+          "read_only": true
+        },
+        "id": {},
+        "logic": {
+          "read_only": true
+        },
+        "name": {
+          "required": true
+        },
+        "owner": {
+          "read_only": true
+        },
+        "policies": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        },
+        "resources": {
+          "read_only": true
+        },
+        "scopes": {
+          "read_only": true
+        },
+        "type": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_openid_client_authorization_scope": {
+      "attributes": {
+        "display_name": {
+          "read_only": true
+        },
+        "icon_uri": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "resource_server_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_openid_client_scope": {
+      "attributes": {
+        "consent_screen_text": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "display_on_consent_screen": {
+          "read_only": true
+        },
+        "extra_config": {},
+        "gui_order": {
+          "read_only": true
+        },
+        "id": {},
+        "include_in_openid_provider_metadata": {
+          "read_only": true
+        },
+        "include_in_token_scope": {
+          "read_only": true
+        },
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_openid_client_service_account_user": {
+      "attributes": {
+        "attributes": {
+          "read_only": true
+        },
+        "client_id": {
+          "required": true
+        },
+        "email": {
+          "read_only": true
+        },
+        "email_verified": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "federated_identity": {
+          "read_only": true
+        },
+        "first_name": {
+          "read_only": true
+        },
+        "id": {},
+        "last_name": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "required_actions": {
+          "read_only": true
+        },
+        "username": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_organization": {
+      "attributes": {
+        "alias": {
+          "read_only": true
+        },
+        "attributes": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "domain": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "redirect_url": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_realm": {
+      "attributes": {
+        "access_code_lifespan": {
+          "read_only": true
+        },
+        "access_code_lifespan_login": {
+          "read_only": true
+        },
+        "access_code_lifespan_user_action": {
+          "read_only": true
+        },
+        "access_token_lifespan": {
+          "read_only": true
+        },
+        "access_token_lifespan_for_implicit_flow": {
+          "read_only": true
+        },
+        "account_theme": {
+          "read_only": true
+        },
+        "action_token_generated_by_admin_lifespan": {
+          "read_only": true
+        },
+        "action_token_generated_by_user_lifespan": {
+          "read_only": true
+        },
+        "admin_permissions_enabled": {
+          "read_only": true
+        },
+        "admin_theme": {
+          "read_only": true
+        },
+        "attributes": {},
+        "browser_flow": {
+          "read_only": true
+        },
+        "client_authentication_flow": {
+          "read_only": true
+        },
+        "client_session_idle_timeout": {
+          "read_only": true
+        },
+        "client_session_max_lifespan": {
+          "read_only": true
+        },
+        "default_default_client_scopes": {},
+        "default_optional_client_scopes": {},
+        "default_signature_algorithm": {
+          "read_only": true
+        },
+        "direct_grant_flow": {
+          "read_only": true
+        },
+        "display_name": {
+          "read_only": true
+        },
+        "display_name_html": {},
+        "docker_authentication_flow": {
+          "read_only": true
+        },
+        "duplicate_emails_allowed": {
+          "read_only": true
+        },
+        "edit_username_allowed": {
+          "read_only": true
+        },
+        "email_theme": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "first_broker_login_flow": {
+          "read_only": true
+        },
+        "id": {},
+        "internal_id": {
+          "read_only": true
+        },
+        "login_theme": {
+          "read_only": true
+        },
+        "login_with_email_allowed": {
+          "read_only": true
+        },
+        "oauth2_device_code_lifespan": {
+          "read_only": true
+        },
+        "oauth2_device_polling_interval": {
+          "read_only": true
+        },
+        "offline_session_idle_timeout": {
+          "read_only": true
+        },
+        "offline_session_max_lifespan": {
+          "read_only": true
+        },
+        "offline_session_max_lifespan_enabled": {
+          "read_only": true
+        },
+        "organizations_enabled": {
+          "read_only": true
+        },
+        "password_policy": {
+          "read_only": true
+        },
+        "realm": {
+          "required": true
+        },
+        "refresh_token_max_reuse": {
+          "read_only": true
+        },
+        "registration_allowed": {
+          "read_only": true
+        },
+        "registration_email_as_username": {
+          "read_only": true
+        },
+        "registration_flow": {
+          "read_only": true
+        },
+        "remember_me": {
+          "read_only": true
+        },
+        "reset_credentials_flow": {
+          "read_only": true
+        },
+        "reset_password_allowed": {
+          "read_only": true
+        },
+        "revoke_refresh_token": {
+          "read_only": true
+        },
+        "ssl_required": {
+          "read_only": true
+        },
+        "sso_session_idle_timeout": {
+          "read_only": true
+        },
+        "sso_session_idle_timeout_remember_me": {
+          "read_only": true
+        },
+        "sso_session_max_lifespan": {
+          "read_only": true
+        },
+        "sso_session_max_lifespan_remember_me": {
+          "read_only": true
+        },
+        "user_managed_access": {
+          "read_only": true
+        },
+        "verify_email": {
+          "read_only": true
+        }
+      },
+      "block_types": {
+        "internationalization": {
+          "attributes": {
+            "default_locale": {
+              "read_only": true
+            },
+            "supported_locales": {
+              "read_only": true
+            }
+          }
+        },
+        "otp_policy": {
+          "attributes": {
+            "algorithm": {
+              "read_only": true
+            },
+            "code_reusable": {
+              "read_only": true
+            },
+            "digits": {
+              "read_only": true
+            },
+            "initial_counter": {
+              "read_only": true
+            },
+            "look_ahead_window": {
+              "read_only": true
+            },
+            "period": {
+              "read_only": true
+            },
+            "type": {
+              "read_only": true
+            }
+          }
+        },
+        "security_defenses": {
+          "attributes": {},
+          "block_types": {
+            "brute_force_detection": {
+              "attributes": {
+                "failure_reset_time_seconds": {
+                  "read_only": true
+                },
+                "max_failure_wait_seconds": {
+                  "read_only": true
+                },
+                "max_login_failures": {
+                  "read_only": true
+                },
+                "max_temporary_lockouts": {
+                  "read_only": true
+                },
+                "minimum_quick_login_wait_seconds": {
+                  "read_only": true
+                },
+                "permanent_lockout": {
+                  "read_only": true
+                },
+                "quick_login_check_milli_seconds": {
+                  "read_only": true
+                },
+                "wait_increment_seconds": {
+                  "read_only": true
+                }
+              }
+            },
+            "headers": {
+              "attributes": {
+                "content_security_policy": {
+                  "read_only": true
+                },
+                "content_security_policy_report_only": {
+                  "read_only": true
+                },
+                "referrer_policy": {
+                  "read_only": true
+                },
+                "strict_transport_security": {
+                  "read_only": true
+                },
+                "x_content_type_options": {
+                  "read_only": true
+                },
+                "x_frame_options": {
+                  "read_only": true
+                },
+                "x_robots_tag": {
+                  "read_only": true
+                },
+                "x_xss_protection": {
+                  "read_only": true
+                }
+              }
+            }
+          }
+        },
+        "smtp_server": {
+          "attributes": {
+            "envelope_from": {
+              "read_only": true
+            },
+            "from": {
+              "read_only": true
+            },
+            "from_display_name": {
+              "read_only": true
+            },
+            "host": {
+              "read_only": true
+            },
+            "port": {
+              "read_only": true
+            },
+            "reply_to": {
+              "read_only": true
+            },
+            "reply_to_display_name": {
+              "read_only": true
+            },
+            "ssl": {
+              "read_only": true
+            },
+            "starttls": {
+              "read_only": true
+            }
+          },
+          "block_types": {
+            "auth": {
+              "attributes": {
+                "password": {
+                  "read_only": true
+                },
+                "username": {
+                  "read_only": true
+                }
+              }
+            },
+            "token_auth": {
+              "attributes": {
+                "client_id": {
+                  "read_only": true
+                },
+                "client_secret": {
+                  "read_only": true
+                },
+                "scope": {
+                  "read_only": true
+                },
+                "url": {
+                  "read_only": true
+                },
+                "username": {
+                  "read_only": true
+                }
+              }
+            }
+          }
+        },
+        "web_authn_passwordless_policy": {
+          "attributes": {
+            "acceptable_aaguids": {
+              "read_only": true
+            },
+            "attestation_conveyance_preference": {
+              "read_only": true
+            },
+            "authenticator_attachment": {
+              "read_only": true
+            },
+            "avoid_same_authenticator_register": {
+              "read_only": true
+            },
+            "create_timeout": {
+              "read_only": true
+            },
+            "discoverable_credential": {
+              "read_only": true
+            },
+            "extra_origins": {
+              "read_only": true
+            },
+            "passwordless_passkeys_enabled": {
+              "read_only": true
+            },
+            "relying_party_entity_name": {
+              "read_only": true
+            },
+            "relying_party_id": {
+              "read_only": true
+            },
+            "require_resident_key": {
+              "read_only": true
+            },
+            "signature_algorithms": {
+              "read_only": true
+            },
+            "signature_algorithms_ordered": {
+              "read_only": true
+            },
+            "user_verification_requirement": {
+              "read_only": true
+            }
+          }
+        },
+        "web_authn_policy": {
+          "attributes": {
+            "acceptable_aaguids": {
+              "read_only": true
+            },
+            "attestation_conveyance_preference": {
+              "read_only": true
+            },
+            "authenticator_attachment": {
+              "read_only": true
+            },
+            "avoid_same_authenticator_register": {
+              "read_only": true
+            },
+            "create_timeout": {
+              "read_only": true
+            },
+            "discoverable_credential": {
+              "read_only": true
+            },
+            "extra_origins": {
+              "read_only": true
+            },
+            "passwordless_passkeys_enabled": {
+              "read_only": true
+            },
+            "relying_party_entity_name": {
+              "read_only": true
+            },
+            "relying_party_id": {
+              "read_only": true
+            },
+            "require_resident_key": {
+              "read_only": true
+            },
+            "signature_algorithms": {
+              "read_only": true
+            },
+            "signature_algorithms_ordered": {
+              "read_only": true
+            },
+            "user_verification_requirement": {
+              "read_only": true
+            }
+          }
+        }
+      }
+    },
+    "keycloak_realm_client_registration_policy": {
+      "attributes": {
+        "config": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "provider_id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "sub_type": {}
+      }
+    },
+    "keycloak_realm_keys": {
+      "attributes": {
+        "algorithms": {},
+        "id": {},
+        "keys": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "status": {}
+      }
+    },
+    "keycloak_role": {
+      "attributes": {
+        "attributes": {
+          "read_only": true
+        },
+        "client_id": {},
+        "composite_roles": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_saml_client": {
+      "attributes": {
+        "always_display_in_console": {
+          "read_only": true
+        },
+        "assertion_consumer_post_url": {
+          "read_only": true
+        },
+        "assertion_consumer_redirect_url": {
+          "read_only": true
+        },
+        "authentication_flow_binding_overrides": {
+          "read_only": true
+        },
+        "base_url": {
+          "read_only": true
+        },
+        "canonicalization_method": {
+          "read_only": true
+        },
+        "client_id": {
+          "required": true
+        },
+        "client_signature_required": {
+          "read_only": true
+        },
+        "consent_required": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "encrypt_assertions": {
+          "read_only": true
+        },
+        "encryption_algorithm": {
+          "read_only": true
+        },
+        "encryption_certificate": {
+          "read_only": true
+        },
+        "encryption_certificate_sha1": {
+          "read_only": true
+        },
+        "encryption_digest_method": {
+          "read_only": true
+        },
+        "encryption_key_algorithm": {
+          "read_only": true
+        },
+        "encryption_mask_generation_function": {
+          "read_only": true
+        },
+        "extra_config": {
+          "read_only": true
+        },
+        "force_name_id_format": {
+          "read_only": true
+        },
+        "force_post_binding": {
+          "read_only": true
+        },
+        "front_channel_logout": {
+          "read_only": true
+        },
+        "full_scope_allowed": {
+          "read_only": true
+        },
+        "id": {},
+        "idp_initiated_sso_relay_state": {
+          "read_only": true
+        },
+        "idp_initiated_sso_url_name": {
+          "read_only": true
+        },
+        "include_authn_statement": {
+          "read_only": true
+        },
+        "login_theme": {
+          "read_only": true
+        },
+        "logout_service_post_binding_url": {
+          "read_only": true
+        },
+        "logout_service_redirect_binding_url": {
+          "read_only": true
+        },
+        "master_saml_processing_url": {
+          "read_only": true
+        },
+        "name": {
+          "read_only": true
+        },
+        "name_id_format": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "root_url": {
+          "read_only": true
+        },
+        "saml_signature_key_name": {
+          "read_only": true
+        },
+        "sign_assertions": {
+          "read_only": true
+        },
+        "sign_documents": {
+          "read_only": true
+        },
+        "signature_algorithm": {
+          "read_only": true
+        },
+        "signature_key_name": {
+          "read_only": true
+        },
+        "signing_certificate": {
+          "read_only": true
+        },
+        "signing_certificate_sha1": {
+          "read_only": true
+        },
+        "signing_private_key": {
+          "read_only": true
+        },
+        "signing_private_key_sha1": {
+          "read_only": true
+        },
+        "valid_redirect_uris": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_saml_client_installation_provider": {
+      "attributes": {
+        "client_id": {
+          "required": true
+        },
+        "id": {},
+        "provider_id": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "value": {
+          "read_only": true
+        }
+      }
+    },
+    "keycloak_saml_client_scope": {
+      "attributes": {
+        "consent_screen_text": {
+          "read_only": true
+        },
+        "description": {
+          "read_only": true
+        },
+        "display_on_consent_screen": {
+          "read_only": true
+        },
+        "extra_config": {},
+        "gui_order": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {}
+      }
+    },
+    "keycloak_user": {
+      "attributes": {
+        "attributes": {
+          "read_only": true
+        },
+        "email": {
+          "read_only": true
+        },
+        "email_verified": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "federated_identity": {
+          "read_only": true
+        },
+        "first_name": {
+          "read_only": true
+        },
+        "id": {},
+        "last_name": {
+          "read_only": true
+        },
+        "realm_id": {},
+        "realm_internal_id": {},
+        "required_actions": {
+          "read_only": true
+        },
+        "username": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_user_realm_roles": {
+      "attributes": {
+        "id": {},
+        "realm_id": {},
+        "realm_internal_id": {},
+        "role_names": {
+          "read_only": true
+        },
+        "user_id": {
+          "required": true
+        }
+      }
+    },
+    "keycloak_workflow": {
+      "attributes": {
+        "cancel_in_progress": {
+          "read_only": true
+        },
+        "conditions": {
+          "read_only": true
+        },
+        "enabled": {
+          "read_only": true
+        },
+        "id": {},
+        "name": {
+          "required": true
+        },
+        "on": {
+          "read_only": true
+        },
+        "realm": {},
+        "realm_internal_id": {},
+        "restart_in_progress": {
+          "read_only": true
+        },
+        "schedule": {
+          "read_only": true
+        },
+        "state": {
+          "read_only": true
+        },
+        "step": {
+          "read_only": true
+        }
+      }
+    }
+  }
+}

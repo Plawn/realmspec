@@ -9,6 +9,7 @@ use crate::model::{HclExpr, Role, RoleRef};
 pub struct Client {
     pub id: ClientId,
     pub name: Option<String>,
+    pub description: Option<String>,
     pub enabled: bool,
     pub public: bool,
     /// True when declared via the `: broker` archetype (or auto-created for intra-instance IdP).
@@ -52,6 +53,7 @@ impl Client {
         Self {
             id: id.into(),
             name: None,
+            description: None,
             enabled: true,
             public: false,
             is_broker: false,
@@ -95,6 +97,7 @@ impl Client {
 pub struct SamlClient {
     pub id: ClientId,
     pub name: Option<String>,
+    pub description: Option<String>,
     pub enabled: bool,
     pub root_url: Option<String>,
     pub valid_redirect_uris: Vec<String>,

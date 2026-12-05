@@ -82,7 +82,7 @@ fn baseline_config_compiles_cleanly_and_matches_committed_artifacts() {
     }
 
     // Key cross-realm & Keycloak-specific invariants
-    assert!(generated.files["ledger.gen.tf"].contains("allowAdminRoleMapping = \"true\""));
+    assert!(generated.files["ledger.gen.tf"].contains("allow_admin_role_mapping = true"));
     assert!(
         generated.files["ledger.gen.tf"]
             .contains("data \"keycloak_role\" \"ledger__builtin__realm_management__realm_admin\"")

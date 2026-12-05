@@ -178,6 +178,7 @@ pub enum RealmItem {
 pub struct ClientScopeDecl {
     pub name: Spanned<String>,
     pub items: Vec<ClientItem>,
+    pub doc: Option<String>,
     pub span: Span,
 }
 
@@ -268,6 +269,7 @@ pub struct ClientDecl {
     pub id: Spanned<String>,
     pub bases: Vec<Spanned<String>>,
     pub items: Vec<ClientItem>,
+    pub doc: Option<String>,
     pub span: Span,
 }
 
@@ -312,6 +314,7 @@ pub struct FlowDecl {
     pub alias: Spanned<String>,
     pub from_template: Option<FlowTemplateCall>,
     pub steps: Vec<FlowStep>,
+    pub doc: Option<String>,
     pub span: Span,
 }
 

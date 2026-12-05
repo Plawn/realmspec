@@ -1,0 +1,341 @@
+// Full-coverage RealmSpec fixture exercising every single emitted `keycloak_*`
+// Terraform resource type (46 resources + 2 data sources) with 0 warnings.
+
+var keycloak_url: url = "http://localhost:8080"
+var admin_username: string = "admin"
+var admin_password: secret = "admin"
+var smtp_password: secret = "smtp-pass"
+var gh_secret: secret = "gh-secret"
+var google_secret: secret = "google-secret"
+var ext_oidc_secret: secret = "ext-oidc-secret"
+var ldap_pass: secret = "ldap-pass"
+var seed_pass: secret = "SeedAdmin#2026!"
+var client_secrets: map(secret) = {
+  api     = "api-secret"
+  authz   = "authz-secret"
+  service = "service-secret"
+}
+
+let domain = "acme.example"
+
+provider keycloak {
+  required_version = ">= 1.9"
+  version          = "~> 5.10"
+  url              = var.keycloak_url
+  realm            = "master"
+  client_id        = "admin-cli"
+  username         = var.admin_username
+  password         = var.admin_password
+}
+
+extern scope partner_read = "partner:read"
+
+extern claim partner_roles = "https://partner.acme.example/roles" {
+  ops = "ops-group"
+}
+
+extern idp github : github {
+  scope gh_email = "user:email"
+}
+
+extern idp google : google {
+  scope g_email = "email"
+}
+
+extern idp ext_oidc : oidc {
+  display_name = "External OIDC"
+  issuer       = "https://idp.partner.acme.example"
+}
+
+extern idp corp_saml : saml {
+  display_name = "Corp SAML"
+  entity_id    = "https://idp.corp.acme.example/saml"
+  sso_url      = "https://idp.corp.acme.example/sso"
+}
+
+template flow idp_first_browser(target_idp) {
+  required auth.cookie
+  alternative subflow "idp-subflow" {
+    required auth.idp_redirector(default_provider = target_idp)
+  }
+}
+
+realm "hub" {
+  display_name = "Hub (${let.domain})"
+
+  roles {
+    hub-member "Hub member"
+  }
+
+  group "engineering" {
+    roles = [role.hub-member]
+
+    group "platform" {}
+  }
+}
+
+realm "full" {
+  display_name = "Full Coverage (${let.domain})"
+  verify_email = true
+
+  client_secrets = var.client_secrets
+
+  tokens {
+    access       = 5m
+    session_idle = 30m
+    session_max  = 8h
+  }
+
+  smtp {
+    host      = "smtp.${let.domain}"
+    port      = 587
+    from      = "auth@${let.domain}"
+    from_name = "Acme Auth"
+    starttls  = true
+    username  = "mailer"
+    password  = var.smtp_password
+  }
+
+  password_policy {
+    min_length    = 12
+    upper_case    = 1
+    digits        = 1
+    special_chars = 1
+    not_username  = true
+    history       = 5
+  }
+
+  otp_policy {
+    type       = totp
+    algorithm  = HmacSHA256
+    digits     = 6
+    period     = 30s
+    look_ahead = 1
+  }
+
+  brute_force {
+    permanent_lockout  = false
+    max_failures       = 5
+    wait_increment     = 1m
+    max_wait           = 15m
+    failure_reset_time = 12h
+  }
+
+  webauthn {
+    rp_entity_name           = "Acme"
+    rp_id                    = "auth.${let.domain}"
+    signature_algorithms     = [ES256, RS256]
+    authenticator_attachment = platform
+    user_verification        = required
+  }
+
+  events {
+    enabled             = true
+    expiration          = 30d
+    admin_events        = true
+    admin_details       = true
+    enabled_event_types = ["LOGIN", "LOGIN_ERROR", "LOGOUT"]
+  }
+
+  roles {
+    reader "Read-only"
+    writer "Write access"
+    admin  "Super admin" { composite = [role.reader, role.writer] }
+  }
+
+  group "staff" {
+    roles = [role.reader]
+
+    group "admins" {
+      roles = [role.admin, builtin.realm-management.realm-admin]
+    }
+  }
+
+  default_roles  = [role.reader]
+  default_groups = [group.staff]
+
+  client_scope "shared-claims" {
+    description            = "Shared claims scope"
+    include_in_token_scope = true
+    audience               = client.api
+    map realm_roles             -> claim realm_roles (access)
+    map client_roles            -> claim api_roles   (client = client.api, access)
+    map groups                  -> claim groups      (access)
+    map user_attribute "dept"   -> claim department  (type = String, access)
+    map user_property "email"   -> claim mail        (type = String, id, access)
+    map hardcoded "production"  -> claim env         (access)
+  }
+
+  client "spa" : spa {
+    name            = "Frontend SPA"
+    root_url        = "https://app.${let.domain}"
+    redirect        = ["https://app.${let.domain}/*"]
+    default_scopes  = [roles, profile, email, shared-claims]
+    optional_scopes = [offline_access]
+    scope_mappings  = [role.reader]
+  }
+
+  client "api" : web {
+    name     = "Backend API"
+    redirect = ["https://api.${let.domain}/callback"]
+
+    roles {
+      access "API access"
+    }
+  }
+
+  client "service" : service {
+    name                  = "Service Bot"
+    service_account_roles = [role.admin, client.api.access, builtin.realm-management.view-users]
+  }
+
+  client "authz" : service {
+    name = "Authz Resource Server"
+
+    authorization {
+      policy_enforcement_mode = ENFORCING
+      scopes                  = [read, write]
+
+      resource "project" {
+        uris   = ["/api/projects/*"]
+        scopes = [read, write]
+      }
+
+      role_policy "admins-only" {
+        roles = [role.admin]
+      }
+
+      permission "project-write" {
+        resources = [resource.project]
+        scopes    = [write]
+        policies  = [policy.admins-only]
+      }
+    }
+  }
+
+  client "legacy-erp" : saml {
+    name     = "Legacy ERP"
+    root_url = "https://erp.${let.domain}"
+    acs_url  = "https://erp.${let.domain}/saml/acs"
+  }
+
+  idp from realm.hub {
+    allow_from_source_groups = [realm.hub.group.engineering.platform]
+    map realm.hub.group.engineering.platform -> group.staff.admins (sync = force)
+  }
+
+  idp from extern.idp.ext_oidc {
+    client_id      = "full-ext-oidc"
+    secret         = var.ext_oidc_secret
+    default_scopes = [openid, profile, email, partner_read]
+    map claim partner_roles == partner_roles.ops -> role.writer (sync = force)
+  }
+
+  idp from extern.idp.github {
+    client_id      = "gh-client"
+    secret         = var.gh_secret
+    default_scopes = [gh_email]
+  }
+
+  idp from extern.idp.google {
+    client_id      = "google-client"
+    secret         = var.google_secret
+    default_scopes = [g_email]
+  }
+
+  idp from extern.idp.corp_saml as "corp-saml" {}
+
+  flow "full-browser" from idp_first_browser(idp.hub)
+
+  flow_bindings {
+    browser            = flow.full-browser
+    first_broker_login = "first broker login"
+  }
+
+  required_action "CONFIGURE_TOTP" {
+    name     = "Configure OTP"
+    enabled  = true
+    default  = false
+    priority = 10
+  }
+
+  user_profile {
+    unmanaged_attribute_policy = ADMIN_EDIT
+
+    attribute "username" {
+      display_name = "Username"
+      view_by      = ["user", "admin"]
+      edit_by      = ["admin"]
+    }
+
+    attribute "email" {
+      display_name = "Email"
+      required_for = ["user"]
+      view_by      = ["user", "admin"]
+      edit_by      = ["user", "admin"]
+    }
+
+    attribute "firstName" {
+      display_name = "First name"
+      view_by      = ["user", "admin"]
+      edit_by      = ["user", "admin"]
+    }
+
+    attribute "lastName" {
+      display_name = "Last name"
+      view_by      = ["user", "admin"]
+      edit_by      = ["user", "admin"]
+    }
+
+    attribute "department" {
+      display_name = "Department"
+      required_for = ["user"]
+      view_by      = ["user", "admin"]
+      edit_by      = ["admin"]
+    }
+  }
+
+  localization {
+    default_locale    = "fr"
+    supported_locales = ["fr", "en"]
+
+    locale "fr" {
+      loginTitle = "Connexion Acme"
+    }
+  }
+
+  organization "acme" {
+    alias       = "acme"
+    description = "Acme Corporation"
+    domains     = ["acme.example", "acme.io"]
+  }
+
+  user "seed-admin" {
+    email            = "admin@${let.domain}"
+    first_name       = "Seed"
+    last_name        = "Admin"
+    email_verified   = true
+    initial_password = var.seed_pass
+    roles            = [role.admin]
+    groups           = [group.staff]
+    attributes       = { department = "platform" }
+  }
+}
+
+realm "directory" {
+  display_name = "LDAP Directory (${let.domain})"
+
+  ldap "corp-ad" {
+    connection_url  = "ldaps://ldap.${let.domain}:636"
+    users_dn        = "ou=users,dc=acme,dc=example"
+    bind_dn         = "cn=svc,dc=acme,dc=example"
+    bind_credential = var.ldap_pass
+    vendor          = ad
+    map_attr "department" -> "department"
+
+    sync_groups {
+      groups_dn = "ou=groups,dc=acme,dc=example"
+      mode      = READ_ONLY
+    }
+  }
+}

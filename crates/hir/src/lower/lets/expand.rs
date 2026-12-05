@@ -128,11 +128,13 @@ impl LowerCtx {
                     id: c.id.clone(),
                     bases: c.bases.clone(),
                     items: self.expand_client_items_in_scope(&c.items, scope),
+                    doc: c.doc.clone(),
                     span: c.span,
                 }),
                 RealmItem::ClientScope(cs) => RealmItem::ClientScope(ClientScopeDecl {
                     name: cs.name.clone(),
                     items: self.expand_client_items_in_scope(&cs.items, scope),
+                    doc: cs.doc.clone(),
                     span: cs.span,
                 }),
                 RealmItem::Flow(f) => RealmItem::Flow(FlowDecl {
@@ -143,6 +145,7 @@ impl LowerCtx {
                         span: call.span,
                     }),
                     steps: self.expand_flow_steps_in_scope(&f.steps, scope, &[]),
+                    doc: f.doc.clone(),
                     span: f.span,
                 }),
                 RealmItem::FlowBindings(b) => {

@@ -278,7 +278,7 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
     DiagnosticSpec {
         code: "I204",
         severity: Severity::Info,
-        summary: "Auto-enabled `allowAdminRoleMapping = \"true\"` on IdP granting `realm-management.*`",
+        summary: "Auto-enabled `allow_admin_role_mapping = true` on IdP granting `realm-management.*`",
     },
 ];
 

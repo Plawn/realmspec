@@ -23,6 +23,7 @@ impl LowerCtx {
         );
 
         let mut client = Client::new(client_id.clone(), decl.span);
+        client.description = decl.doc.clone();
 
         // Apply built-in archetypes and user-defined `template client` bases in order
         for base in &decl.bases {
@@ -81,7 +82,7 @@ impl LowerCtx {
         let name = decl.name.value.clone();
         let mut scope = ClientScope {
             name: ScopeName::from(name.clone()),
-            description: None,
+            description: decl.doc.clone(),
             consent_screen_text: None,
             include_in_token_scope: true,
             gui_order: None,
@@ -236,9 +237,6 @@ impl LowerCtx {
                 client.standard_flow = false;
                 client.service_accounts = true;
                 client.frontchannel_logout = true;
-                client.redirect_uris = vec!["/*".to_string()];
-                client.web_origins = vec!["/*".to_string()];
-                client.web_origins_explicit = true;
                 client.default_scopes = Some(vec![
                     "web-origins".into(),
                     "service_account".into(),
@@ -306,15 +304,25 @@ impl LowerCtx {
                         r.name.span,
                         r.description.as_ref().map(|d| d.value.clone()),
                     );
-                    client.roles.insert(
-                        RoleName::from(r.name.value.clone()),
-                        Role {
-                            name: RoleName::from(r.name.value.clone()),
-                            description: r.description.as_ref().map(|d| d.value.clone()),
+                    let rname = RoleName::from(r.name.value.clone());
+                    let new_desc = r.description.as_ref().map(|d| d.value.clone());
+                    client
+                        .roles
+                        .entry(rname.clone())
+                        .and_modify(|existing| {
+                            if let Some(desc) = &new_desc {
+                                existing.description = Some(desc.clone());
+                            }
+                            existing.auto_generated = false;
+                            existing.span = r.span;
+                        })
+                        .or_insert_with(|| Role {
+                            name: rname,
+                            description: new_desc,
                             composite_roles: Vec::new(),
+                            auto_generated: false,
                             span: r.span,
-                        },
-                    );
+                        });
                     for comp in &r.composite {
                         self.pending_composite_roles.push((
                             RealmName::from(realm_name),
@@ -349,6 +357,9 @@ impl LowerCtx {
     fn apply_client_attr(&mut self, realm_name: &str, client: &mut Client, attr: &Attr) {
         match ClientAttr::from_path(&attr.path) {
             Some(ClientAttr::Name) => client.name = self.expect_string_val(&attr.value),
+            Some(ClientAttr::Description) => {
+                client.description = self.expect_string_val(&attr.value)
+            }
             Some(ClientAttr::Enabled) => self.set_bool(&mut client.enabled, &attr.value),
             Some(ClientAttr::Public) => self.set_bool(&mut client.public, &attr.value),
             Some(ClientAttr::Secret) => {

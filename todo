@@ -1,4 +1,4 @@
 - comment foncionne le access gate + gated en terme de template ?
-- setup cargo mutant
-- lcov + couverture de test
-- verification compliance par rapport a opentofu
+- [x] setup cargo mutant (`.config/mutants.toml`, `just mutants`, `flake.nix`)
+- [x] lcov + couverture de test (`just coverage`, `just coverage-html`, `flake.nix`)
+- [x] verification compliance par rapport a opentofu (`full_coverage` 46/46 ressources, schema offline, CI `tofu validate`, E2E Docker Keycloak 26)

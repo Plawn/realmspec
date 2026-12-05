@@ -330,4 +330,123 @@ realm "healthy" {
             TopItem::Realm(r) if r.name.value == "healthy"
         )));
     }
+
+    #[test]
+    fn parses_boolean_precedence_indexing_and_unary_not() {
+        let src = r#"
+var a: bool = true
+var b: bool = false
+var m: map(string) = { k = "v" }
+
+realm "r" {
+  idp from extern.idp.p {
+    when = !var.a && var.b || var.m["k"] == "v" && var.m.k != ""
+  }
+}
+"#;
+        let res = parse_source(FileId(0), src);
+        assert!(res.diagnostics.is_empty(), "{:?}", res.diagnostics);
+        let TopItem::Realm(realm) = &res.ast.items[3].value else {
+            panic!("expected realm");
+        };
+        let RealmItem::Idp(idp) = &realm.items[0] else {
+            panic!("expected idp");
+        };
+        let IdpItem::Attr(when_attr) = &idp.items[0] else {
+            panic!("expected attr");
+        };
+        // Top-level binary op must be `||` (lowest precedence)
+        match &when_attr.value.value {
+            Expr::Binary {
+                op: BinaryOp::Or,
+                lhs,
+                rhs,
+            } => {
+                assert!(matches!(
+                    lhs.value,
+                    Expr::Binary {
+                        op: BinaryOp::And,
+                        ..
+                    }
+                ));
+                assert!(matches!(
+                    rhs.value,
+                    Expr::Binary {
+                        op: BinaryOp::And,
+                        ..
+                    }
+                ));
+            }
+            other => panic!("expected `||` at top level, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn balanced_hcl_handles_nested_braces_strings_and_all_comment_styles() {
+        let src = r#"
+realm "r" {
+  hcl {
+    // line comment with } brace
+    # hash comment with } brace
+    /* block comment with {{{ and }}} */
+    nested {
+      inner = "string with } and \"escaped }\""
+    }
+  }
+}
+"#;
+        let res = parse_source(FileId(0), src);
+        assert!(res.diagnostics.is_empty(), "{:?}", res.diagnostics);
+        let TopItem::Realm(r) = &res.ast.items[0].value else {
+            panic!("expected realm");
+        };
+        let RealmItem::Hcl(raw) = &r.items[0] else {
+            panic!("expected hcl block");
+        };
+        assert!(
+            raw.value
+                .contains("inner = \"string with } and \\\"escaped }\\\"\"")
+        );
+    }
+
+    #[test]
+    fn reports_unterminated_string_and_attaches_doc_comments_to_realm_items() {
+        let bad = "realm \"unterminated {\n}\n";
+        let res = parse_source(FileId(0), bad);
+        assert!(!res.diagnostics.is_empty());
+
+        let documented = r#"
+realm "r" {
+  /// Browser flow doc
+  flow "custom" {
+    required auth.cookie
+  }
+
+  /// Client doc
+  client "app" : spa {
+    redirect = ["https://app.acme.example/*"]
+  }
+
+  /// Scope doc
+  client_scope "custom-scope" {}
+}
+"#;
+        let res = parse_source(FileId(0), documented);
+        assert!(res.diagnostics.is_empty(), "{:?}", res.diagnostics);
+        let TopItem::Realm(r) = &res.ast.items[0].value else {
+            panic!("expected realm");
+        };
+        match &r.items[0] {
+            RealmItem::Flow(f) => assert_eq!(f.doc.as_deref(), Some("Browser flow doc")),
+            other => panic!("expected flow, got {other:?}"),
+        }
+        match &r.items[1] {
+            RealmItem::Client(c) => assert_eq!(c.doc.as_deref(), Some("Client doc")),
+            other => panic!("expected client, got {other:?}"),
+        }
+        match &r.items[2] {
+            RealmItem::ClientScope(cs) => assert_eq!(cs.doc.as_deref(), Some("Scope doc")),
+            other => panic!("expected client_scope, got {other:?}"),
+        }
+    }
 }

@@ -1,0 +1,25 @@
+# cargo-mutants configuration for RealmSpec
+# Run with: `just mutants` or `cargo mutants`
+
+# Focus mutation testing on the core compiler pipeline (syntax, HIR, HCL codegen)
+examine_globs = [
+    "crates/syntax/src/**/*.rs",
+    "crates/hir/src/**/*.rs",
+    "crates/codegen-hcl/src/**/*.rs",
+]
+
+# Skip test modules and pure static catalogue/documentation tables
+exclude_globs = [
+    "**/tests.rs",
+    "**/tests/**/*.rs",
+    "crates/hir/src/catalogue.rs",
+]
+
+# Keep mutations focused on logic rather than formatting / Display impls
+exclude_re = [
+    "impl.*Display for",
+    "fn display_name",
+]
+
+timeout_multiplier = 3.0
+minimum_test_timeout = 30

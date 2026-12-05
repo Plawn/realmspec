@@ -236,6 +236,7 @@ define_attrs! {
 define_attrs! {
     pub enum ClientAttr {
         Name("name") => "Display name of the client",
+        Description("description") => "Human-readable description of the client",
         Enabled("enabled") => "Enable/disable this client (bool)",
         Public("public") => "Public vs confidential client (bool)",
         Secret("secret") => "Client secret expression (`var.client_secrets.<id>` or `var.<secret>`)",
@@ -275,6 +276,7 @@ define_attrs! {
 define_attrs! {
     pub enum SamlClientAttr {
         Name("name") => "Display name of the SAML client",
+        Description("description") => "Human-readable description of the SAML client",
         Enabled("enabled") => "Enable/disable this SAML client (bool)",
         RootUrl("root_url") => "Service Provider root URL",
         Redirect("redirect") => "Valid SAML redirect URIs",

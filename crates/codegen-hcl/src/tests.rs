@@ -491,7 +491,7 @@ realm "enterprise" {
     );
     assert!(tf.contains("resource \"keycloak_openid_client_authorization_scope\""));
     assert!(tf.contains("resource \"keycloak_openid_client_authorization_resource\""));
-    assert!(tf.contains("resource \"keycloak_openid_client_authorization_role_policy\""));
+    assert!(tf.contains("resource \"keycloak_openid_client_role_policy\""));
     assert!(tf.contains("resource \"keycloak_openid_client_authorization_permission\""));
     assert!(tf.contains("resource \"keycloak_user\" \"enterprise__user__seed_ops\""));
     assert!(tf.contains("resource \"keycloak_user_roles\" \"enterprise__user__seed_ops\""));
@@ -541,4 +541,254 @@ realm "core" {
     assert!(core_tf.contains("\"http://localhost:5173/*\""));
     assert!(core_tf.contains("\"https://app.acme.example\""));
     assert!(core_tf.contains("\"http://localhost:5173\""));
+}
+
+#[test]
+fn writer_tf_ident_escaping_and_expr_formatting_edge_cases() {
+    use std::collections::BTreeMap;
+
+    use realmspec_hir::{HclExpr, VarName};
+    use realmspec_syntax::ast::BinaryOp;
+
+    use crate::writer::{escape_hcl, format_hcl_expr, format_key};
+
+    // Leading digits get prefixed with `_`, punctuation maps to `_`, ASCII lowercased
+    assert_eq!(
+        tf_ident(&["123app", "My-Role/v2"]).as_str(),
+        "_123app__my_role_v2"
+    );
+    assert_eq!(
+        tf_ident(&["core", "client", "a.b:c"]).as_str(),
+        "core__client__a_b_c"
+    );
+
+    // String escaping
+    assert_eq!(escape_hcl("a\"b\\c\nd\re\tf"), "a\\\"b\\\\c\\nd\\re\\tf");
+
+    // Keys: valid bare identifiers stay unquoted, special keys get quoted & escaped
+    assert_eq!(format_key("valid_key-1"), "valid_key-1");
+    assert_eq!(format_key("123numeric"), "\"123numeric\"");
+    assert_eq!(format_key("claim.value"), "\"claim.value\"");
+    assert_eq!(format_key("with \"quote\""), "\"with \\\"quote\\\"\"");
+
+    // HCL expression formatting across all variants
+    assert_eq!(format_hcl_expr(&HclExpr::Null), "null");
+    assert_eq!(
+        format_hcl_expr(&HclExpr::UnaryNot(Box::new(HclExpr::VarRef(
+            VarName::from("flag")
+        )))),
+        "!(var.flag)"
+    );
+    assert_eq!(
+        format_hcl_expr(&HclExpr::Binary {
+            op: BinaryOp::And,
+            lhs: Box::new(HclExpr::Binary {
+                op: BinaryOp::Eq,
+                lhs: Box::new(HclExpr::VarRef(VarName::from("a"))),
+                rhs: Box::new(HclExpr::String("x".to_string())),
+            }),
+            rhs: Box::new(HclExpr::Binary {
+                op: BinaryOp::Neq,
+                lhs: Box::new(HclExpr::VarIndex {
+                    var: VarName::from("m"),
+                    index: Box::new(HclExpr::String("k".to_string())),
+                }),
+                rhs: Box::new(HclExpr::String(String::new())),
+            }),
+        }),
+        "var.a == \"x\" && var.m[\"k\"] != \"\""
+    );
+    let mut map = BTreeMap::new();
+    map.insert("a.b".to_string(), HclExpr::Int(42));
+    map.insert("ok".to_string(), HclExpr::Bool(true));
+    assert_eq!(
+        format_hcl_expr(&HclExpr::Map(map)),
+        "{ \"a.b\" = 42, ok = true }"
+    );
+}
+
+#[test]
+fn descriptions_insert_and_override_cleanly_across_clients_flows_roles_and_gates() {
+    let src = r#"
+template realm base_realm {
+  roles {
+    inherited "From template"
+    overridden "Old template desc"
+  }
+}
+
+template client base_client : web {
+  description = "Template client desc"
+  roles {
+    reader "Template client role"
+  }
+}
+
+realm "hub" {
+  group "admins" {}
+}
+
+realm "app" : base_realm {
+  roles {
+    inherited { composite = [] }
+    overridden "Overridden realm desc"
+  }
+
+  /// Flow description via doc comment
+  flow "doc-flow" {
+    required auth.cookie
+  }
+
+  flow_bindings {
+    browser = flow.doc-flow
+  }
+
+  /// Doc comment fallback on client_scope
+  client_scope "doc-scope" {}
+
+  /// Doc comment overridden by explicit attribute
+  client_scope "override-scope" {
+    description = "Explicit scope desc"
+  }
+
+  /// Client doc fallback
+  client "doc-client" : spa {
+    redirect       = ["https://doc.acme.example/*"]
+    default_scopes = [profile, email, doc-scope, override-scope]
+  }
+
+  client "override-client" : base_client {
+    description = "Explicit client desc"
+    redirect    = ["https://ovr.acme.example/*"]
+    roles {
+      reader { composite = [] }
+      access "User-declared access role"
+    }
+  }
+
+  /// SAML client doc
+  client "saml-doc" : saml {
+    acs_url = "https://saml.acme.example/acs"
+  }
+
+  client "saml-explicit" : saml {
+    description = "Explicit SAML desc"
+    acs_url     = "https://saml2.acme.example/acs"
+  }
+
+  client "hub-broker" : broker {}
+
+  access_gate {
+    group_prefix = "apps"
+    gate client.hub-broker      as "hub" label "Custom Hub Gate Label"
+    gate client.override-client as "ovr" label "Ignored Because Explicit Role"
+  }
+}
+
+realm "spoke" {
+  group "g" {}
+  idp from realm.app {
+    broker_client            = realm.app.client.hub-broker
+    allow_from_source_groups = [realm.app.group.apps.hub]
+    map realm.app.group.apps.hub -> group.g (sync = force)
+  }
+}
+"#;
+    let parsed = parse_source(FileId(0), src);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let lowered = lower(&[parsed.ast]);
+    assert!(
+        !lowered.diagnostics.has_errors(),
+        "{:?}",
+        lowered.diagnostics.items()
+    );
+
+    let generated = emit(&lowered.program);
+    let tf = &generated.files["app.gen.tf"];
+
+    // Template role descriptions preserved when omitted, overridden when re-specified
+    assert!(tf.contains("name = \"inherited\"\n  description = \"From template\""));
+    assert!(tf.contains("name = \"overridden\"\n  description = \"Overridden realm desc\""));
+    assert!(tf.contains("name = \"reader\"\n  description = \"Template client role\""));
+
+    // Flow doc comment -> description
+    assert!(
+        tf.contains("alias = \"doc-flow\"\n  description = \"Flow description via doc comment\"")
+    );
+
+    // Client scope doc fallback & explicit override
+    assert!(tf.contains(
+        "name = \"doc-scope\"\n  description = \"Doc comment fallback on client_scope\""
+    ));
+    assert!(tf.contains("name = \"override-scope\"\n  description = \"Explicit scope desc\""));
+
+    // OIDC & SAML client description (doc fallback + explicit override)
+    assert!(tf.contains("client_id = \"doc-client\"\n  description = \"Client doc fallback\""));
+    assert!(
+        tf.contains("client_id = \"override-client\"\n  description = \"Explicit client desc\"")
+    );
+    assert!(tf.contains("client_id = \"saml-doc\"\n  description = \"SAML client doc\""));
+    assert!(tf.contains("client_id = \"saml-explicit\"\n  description = \"Explicit SAML desc\""));
+
+    // access_gate overrides auto-generated broker `access` role, but preserves explicit user role
+    assert!(tf.contains("description = \"Allowed to sign in to Custom Hub Gate Label\""));
+    assert!(!tf.contains("Allowed to sign in to spoke (broker)"));
+    assert!(tf.contains("description = \"User-declared access role\""));
+}
+
+#[test]
+fn service_clients_optional_scopes_and_audience_deps_prevent_apply_failures() {
+    let src = r#"
+var bot_secret: secret
+
+realm "ops" {
+  client "target-api" : web {
+    secret   = var.bot_secret
+    redirect = ["https://api.acme.example/cb"]
+  }
+
+  client "worker" : service {
+    secret   = var.bot_secret
+    audience = client.target-api
+  }
+
+  client "offline-spa" : spa {
+    redirect       = ["https://spa.acme.example/*"]
+    default_scopes = [profile, email, offline_access]
+  }
+}
+"#;
+    let parsed = parse_source(FileId(0), src);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let lowered = lower(&[parsed.ast]);
+    assert!(
+        !lowered.diagnostics.has_errors(),
+        "{:?}",
+        lowered.diagnostics.items()
+    );
+
+    let generated = emit(&lowered.program);
+    let tf = &generated.files["ops.gen.tf"];
+
+    // 1. `: service` must NOT emit valid_redirect_uris or web_origins
+    let worker_block = tf
+        .split("resource \"keycloak_openid_client\" \"ops__client__worker\"")
+        .nth(1)
+        .unwrap()
+        .split("\n}\n")
+        .next()
+        .unwrap();
+    assert!(!worker_block.contains("valid_redirect_uris"));
+    assert!(!worker_block.contains("web_origins"));
+
+    // 2. Audience mapper to local client emits TF client_id reference (dependency edge)
+    assert!(tf.contains(
+        "included_client_audience = keycloak_openid_client.ops__client__target_api.client_id"
+    ));
+
+    // 3. Promoting `offline_access` into `default_scopes` auto-emits empty `optional_scopes` + depends_on
+    assert!(tf.contains("resource \"keycloak_openid_client_optional_scopes\" \"ops__client__offline_spa\" {\n  realm_id = keycloak_realm.ops.id\n  client_id = keycloak_openid_client.ops__client__offline_spa.id\n  optional_scopes = []\n}"));
+    assert!(tf.contains(
+        "depends_on = [keycloak_openid_client_optional_scopes.ops__client__offline_spa]"
+    ));
 }

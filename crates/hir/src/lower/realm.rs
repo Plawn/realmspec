@@ -439,15 +439,25 @@ impl LowerCtx {
                         r.description.as_ref().map(|d| d.value.clone()),
                     );
                     if let Some(realm) = self.program.realms.get_mut(realm_name) {
-                        realm.roles.insert(
-                            RoleName::from(role_name.clone()),
-                            Role {
-                                name: RoleName::from(role_name.clone()),
-                                description: r.description.as_ref().map(|d| d.value.clone()),
+                        let rname = RoleName::from(role_name.clone());
+                        let new_desc = r.description.as_ref().map(|d| d.value.clone());
+                        realm
+                            .roles
+                            .entry(rname.clone())
+                            .and_modify(|existing| {
+                                if let Some(desc) = &new_desc {
+                                    existing.description = Some(desc.clone());
+                                }
+                                existing.auto_generated = false;
+                                existing.span = r.span;
+                            })
+                            .or_insert_with(|| Role {
+                                name: rname,
+                                description: new_desc,
                                 composite_roles: Vec::new(),
+                                auto_generated: false,
                                 span: r.span,
-                            },
-                        );
+                            });
                     }
                     for comp in &r.composite {
                         self.pending_composite_roles.push((

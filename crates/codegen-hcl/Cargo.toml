@@ -11,3 +11,4 @@ realmspec-syntax.workspace = true
 
 [dev-dependencies]
 realmspec-source.workspace = true
+serde_json.workspace = true

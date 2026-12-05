@@ -738,7 +738,7 @@ impl LowerCtx {
                         Diagnostic::info(
                             "I204",
                             format!(
-                                "IdP `{realm_name}/{alias}` grants `realm-management.*` admin roles via a mapped group — RealmSpec automatically enabled `extra_config.allowAdminRoleMapping = \"true\"` (Keycloak 26+ otherwise blocks admin role mapping from IdPs)"
+                                "IdP `{realm_name}/{alias}` grants `realm-management.*` admin roles via a mapped group — RealmSpec automatically enabled `allow_admin_role_mapping = true` (Keycloak 26+ otherwise blocks admin role mapping from IdPs)"
                             ),
                             decl.alias.span,
                         )
@@ -870,6 +870,7 @@ impl LowerCtx {
                         name: RoleName::from("access"),
                         description: Some(format!("Allowed to sign in to {realm_name} (broker)")),
                         composite_roles: Vec::new(),
+                        auto_generated: true,
                         span: decl_span,
                     });
             }

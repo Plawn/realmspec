@@ -63,6 +63,8 @@
             clippy
             rustfmt
             rust-analyzer
+            cargo-llvm-cov
+            cargo-mutants
             opentofu
             bun
             mdbook

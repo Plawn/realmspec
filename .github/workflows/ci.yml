@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   rust:
@@ -17,14 +18,67 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+
       - name: Test workspace
         run: cargo test --workspace
 
-      - name: Check baseline `.realm` (lints + format + verify)
+      - name: Check & verify baseline + full-coverage `.realm` (lints + format + OpenTofu validate)
         run: |
           cargo run -- check baseline/config --deny-warnings
           cargo run -- fmt --check baseline/config
-          cargo run -- verify baseline/config --deny-warnings --skip-if-missing
+          cargo run -- verify baseline/config --deny-warnings
+          cargo run -- check tests/fixtures/full_coverage --deny-warnings
+          cargo run -- fmt --check tests/fixtures/full_coverage
+          cargo run -- verify tests/fixtures/full_coverage --deny-warnings
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install llvm-tools-preview
+        run: rustup component add llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Generate LCOV coverage report
+        run: |
+          cargo llvm-cov --workspace --lcov --output-path lcov.info
+          {
+            echo "## Test Coverage Summary"
+            echo '```text'
+            cargo llvm-cov report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload LCOV artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lcov-coverage
+          path: lcov.info
+          retention-days: 30
+
+  e2e-keycloak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_wrapper: false
+
+      - name: Build realmspec CLI
+        run: cargo build -p realmspec-cli
+
+      - name: Run E2E apply + zero-drift idempotence against Keycloak 26
+        run: tests/e2e/keycloak-apply.sh all
 
   vscode:
     runs-on: ubuntu-latest

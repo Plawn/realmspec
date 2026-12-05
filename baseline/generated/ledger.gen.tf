@@ -104,9 +104,9 @@ resource "keycloak_oidc_identity_provider" "ledger__idp__core" {
   trust_email = true
   store_token = false
   sync_mode = "IMPORT"
+  allow_admin_role_mapping = true
 
   extra_config = {
-    allowAdminRoleMapping = "true"
     pkceEnabled = "true"
     pkceMethod = "S256"
   }

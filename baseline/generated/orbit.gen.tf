@@ -91,7 +91,7 @@ resource "keycloak_openid_audience_protocol_mapper" "orbit__client__orbit__aud__
   realm_id = keycloak_realm.orbit.id
   client_id = keycloak_openid_client.orbit__client__orbit.id
   name = "orbit-audience"
-  included_client_audience = "orbit"
+  included_client_audience = keycloak_openid_client.orbit__client__orbit.client_id
   add_to_access_token = true
   add_to_id_token = false
 }

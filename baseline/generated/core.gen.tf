@@ -108,6 +108,7 @@ resource "keycloak_openid_client_default_scopes" "core__client__boards" {
     "basic",
     "email",
   ]
+  depends_on = [keycloak_openid_client_optional_scopes.core__client__boards]
 }
 
 resource "keycloak_openid_client_optional_scopes" "core__client__boards" {
@@ -193,7 +194,7 @@ resource "keycloak_openid_audience_protocol_mapper" "core__client__catalog__aud_
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__catalog.id
   name = "catalog-audience"
-  included_client_audience = "catalog"
+  included_client_audience = keycloak_openid_client.core__client__catalog.client_id
   add_to_access_token = true
   add_to_id_token = false
 }
@@ -248,6 +249,7 @@ resource "keycloak_openid_client_default_scopes" "core__client__forge" {
     "basic",
     "email",
   ]
+  depends_on = [keycloak_openid_client_optional_scopes.core__client__forge]
 }
 
 resource "keycloak_openid_client_optional_scopes" "core__client__forge" {
@@ -267,7 +269,7 @@ resource "keycloak_openid_audience_protocol_mapper" "core__client__forge__aud__f
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__forge.id
   name = "forge-audience"
-  included_client_audience = "forge"
+  included_client_audience = keycloak_openid_client.core__client__forge.client_id
   add_to_access_token = true
   add_to_id_token = false
 }
@@ -287,8 +289,6 @@ resource "keycloak_openid_client" "core__client__forge_bot" {
   service_accounts_enabled = true
   frontchannel_logout_enabled = true
   backchannel_logout_session_required = true
-  valid_redirect_uris = ["/*"]
-  web_origins = ["/*"]
 }
 
 resource "keycloak_openid_client_default_scopes" "core__client__forge_bot" {
@@ -309,7 +309,7 @@ resource "keycloak_openid_audience_protocol_mapper" "core__client__forge_bot__au
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__forge_bot.id
   name = "forge-audience"
-  included_client_audience = "forge"
+  included_client_audience = keycloak_openid_client.core__client__forge.client_id
   add_to_access_token = true
   add_to_id_token = false
 }
@@ -435,7 +435,7 @@ resource "keycloak_role" "core__client__ledger_broker__role__access" {
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__ledger_broker.id
   name = "access"
-  description = "Allowed to sign in to ledger (broker)"
+  description = "Allowed to sign in to Ledger (réservé aux groupes core ledger-admin et ledger-user)"
 }
 
 resource "keycloak_openid_group_membership_protocol_mapper" "core__client__ledger_broker__groups__groups__1" {
@@ -570,6 +570,13 @@ resource "keycloak_openid_client_default_scopes" "core__client__radar" {
     "basic",
     "email",
   ]
+  depends_on = [keycloak_openid_client_optional_scopes.core__client__radar]
+}
+
+resource "keycloak_openid_client_optional_scopes" "core__client__radar" {
+  realm_id = keycloak_realm.core.id
+  client_id = keycloak_openid_client.core__client__radar.id
+  optional_scopes = []
 }
 
 resource "keycloak_role" "core__client__radar__role__access" {
@@ -583,7 +590,7 @@ resource "keycloak_openid_audience_protocol_mapper" "core__client__radar__aud__r
   realm_id = keycloak_realm.core.id
   client_id = keycloak_openid_client.core__client__radar.id
   name = "radar-audience"
-  included_client_audience = "radar"
+  included_client_audience = keycloak_openid_client.core__client__radar.client_id
   add_to_access_token = true
   add_to_id_token = false
 }

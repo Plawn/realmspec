@@ -74,10 +74,10 @@ impl Parser {
             return Some(RealmItem::Group(self.parse_group_decl()?));
         }
         if self.at_kw("client") {
-            return Some(RealmItem::Client(self.parse_client_decl()?));
+            return Some(RealmItem::Client(self.parse_client_decl(doc)?));
         }
         if self.at_kw("client_scope") {
-            return Some(RealmItem::ClientScope(self.parse_client_scope_decl()?));
+            return Some(RealmItem::ClientScope(self.parse_client_scope_decl(doc)?));
         }
         if self.at_kw("extern") {
             let sp = self.cur().span;
@@ -89,7 +89,7 @@ impl Parser {
             return None;
         }
         if self.at_kw("flow") {
-            return Some(RealmItem::Flow(self.parse_flow_decl()?));
+            return Some(RealmItem::Flow(self.parse_flow_decl(doc)?));
         }
         if self.at_kw("flow_bindings") && self.peek(1).kind == TokenKind::LBrace {
             let start = self.bump().span;

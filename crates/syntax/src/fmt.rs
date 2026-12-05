@@ -468,4 +468,27 @@ let local_ports = [
         assert!(once.contains("let smtp_host = \"smtp.acme.example\""));
         assert!(once.contains("  let base = \"https://core.${let.domain}\""));
     }
+
+    #[test]
+    fn formats_compound_operators_doc_comments_and_nested_hcl_idempotently() {
+        let messy = r#"
+/// Realm-level flow doc
+realm "core" {
+/// Flow doc
+flow "f" {
+required auth.cookie
+}
+client "web" : spa {
+redirect+=["https://a.example/*"]
+default_scopes-=[acr]
+}
+}
+"#;
+        let once = format_source(messy);
+        let twice = format_source(&once);
+        assert_eq!(once, twice, "formatter must be idempotent");
+        assert!(once.contains("  /// Flow doc\n  flow \"f\" {"));
+        assert!(once.contains("    redirect       += [\"https://a.example/*\"]"));
+        assert!(once.contains("    default_scopes -= [acr]"));
+    }
 }

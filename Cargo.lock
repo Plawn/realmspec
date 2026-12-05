@@ -313,6 +313,7 @@ dependencies = [
  "realmspec-hir",
  "realmspec-source",
  "realmspec-syntax",
+ "serde_json",
 ]
 
 [[package]]

@@ -291,6 +291,9 @@ pub struct Role {
     pub name: RoleName,
     pub description: Option<String>,
     pub composite_roles: Vec<RoleRef>,
+    /// True when synthesized automatically (e.g. by a cross-realm broker IdP) so
+    /// explicit `access_gate` labels or role declarations can override its description.
+    pub auto_generated: bool,
     pub span: Span,
 }
 

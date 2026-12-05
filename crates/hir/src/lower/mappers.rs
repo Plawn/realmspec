@@ -12,6 +12,7 @@ impl LowerCtx {
         let mut sc = SamlClient {
             id: ClientId::from(id.clone()),
             name: None,
+            description: decl.doc.clone(),
             enabled: true,
             root_url: None,
             valid_redirect_uris: Vec::new(),
@@ -27,6 +28,9 @@ impl LowerCtx {
             match item {
                 ClientItem::Attr(attr) => match SamlClientAttr::from_path(&attr.path) {
                     Some(SamlClientAttr::Name) => sc.name = self.expect_string_val(&attr.value),
+                    Some(SamlClientAttr::Description) => {
+                        sc.description = self.expect_string_val(&attr.value)
+                    }
                     Some(SamlClientAttr::Enabled) => self.set_bool(&mut sc.enabled, &attr.value),
                     Some(SamlClientAttr::RootUrl) => {
                         sc.root_url = self.expect_string_val(&attr.value)

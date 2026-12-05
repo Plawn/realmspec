@@ -51,7 +51,7 @@ impl Parser {
         })
     }
 
-    pub(super) fn parse_client_decl(&mut self) -> Option<ClientDecl> {
+    pub(super) fn parse_client_decl(&mut self, doc: Option<String>) -> Option<ClientDecl> {
         let start = self.expect_kw("client")?;
         let id = self.expect_string()?;
         let mut bases = Vec::new();
@@ -68,17 +68,22 @@ impl Parser {
             id,
             bases,
             items,
+            doc,
             span: start.merge(end),
         })
     }
 
-    pub(super) fn parse_client_scope_decl(&mut self) -> Option<ClientScopeDecl> {
+    pub(super) fn parse_client_scope_decl(
+        &mut self,
+        doc: Option<String>,
+    ) -> Option<ClientScopeDecl> {
         let start = self.expect_kw("client_scope")?;
         let name = self.expect_string()?;
         let (items, end) = self.parse_client_body()?;
         Some(ClientScopeDecl {
             name,
             items,
+            doc,
             span: start.merge(end),
         })
     }
@@ -204,7 +209,7 @@ impl Parser {
         Some((opts, end))
     }
 
-    pub(super) fn parse_flow_decl(&mut self) -> Option<FlowDecl> {
+    pub(super) fn parse_flow_decl(&mut self, doc: Option<String>) -> Option<FlowDecl> {
         let start = self.expect_kw("flow")?;
         let alias = self.expect_string()?;
         if self.eat_kw("from").is_some() {
@@ -219,6 +224,7 @@ impl Parser {
                     span: call_span,
                 }),
                 steps: Vec::new(),
+                doc,
                 span: start.merge(end),
             });
         }
@@ -227,6 +233,7 @@ impl Parser {
             alias,
             from_template: None,
             steps,
+            doc,
             span: start.merge(end),
         })
     }

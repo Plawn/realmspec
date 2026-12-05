@@ -17,6 +17,25 @@ fmt-baseline:
 
 tofu-validate:
   cargo run --quiet -- verify baseline/config --deny-warnings
+  cargo run --quiet -- verify tests/fixtures/full_coverage --deny-warnings
+
+# Run full E2E apply + zero-drift idempotence check against ephemeral Docker Keycloak 26
+e2e-keycloak suite="all":
+  cargo build --quiet -p realmspec-cli
+  tests/e2e/keycloak-apply.sh {{suite}}
+
+# Generate LCOV test coverage report (`lcov.info`) with cargo-llvm-cov
+coverage:
+  cargo llvm-cov --workspace --lcov --output-path lcov.info
+  cargo llvm-cov report --summary-only
+
+# Generate browsable HTML coverage report in `coverage/`
+coverage-html:
+  cargo llvm-cov --workspace --html --output-dir coverage
+
+# Run mutation testing on the compiler pipeline (configured in `.config/mutants.toml`)
+mutants *args:
+  cargo mutants {{args}}
 
 # Build and install both the `realmspec` CLI binary and VS Code extension locally
 install: install-cli vscode-install

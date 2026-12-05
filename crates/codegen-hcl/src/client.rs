@@ -17,11 +17,11 @@ struct ProtocolMapperSet<'a> {
 
 pub(crate) fn emit_client_scope(
     w: &mut HclWriter,
-    realm_name: &str,
+    realm: &Realm,
     realm_id_ref: &str,
     scope: &ClientScope,
 ) {
-    let s_addr = client_scope_addr(realm_name, &scope.name);
+    let s_addr = client_scope_addr(&realm.name, &scope.name);
     let scope_uuid_ref = format!("keycloak_openid_client_scope.{s_addr}.id");
 
     w.resource("keycloak_openid_client_scope", &s_addr, |w| {
@@ -36,6 +36,7 @@ pub(crate) fn emit_client_scope(
 
     emit_protocol_mappers(
         w,
+        realm,
         realm_id_ref,
         &ProtocolMapperSet {
             owner_addr: &s_addr,
@@ -61,6 +62,7 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
         w.attr_raw("realm_id", realm_id_ref);
         w.attr_str("client_id", &client.id);
         w.opt_str("name", client.name.as_deref());
+        w.opt_str("description", client.description.as_deref());
         w.attr_bool("enabled", client.enabled);
         w.blank();
         w.attr_str(
@@ -130,7 +132,28 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
         w.hcl_snippets(&client.hcl_blocks);
     });
 
+    // Keycloak attaches `offline_access`, `address`, `phone`, `microprofile-jwt`, and
+    // `organization` as optional scopes on every newly created client. If a client promotes
+    // any of those into `default_scopes` without also managing `optional_scopes`, Keycloak
+    // rejects `keycloak_openid_client_default_scopes` at apply time. Emit an explicit empty
+    // `optional_scopes` resource and order `default_scopes` after `optional_scopes`.
+    const KEYCLOAK_DEFAULT_OPTIONAL_SCOPES: &[&str] = &[
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt",
+        "organization",
+    ];
+    let auto_clear_optional = client.optional_scopes.is_none()
+        && client.default_scopes.as_ref().is_some_and(|defs| {
+            defs.iter()
+                .any(|s| KEYCLOAK_DEFAULT_OPTIONAL_SCOPES.contains(&s.as_str()))
+        });
+    let has_optional_resource = client.optional_scopes.is_some() || auto_clear_optional;
+
     if let Some(scopes) = &client.default_scopes {
+        let extra_dep = has_optional_resource
+            .then(|| format!("keycloak_openid_client_optional_scopes.{c_addr}"));
         emit_client_scope_attachment(
             w,
             realm,
@@ -140,6 +163,7 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
             "keycloak_openid_client_default_scopes",
             "default_scopes",
             scopes,
+            extra_dep.as_deref(),
         );
     }
     if let Some(scopes) = &client.optional_scopes {
@@ -152,6 +176,19 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
             "keycloak_openid_client_optional_scopes",
             "optional_scopes",
             scopes,
+            None,
+        );
+    } else if auto_clear_optional {
+        emit_client_scope_attachment(
+            w,
+            realm,
+            realm_id_ref,
+            &c_addr,
+            &client_uuid_ref,
+            "keycloak_openid_client_optional_scopes",
+            "optional_scopes",
+            &[],
+            None,
         );
     }
 
@@ -251,6 +288,7 @@ pub(crate) fn emit_client(w: &mut HclWriter, realm: &Realm, realm_id_ref: &str, 
 
     emit_protocol_mappers(
         w,
+        realm,
         realm_id_ref,
         &ProtocolMapperSet {
             owner_addr: &c_addr,
@@ -281,12 +319,13 @@ fn emit_client_scope_attachment(
     tf_type: &str,
     attr_name: &str,
     scopes: &[ScopeName],
+    extra_dep: Option<&str>,
 ) {
     w.resource(tf_type, c_addr, |w| {
         w.attr_raw("realm_id", realm_id_ref);
         w.attr_raw("client_id", client_uuid_ref);
         w.attr_str_list(attr_name, scopes);
-        let custom_deps: Vec<String> = scopes
+        let mut custom_deps: Vec<String> = scopes
             .iter()
             .filter(|s| realm.client_scopes.contains_key(*s))
             .map(|s| {
@@ -296,6 +335,9 @@ fn emit_client_scope_attachment(
                 )
             })
             .collect();
+        if let Some(dep) = extra_dep {
+            custom_deps.push(dep.to_string());
+        }
         w.non_empty_raw_list("depends_on", &custom_deps);
     });
 }
@@ -343,23 +385,20 @@ fn emit_client_authorization(
 
     for pol in &authz.role_policies {
         let p_addr = tf_ident(&[c_addr, "authz_pol", &pol.name]);
-        w.resource(
-            "keycloak_openid_client_authorization_role_policy",
-            &p_addr,
-            |w| {
-                w.attr_raw("realm_id", realm_id_ref);
-                w.attr_raw("resource_server_id", client_uuid_ref);
-                w.attr_str("name", &pol.name);
-                w.attr_str("decision_strategy", &pol.decision_strategy);
-                w.attr_str("logic", &pol.logic);
-                for rref in &pol.roles {
-                    w.block("role", |w| {
-                        w.attr_raw("id", &role_ref_to_hcl(rref));
-                        w.attr_bool("required", true);
-                    });
-                }
-            },
-        );
+        w.resource("keycloak_openid_client_role_policy", &p_addr, |w| {
+            w.attr_raw("realm_id", realm_id_ref);
+            w.attr_raw("resource_server_id", client_uuid_ref);
+            w.attr_str("name", &pol.name);
+            w.attr_str("type", "role");
+            w.attr_str("decision_strategy", &pol.decision_strategy);
+            w.attr_str("logic", &pol.logic);
+            for rref in &pol.roles {
+                w.block("role", |w| {
+                    w.attr_raw("id", &role_ref_to_hcl(rref));
+                    w.attr_bool("required", true);
+                });
+            }
+        });
     }
 
     for perm in &authz.permissions {
@@ -399,7 +438,7 @@ fn emit_client_authorization(
                     .iter()
                     .map(|p| {
                         format!(
-                            "keycloak_openid_client_authorization_role_policy.{}.id",
+                            "keycloak_openid_client_role_policy.{}.id",
                             tf_ident(&[c_addr, "authz_pol", p])
                         )
                     })
@@ -410,17 +449,29 @@ fn emit_client_authorization(
     }
 }
 
-fn emit_protocol_mappers(w: &mut HclWriter, realm_id_ref: &str, m: &ProtocolMapperSet<'_>) {
+fn emit_protocol_mappers(
+    w: &mut HclWriter,
+    realm: &Realm,
+    realm_id_ref: &str,
+    m: &ProtocolMapperSet<'_>,
+) {
     for (idx, aud) in m.audience.iter().enumerate() {
         let m_addr = tf_ident(&[m.owner_addr, "aud", &aud.name, &(idx + 1).to_string()]);
         w.resource("keycloak_openid_audience_protocol_mapper", &m_addr, |w| {
             w.attr_raw("realm_id", realm_id_ref);
             w.attr_raw(m.owner_attr, m.owner_id_ref);
             w.attr_str("name", &aud.name);
-            w.opt_str(
-                "included_client_audience",
-                aud.included_client_audience.as_deref(),
-            );
+            if let Some(target_cid) = &aud.included_client_audience {
+                if realm.clients.contains_key(target_cid) {
+                    let target_addr = client_addr(&realm.name, target_cid);
+                    w.attr_raw(
+                        "included_client_audience",
+                        &format!("keycloak_openid_client.{target_addr}.client_id"),
+                    );
+                } else {
+                    w.attr_str("included_client_audience", target_cid);
+                }
+            }
             w.opt_str(
                 "included_custom_audience",
                 aud.included_custom_audience.as_deref(),
@@ -470,10 +521,17 @@ fn emit_protocol_mappers(w: &mut HclWriter, realm_id_ref: &str, m: &ProtocolMapp
                 w.attr_str("name", &cm.name);
                 w.attr_str("claim_name", &cm.claim_name);
                 w.attr_str("claim_value_type", "String");
-                w.opt_str(
-                    "client_id_for_role_mappings",
-                    cm.client_id_for_role_mappings.as_deref(),
-                );
+                if let Some(target_cid) = &cm.client_id_for_role_mappings {
+                    if realm.clients.contains_key(target_cid) {
+                        let target_addr = client_addr(&realm.name, target_cid);
+                        w.attr_raw(
+                            "client_id_for_role_mappings",
+                            &format!("keycloak_openid_client.{target_addr}.client_id"),
+                        );
+                    } else {
+                        w.attr_str("client_id_for_role_mappings", target_cid);
+                    }
+                }
                 w.attr_bool("multivalued", cm.multivalued);
                 w.attr_bool("add_to_access_token", cm.add_to_access_token);
                 w.attr_bool("add_to_id_token", cm.add_to_id_token);
@@ -588,6 +646,7 @@ pub(crate) fn emit_saml_client(
         w.attr_raw("realm_id", realm_id_ref);
         w.attr_str("client_id", &sc.id);
         w.opt_str("name", sc.name.as_deref());
+        w.opt_str("description", sc.description.as_deref());
         w.attr_bool("enabled", sc.enabled);
         w.opt_str("root_url", sc.root_url.as_deref());
         w.non_empty_str_list("valid_redirect_uris", &sc.valid_redirect_uris);
