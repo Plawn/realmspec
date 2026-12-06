@@ -85,6 +85,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: oven-sh/setup-bun@v2
+
       - name: Validate VS Code extension manifests
         run: |
           python3 -c 'import json, glob; [json.load(open(p)) for p in glob.glob("editors/vscode/**/*.json", recursive=True)]'
+
+      - name: Typecheck & bundle VS Code extension
+        working-directory: editors/vscode
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run build

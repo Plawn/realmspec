@@ -1,0 +1,116 @@
+name: Mutation Testing
+
+on:
+  schedule:
+    # Weekly audit every Sunday at 03:00 UTC
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Crate to mutate"
+        type: choice
+        default: all
+        options:
+          - all
+          - realmspec-codegen-hcl
+          - realmspec-hir
+          - realmspec-syntax
+      fail_on_missed:
+        description: "Fail the workflow if any mutant survives"
+        type: boolean
+        default: false
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - realmspec-codegen-hcl
+          - realmspec-hir
+          - realmspec-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check package filter
+        id: filter
+        shell: bash
+        run: |
+          SELECTED="${{ inputs.package || 'all' }}"
+          if [[ "$SELECTED" == "all" || "$SELECTED" == "${{ matrix.package }}" ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install cargo-mutants
+        if: steps.filter.outputs.run == 'true'
+        uses: taiki-e/install-action@cargo-mutants
+
+      - name: Run cargo-mutants (${{ matrix.package }})
+        if: steps.filter.outputs.run == 'true'
+        id: run_mutants
+        shell: bash
+        run: |
+          set +e
+          cargo mutants \
+            --package "${{ matrix.package }}" \
+            --jobs 2
+          STATUS=$?
+          set -e
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+
+          # Exit code 0 = all caught; 2 = missed mutants found; anything else = hard error
+          if [[ "$STATUS" -ne 0 && "$STATUS" -ne 2 ]]; then
+            exit "$STATUS"
+          fi
+
+      - name: Publish mutation summary
+        if: always() && steps.filter.outputs.run == 'true' && hashFiles('mutants.out/outcomes.json') != ''
+        shell: bash
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json, pathlib
+
+          pkg = "${{ matrix.package }}"
+          data = json.loads(pathlib.Path("mutants.out/outcomes.json").read_text())
+          counts = {}
+          missed = []
+          for o in data.get("outcomes", []):
+              s = o.get("summary", "Unknown")
+              counts[s] = counts.get(s, 0) + 1
+              if s == "MissedMutant":
+                  m = o.get("scenario", {}).get("Mutant", {})
+                  loc = f"{m.get('file', '?')}:{m.get('span', {}).get('start', {}).get('line', '?')}"
+                  fn = m.get("function", {}).get("function_name", "?")
+                  rep = m.get("replacement", "?")
+                  missed.append(f"- `{loc}` `{fn}` → `{rep}`")
+
+          caught = counts.get("CaughtMutant", 0)
+          n_missed = counts.get("MissedMutant", 0)
+          tested = caught + n_missed
+          pct = (caught / tested * 100.0) if tested else 100.0
+          print(f"## Mutation Testing — `{pkg}`")
+          print(f"- **Kill rate**: **{pct:.1f}%** ({caught}/{tested} caught, {n_missed} missed, {counts.get('Timeout', 0)} timeout, {counts.get('Unviable', 0)} unviable)")
+          if missed:
+              print("\n<details><summary>Top surviving mutants (first 30)</summary>\n")
+              for line in missed[:30]:
+                  print(line)
+              print("\n</details>\n")
+          EOF
+
+      - name: Upload mutants.out artifact
+        if: always() && steps.filter.outputs.run == 'true' && hashFiles('mutants.out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-${{ matrix.package }}
+          path: mutants.out/
+          retention-days: 14
+
+      - name: Enforce fail_on_missed
+        if: steps.filter.outputs.run == 'true' && inputs.fail_on_missed == true && steps.run_mutants.outputs.status == '2'
+        run: |
+          echo "Surviving mutants detected in ${{ matrix.package }}." >&2
+          exit 1
