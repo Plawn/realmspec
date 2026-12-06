@@ -2,7 +2,7 @@
   "name": "realmspec-vscode",
   "displayName": "RealmSpec (Keycloak DSL)",
   "description": "Syntax highlighting and LSP support (diagnostics, go-to-definition, hover, completions, outline) for RealmSpec (.realm) Keycloak DSL files.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "plawn",
   "license": "MIT",
   "repository": {
