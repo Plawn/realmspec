@@ -386,48 +386,8 @@ impl LowerCtx {
         match item {
             RealmItem::Let(_) => {}
             RealmItem::Attr(attr) => self.apply_realm_attr(realm_name, attr),
-            RealmItem::Tokens(block) => {
-                for attr in &block.attrs {
-                    match TokenAttr::from_path(&attr.path) {
-                        Some(key) => {
-                            if let (Some(d), Some(realm)) = (
-                                self.expect_duration_str(&attr.value),
-                                self.program.realms.get_mut(realm_name),
-                            ) {
-                                match key {
-                                    TokenAttr::Access => realm.access_token_lifespan = Some(d),
-                                    TokenAttr::SessionIdle => {
-                                        realm.sso_session_idle_timeout = Some(d)
-                                    }
-                                    TokenAttr::SessionMax => {
-                                        realm.sso_session_max_lifespan = Some(d)
-                                    }
-                                }
-                            }
-                        }
-                        None => self.warn_unknown_attr(&attr.path, "tokens", TokenAttr::SPECS),
-                    }
-                }
-            }
-            RealmItem::Themes(block) => {
-                for attr in &block.attrs {
-                    match ThemeAttr::from_path(&attr.path) {
-                        Some(key) => {
-                            let val = match &attr.value.value {
-                                Expr::None => None,
-                                _ => self.expect_string_val(&attr.value),
-                            };
-                            if let Some(realm) = self.program.realms.get_mut(realm_name) {
-                                match key {
-                                    ThemeAttr::Login => realm.login_theme = val,
-                                    ThemeAttr::Account => realm.account_theme = val,
-                                    ThemeAttr::Email => realm.email_theme = val,
-                                }
-                            }
-                        }
-                        None => self.warn_unknown_attr(&attr.path, "themes", ThemeAttr::SPECS),
-                    }
-                }
+            RealmItem::Section { kind, block } => {
+                self.lower_realm_section(realm_name, *kind, block)
             }
             RealmItem::Roles(block) => {
                 for r in &block.roles {
@@ -473,32 +433,7 @@ impl LowerCtx {
             RealmItem::Client(client) => self.lower_client(realm_name, client),
             RealmItem::ClientScope(scope) => self.lower_client_scope(realm_name, scope),
             RealmItem::Flow(flow) => self.lower_flow(realm_name, flow),
-            RealmItem::FlowBindings(block) => {
-                for attr in &block.attrs {
-                    match FlowBindingAttr::from_path(&attr.path) {
-                        Some(slot) => self.pending_realm_flow_bindings.push((
-                            RealmName::from(realm_name),
-                            slot,
-                            attr.value.clone(),
-                        )),
-                        None => self.warn_unknown_attr(
-                            &attr.path,
-                            "flow_bindings",
-                            FlowBindingAttr::SPECS,
-                        ),
-                    }
-                }
-            }
             RealmItem::RequiredAction(ra) => self.lower_required_action(realm_name, ra),
-            RealmItem::Smtp(block) => self.lower_smtp(realm_name, block),
-            RealmItem::PasswordPolicy(block) => self.lower_password_policy(realm_name, block),
-            RealmItem::OtpPolicy(block) => self.lower_otp_policy(realm_name, block),
-            RealmItem::BruteForce(block) => self.lower_brute_force(realm_name, block),
-            RealmItem::WebAuthn {
-                passwordless,
-                block,
-            } => self.lower_webauthn(realm_name, *passwordless, block),
-            RealmItem::Events(block) => self.lower_events(realm_name, block),
             RealmItem::UserProfile(up) => self.lower_user_profile(realm_name, up),
             RealmItem::Localization(loc) => self.lower_localization(realm_name, loc),
             RealmItem::Organization(org) => self.lower_organization(realm_name, org),
@@ -530,6 +465,82 @@ impl LowerCtx {
                     realm.hcl_resources.push(body.value.clone());
                 }
             }
+        }
+    }
+
+    fn lower_realm_section(
+        &mut self,
+        realm_name: &str,
+        kind: RealmSectionKind,
+        block: &BlockAttrs,
+    ) {
+        match kind {
+            RealmSectionKind::Tokens => {
+                for attr in &block.attrs {
+                    match TokenAttr::from_path(&attr.path) {
+                        Some(key) => {
+                            if let (Some(d), Some(realm)) = (
+                                self.expect_duration_str(&attr.value),
+                                self.program.realms.get_mut(realm_name),
+                            ) {
+                                match key {
+                                    TokenAttr::Access => realm.access_token_lifespan = Some(d),
+                                    TokenAttr::SessionIdle => {
+                                        realm.sso_session_idle_timeout = Some(d)
+                                    }
+                                    TokenAttr::SessionMax => {
+                                        realm.sso_session_max_lifespan = Some(d)
+                                    }
+                                }
+                            }
+                        }
+                        None => self.warn_unknown_attr(&attr.path, "tokens", TokenAttr::SPECS),
+                    }
+                }
+            }
+            RealmSectionKind::Themes => {
+                for attr in &block.attrs {
+                    match ThemeAttr::from_path(&attr.path) {
+                        Some(key) => {
+                            let val = match &attr.value.value {
+                                Expr::None => None,
+                                _ => self.expect_string_val(&attr.value),
+                            };
+                            if let Some(realm) = self.program.realms.get_mut(realm_name) {
+                                match key {
+                                    ThemeAttr::Login => realm.login_theme = val,
+                                    ThemeAttr::Account => realm.account_theme = val,
+                                    ThemeAttr::Email => realm.email_theme = val,
+                                }
+                            }
+                        }
+                        None => self.warn_unknown_attr(&attr.path, "themes", ThemeAttr::SPECS),
+                    }
+                }
+            }
+            RealmSectionKind::FlowBindings => {
+                for attr in &block.attrs {
+                    match FlowBindingAttr::from_path(&attr.path) {
+                        Some(slot) => self.pending_realm_flow_bindings.push((
+                            RealmName::from(realm_name),
+                            slot,
+                            attr.value.clone(),
+                        )),
+                        None => self.warn_unknown_attr(
+                            &attr.path,
+                            "flow_bindings",
+                            FlowBindingAttr::SPECS,
+                        ),
+                    }
+                }
+            }
+            RealmSectionKind::Smtp => self.lower_smtp(realm_name, block),
+            RealmSectionKind::PasswordPolicy => self.lower_password_policy(realm_name, block),
+            RealmSectionKind::OtpPolicy => self.lower_otp_policy(realm_name, block),
+            RealmSectionKind::BruteForce => self.lower_brute_force(realm_name, block),
+            RealmSectionKind::WebAuthn => self.lower_webauthn(realm_name, false, block),
+            RealmSectionKind::WebAuthnPasswordless => self.lower_webauthn(realm_name, true, block),
+            RealmSectionKind::Events => self.lower_events(realm_name, block),
         }
     }
 

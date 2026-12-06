@@ -33,7 +33,7 @@ impl LowerCtx {
             Expr::Int(i) => HclExpr::Int(*i),
             Expr::Bool(b) => HclExpr::Bool(*b),
             Expr::Duration { seconds, .. } => HclExpr::String(format_keycloak_duration(*seconds)),
-            Expr::None => HclExpr::Null,
+            Expr::None | Expr::Missing => HclExpr::Null,
             Expr::SelfRef => HclExpr::String("self".to_string()),
             Expr::Path(p) => {
                 if p.segments.len() == 2 && p.first() == Some("var") {

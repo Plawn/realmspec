@@ -17,7 +17,7 @@ mod values;
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::{BlockKind, IdpKind, Program, Realm};
+use realmspec_hir::{BlockKind, Program, Realm};
 
 use crate::protocol::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
@@ -140,25 +140,17 @@ impl LspServer {
         let Some(file) = snap.db.get(fid) else {
             return Vec::new();
         };
+        let Some(ast) = snap.asts.get(&fid) else {
+            return Vec::new();
+        };
 
-        let ctx = analyze_cursor(&file.text, offset);
+        let ctx = analyze_cursor(ast, &snap.program, &file.text, offset);
 
         if ctx.in_comment || ctx.in_raw_hcl {
             return Vec::new();
         }
 
-        let effective_block = match (ctx.block, ctx.enclosing_idp_extern_source.as_deref()) {
-            (Some(BlockKind::Idp), Some(ext_name))
-                if snap
-                    .program
-                    .extern_idps
-                    .get(ext_name)
-                    .is_some_and(|e| e.kind == IdpKind::Saml) =>
-            {
-                Some(BlockKind::SamlIdp)
-            }
-            (other, _) => other,
-        };
+        let effective_block = ctx.block;
 
         let target_realms: Vec<&Realm> = match ctx
             .enclosing_realm

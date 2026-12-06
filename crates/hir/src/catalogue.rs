@@ -326,6 +326,91 @@ pub const CLAIM_VALUE_TYPES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Built-in Keycloak required action aliases (`required_action "<alias>" { ... }`).
+pub const REQUIRED_ACTION_ALIASES: &[(&str, &str)] = &[
+    ("CONFIGURE_TOTP", "Prompt user to configure TOTP/HOTP 2FA"),
+    ("VERIFY_EMAIL", "Prompt user to verify their email address"),
+    ("UPDATE_PASSWORD", "Prompt user to set a new password"),
+    (
+        "UPDATE_PROFILE",
+        "Prompt user to review/update profile fields",
+    ),
+    (
+        "TERMS_AND_CONDITIONS",
+        "Require user to accept terms and conditions",
+    ),
+    (
+        "webauthn-register",
+        "Prompt user to register a WebAuthn 2FA security key",
+    ),
+    (
+        "webauthn-register-passwordless",
+        "Prompt user to register a passwordless WebAuthn passkey",
+    ),
+    (
+        "VERIFY_PROFILE",
+        "Verify user profile against User Profile schema",
+    ),
+    ("delete_account", "Allow user to delete their account"),
+    ("update_user_locale", "Prompt user to pick preferred locale"),
+];
+
+/// Standard Keycloak event listener SPIs (`events { listeners = [...] }`).
+pub const EVENT_LISTENERS: &[(&str, &str)] = &[
+    (
+        "jboss-logging",
+        "Log Keycloak events to server stdout/stderr",
+    ),
+    ("email", "Send email notifications for selected events"),
+];
+
+/// Standard Keycloak realm event types (`events { enabled_event_types = [...] }`).
+#[rustfmt::skip]
+pub const KEYCLOAK_EVENT_TYPES: &[&str] = &[
+    "LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "REGISTER", "REGISTER_ERROR",
+    "CODE_TO_TOKEN", "CODE_TO_TOKEN_ERROR", "REFRESH_TOKEN", "REFRESH_TOKEN_ERROR",
+    "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR", "UPDATE_PASSWORD", "UPDATE_EMAIL",
+    "UPDATE_TOTP", "REMOVE_TOTP", "VERIFY_EMAIL", "RESET_PASSWORD",
+    "IDENTITY_PROVIDER_LOGIN", "IDENTITY_PROVIDER_FIRST_LOGIN",
+];
+
+/// Built-in Keycloak user model properties (`map user_property "<prop>" -> ...`).
+pub const USER_PROPERTIES: &[(&str, &str)] = &[
+    ("email", "User email address"),
+    ("username", "User login username"),
+    ("firstName", "User first name"),
+    ("lastName", "User last name"),
+];
+
+/// Keycloak User Profile permission scopes (`required_for`, `view_by`, `edit_by`).
+pub const USER_PROFILE_ROLES: &[(&str, &str)] = &[
+    ("user", "End users (Account Console / registration)"),
+    ("admin", "Realm administrators"),
+];
+
+/// Built-in Keycloak themes shipped out of the box.
+pub const BUILTIN_THEMES: &[(&str, &str)] = &[
+    ("keycloak.v2", "Default Keycloak v2 theme"),
+    ("base", "Minimal base Keycloak theme"),
+];
+
+/// Built-in Keycloak clients and their standard client-scoped roles (`builtin.<client>.<role>`).
+#[rustfmt::skip]
+pub const BUILTIN_CLIENTS: &[(&str, &str, &[&str])] = &[
+    ("realm-management", "Keycloak realm administration built-in client", &[
+        "realm-admin", "manage-realm", "view-realm", "manage-users", "view-users",
+        "query-users", "manage-clients", "view-clients", "query-clients", "create-client",
+        "manage-events", "view-events", "manage-identity-providers", "view-identity-providers",
+        "manage-authorization", "view-authorization", "impersonation", "query-groups", "query-realms",
+    ]),
+    ("account", "Keycloak Account Console built-in client", &[
+        "manage-account", "manage-account-links", "view-profile", "delete-account",
+        "view-applications", "view-consent", "manage-consent", "view-groups",
+    ]),
+    ("broker", "Keycloak Identity Broker built-in client", &["read-token"]),
+    ("security-admin-console", "Keycloak Admin Console built-in client", &["admin"]),
+];
+
 pub fn lookup_var_type(name: &str) -> Option<&'static str> {
     VAR_TYPES.iter().find(|(k, _)| *k == name).map(|(_, d)| *d)
 }

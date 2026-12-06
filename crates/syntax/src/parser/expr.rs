@@ -36,12 +36,12 @@ impl Parser {
         } else {
             self.parse_path()?
         };
-        let op = if self.eat(&TokenKind::Eq).is_some() {
-            AssignOp::Set
-        } else if self.eat(&TokenKind::PlusEq).is_some() {
-            AssignOp::Append
-        } else if self.eat(&TokenKind::MinusEq).is_some() {
-            AssignOp::Remove
+        let (op, op_span) = if let Some(sp) = self.eat(&TokenKind::Eq) {
+            (AssignOp::Set, sp)
+        } else if let Some(sp) = self.eat(&TokenKind::PlusEq) {
+            (AssignOp::Append, sp)
+        } else if let Some(sp) = self.eat(&TokenKind::MinusEq) {
+            (AssignOp::Remove, sp)
         } else {
             let cur = self.cur().clone();
             self.diags.push(Diagnostic::error(
@@ -54,14 +54,41 @@ impl Parser {
             ));
             return None;
         };
-        let value = self.parse_expr()?;
+        let value = if self.at_next_attr_start() || self.at(&TokenKind::RBrace) || self.is_eof() {
+            let cur = self.cur().clone();
+            self.diags.push(Diagnostic::error(
+                "E021",
+                format!("expected expression, found {}", cur.kind.display_name()),
+                cur.span,
+            ));
+            Spanned::new(
+                Expr::Missing,
+                Span::new(op_span.file, op_span.end, op_span.end),
+            )
+        } else {
+            self.parse_expr().unwrap_or_else(|| {
+                Spanned::new(
+                    Expr::Missing,
+                    Span::new(op_span.file, op_span.end, op_span.end),
+                )
+            })
+        };
         let span = path.span.merge(value.span);
         Some(Attr {
             path,
             op,
+            op_span,
             value,
             span,
         })
+    }
+
+    fn at_next_attr_start(&self) -> bool {
+        matches!(self.cur().kind, TokenKind::Ident(_) | TokenKind::String(_))
+            && matches!(
+                self.peek(1).kind,
+                TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
+            )
     }
 
     pub(super) fn parse_expr(&mut self) -> Option<Spanned<Expr>> {
@@ -215,7 +242,11 @@ impl Parser {
             TokenKind::LBracket => {
                 let start = self.bump().span;
                 let mut items = Vec::new();
-                while !self.at(&TokenKind::RBracket) && !self.is_eof() {
+                while !self.at(&TokenKind::RBracket)
+                    && !self.at(&TokenKind::RBrace)
+                    && !self.at_next_attr_start()
+                    && !self.is_eof()
+                {
                     if let Some(item) = self.parse_expr() {
                         items.push(item);
                     } else {
@@ -329,6 +360,40 @@ realm "healthy" {
             &i.value,
             TopItem::Realm(r) if r.name.value == "healthy"
         )));
+    }
+
+    #[test]
+    fn preserves_partial_attr_and_unclosed_list_without_eating_following_attr() {
+        let src = r#"
+realm "demo" {
+  client "app" : spa {
+    default_scopes = [profile,
+    name = "App"
+    pkce =
+    enabled = true
+  }
+}
+"#;
+        let res = parse_source(FileId(0), src);
+        assert!(!res.diagnostics.is_empty());
+        let TopItem::Realm(r) = &res.ast.items[0].value else {
+            panic!("expected realm");
+        };
+        let RealmItem::Client(c) = &r.items[0] else {
+            panic!("expected client");
+        };
+        let attrs: Vec<&Attr> = c
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                ClientItem::Attr(a) => Some(a),
+                _ => None,
+            })
+            .collect();
+        let names: Vec<String> = attrs.iter().map(|a| a.path.as_dotted()).collect();
+        assert_eq!(names, vec!["default_scopes", "name", "pkce", "enabled"]);
+        assert!(matches!(attrs[0].value.value, Expr::List(ref items) if items.len() == 1));
+        assert!(matches!(attrs[2].value.value, Expr::Missing));
     }
 
     #[test]

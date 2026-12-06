@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 
 use realmspec_hir::*;
-use realmspec_syntax::ast::BinaryOp;
 
 pub use realmspec_hir::{TfAddr, tf_ident};
 
@@ -88,13 +87,7 @@ pub(crate) fn format_hcl_expr(expr: &HclExpr) -> String {
         HclExpr::VarIndex { var, index } => format!("var.{var}[{}]", format_hcl_expr(index)),
         HclExpr::UnaryNot(inner) => format!("!({})", format_hcl_expr(inner)),
         HclExpr::Binary { op, lhs, rhs } => {
-            let op_s = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::Neq => "!=",
-                BinaryOp::And => "&&",
-                BinaryOp::Or => "||",
-            };
-            format!("{} {op_s} {}", format_hcl_expr(lhs), format_hcl_expr(rhs))
+            format!("{} {op} {}", format_hcl_expr(lhs), format_hcl_expr(rhs))
         }
         HclExpr::Raw(r) => r.clone(),
     }

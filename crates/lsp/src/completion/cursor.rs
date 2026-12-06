@@ -1,14 +1,13 @@
-//! Single-pass cursor analysis specialized for LSP autocompletion.
+//! AST-backed cursor context analysis for LSP autocompletion.
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::{BlockKind, ClientArchetype};
+use realmspec_hir::{AttrId, BlockKind, ClientArchetype, IdpKind, Program};
 use realmspec_source::FileId;
+use realmspec_syntax::ast::FileAst;
 use realmspec_syntax::token::{Token, TokenKind, lex};
 
-use crate::context::{
-    BlockFrame, classify_block_header, is_attr_key_at, scan_line_comment_and_string,
-};
+use crate::ast_query::{ancestors_at, in_raw_hcl, is_attr_key_at, scan_line_comment_and_string};
 
 /// Attribute assignment RHS context (`attr = <cursor>` or `attr = [..., <cursor>]`).
 #[derive(Debug, Clone)]
@@ -67,7 +66,7 @@ pub(crate) struct ParenCallContext {
     pub(crate) existing_args: BTreeSet<String>,
 }
 
-/// Complete single-pass cursor analysis for LSP completion.
+/// Cursor context derived directly from the parsed [`FileAst`] + current-line prefix.
 #[derive(Debug, Clone)]
 pub(crate) struct CursorContext {
     pub(crate) in_comment: bool,
@@ -80,9 +79,11 @@ pub(crate) struct CursorContext {
     pub(crate) enclosing_idp_extern_source: Option<String>,
     pub(crate) enclosing_idp_realm_source: Option<String>,
     pub(crate) enclosing_flow_params: Vec<String>,
-    /// Attribute keys already assigned at depth 0 of the innermost enclosing block
+    /// Typed attributes already assigned at depth 0 of the innermost enclosing block
     /// (excluding the cursor's current line).
-    pub(crate) defined_attrs: BTreeSet<String>,
+    pub(crate) defined_attrs: BTreeSet<AttrId>,
+    /// True when `composite = [...]` is already assigned inside a `roles { x { ... } }` body.
+    pub(crate) role_body_has_composite: bool,
     /// Child block kinds already declared at depth 0 of the innermost enclosing block.
     pub(crate) defined_child_blocks: BTreeSet<BlockKind>,
     /// Scopes already listed in `default_scopes` and `optional_scopes` of the enclosing block.
@@ -98,13 +99,17 @@ pub(crate) struct CursorContext {
     pub(crate) line_prefix: String,
     /// Current line slice before the trailing partial identifier word.
     pub(crate) prefix_before_partial: String,
-    /// Dotted qualifier segments before the trailing `.` (e.g. `["realm", "core", "client"]`
-    /// for `realm.core.client.gr` or `realm.core.client.`).
+    /// Dotted qualifier segments before the trailing `.` (e.g. `["realm", "core", "client"]`).
     pub(crate) dotted_qualifier: Option<Vec<String>>,
 }
 
-/// Single-pass lexer-backed cursor analysis used by LSP completion.
-pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
+/// Analyze cursor context directly from the parsed [`FileAst`] plus current-line prefix.
+pub(crate) fn analyze_cursor(
+    ast: &FileAst,
+    program: &Program,
+    text: &str,
+    offset: usize,
+) -> CursorContext {
     let pos = offset.min(text.len());
     let line_start = text[..pos].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let line_prefix = text[line_start..pos].to_string();
@@ -120,64 +125,64 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
     let dotted_qualifier = extract_dotted_qualifier(&line_prefix);
     let has_assign_after_cursor = is_attr_key_at(text, pos);
 
-    let (tokens, _) = lex(FileId(0), text);
+    let in_raw = in_raw_hcl(ast, text, pos);
+    let ancestors = ancestors_at(ast, text, pos);
+    let enclosing_realm = ancestors.enclosing_realm().map(str::to_string);
+    let (enclosing_client, enclosing_client_archetype) = match ancestors.enclosing_client() {
+        Some((cid, arch)) => (Some(cid.to_string()), arch),
+        None => (None, None),
+    };
+    let enclosing_idp_extern_source = ancestors.enclosing_idp_extern_source().map(str::to_string);
+    let enclosing_idp_realm_source = ancestors.enclosing_idp_realm_source().map(str::to_string);
+    let enclosing_flow_params = ancestors.enclosing_flow_params();
 
-    let in_raw_hcl = tokens.iter().any(|tok| {
-        if let TokenKind::RawBlock(_) = tok.kind {
-            if tok.span.start < pos && pos < tok.span.end {
-                return true;
-            }
-            if tok.span.start < pos
-                && pos == tok.span.end
-                && text.as_bytes().get(tok.span.end.saturating_sub(1)) != Some(&b'}')
-            {
-                return true;
-            }
+    let block = match (
+        ancestors.block_kind(),
+        enclosing_idp_extern_source.as_deref(),
+    ) {
+        (Some(BlockKind::Idp), Some(ext_name))
+            if program
+                .extern_idps
+                .get(ext_name)
+                .is_some_and(|e| e.kind == IdpKind::Saml) =>
+        {
+            Some(BlockKind::SamlIdp)
         }
-        false
-    });
+        (other, _) => other,
+    };
 
-    let mut stack: Vec<BlockFrame> = Vec::new();
-    for (i, tok) in tokens.iter().enumerate() {
-        if tok.span.start >= pos {
-            break;
+    let mut defined_attrs = BTreeSet::new();
+    let mut role_body_has_composite = false;
+    for a in ancestors.innermost().attrs() {
+        if a.path.span.start >= line_start && a.path.span.start <= pos {
+            continue;
         }
-        match &tok.kind {
-            TokenKind::LBrace => {
-                let parent_kind = stack.last().and_then(|f| f.kind);
-                stack.push(classify_block_header(&tokens, i, parent_kind));
-            }
-            TokenKind::RBrace => {
-                stack.pop();
-            }
-            _ => {}
+        let key = a.path.as_dotted();
+        if block == Some(BlockKind::RoleBody) && key == "composite" {
+            role_body_has_composite = true;
+        } else if let Some(spec) = block.and_then(|b| b.lookup_attr(&key)) {
+            defined_attrs.insert(spec.id);
         }
     }
+    let defined_child_blocks = ancestors.innermost().defined_child_blocks();
+    let (default_scope_items, optional_scope_items) = ancestors.scope_list_items();
 
-    let block = stack.last().and_then(|f| f.kind);
-    let enclosing_realm = stack.iter().rev().find_map(|f| f.realm_name.clone());
-    let enclosing_client = stack.iter().rev().find_map(|f| f.client_id.clone());
-    let enclosing_client_archetype = stack.iter().rev().find_map(|f| f.client_archetype);
-    let enclosing_idp_extern_source = stack.iter().rev().find_map(|f| f.extern_idp_name.clone());
-    let enclosing_idp_realm_source = stack.iter().rev().find_map(|f| f.realm_idp_source.clone());
-    let enclosing_flow_params = stack
-        .iter()
-        .rev()
-        .find(|f| !f.flow_params.is_empty())
-        .map(|f| f.flow_params.clone())
-        .unwrap_or_default();
-
-    let block_scan_start = stack.last().map(|f| f.open_brace_idx + 1).unwrap_or(0);
-
-    let (defined_attrs, defined_child_blocks, default_scope_items, optional_scope_items) =
-        scan_enclosing_block_contents(&tokens, block_scan_start, block, line_start, pos);
-
-    let (assign_rhs, paren_call) =
-        scan_active_assign_and_paren(&tokens, block_scan_start, text, pos, block);
+    let paren_call = scan_line_paren_call(&line_prefix, block);
+    let assign_rhs = if paren_call.is_some() {
+        None
+    } else {
+        ancestors
+            .active_assign_rhs(text, pos)
+            .map(|(attr, in_list, existing_list_items)| AssignRhsContext {
+                attr: attr.path.as_dotted(),
+                in_list,
+                existing_list_items,
+            })
+    };
 
     CursorContext {
         in_comment,
-        in_raw_hcl,
+        in_raw_hcl: in_raw,
         in_string,
         block,
         enclosing_realm,
@@ -187,6 +192,7 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
         enclosing_idp_realm_source,
         enclosing_flow_params,
         defined_attrs,
+        role_body_has_composite,
         defined_child_blocks,
         default_scope_items,
         optional_scope_items,
@@ -199,196 +205,30 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
     }
 }
 
-fn scan_enclosing_block_contents(
-    tokens: &[Token],
-    start_idx: usize,
-    parent_kind: Option<BlockKind>,
-    cursor_line_start: usize,
-    cursor_offset: usize,
-) -> (
-    BTreeSet<String>,
-    BTreeSet<BlockKind>,
-    BTreeSet<String>,
-    BTreeSet<String>,
-) {
-    let mut defined_attrs = BTreeSet::new();
-    let mut defined_child_blocks = BTreeSet::new();
-    let mut default_scope_items = BTreeSet::new();
-    let mut optional_scope_items = BTreeSet::new();
-
-    let mut depth = 0isize;
-    let mut paren_depth = 0isize;
-    let mut i = start_idx;
-    while i < tokens.len() {
-        match &tokens[i].kind {
-            TokenKind::LBrace => {
-                if depth == 0 {
-                    let child = classify_block_header(tokens, i, parent_kind);
-                    if let Some(kind) = child.kind {
-                        defined_child_blocks.insert(kind);
-                    }
-                }
-                depth += 1;
-            }
-            TokenKind::RBrace => {
-                if depth == 0 {
-                    break;
-                }
-                depth -= 1;
-            }
-            TokenKind::LParen if depth == 0 => paren_depth += 1,
-            TokenKind::RParen if depth == 0 => paren_depth = (paren_depth - 1).max(0),
-            TokenKind::Ident(name) if depth == 0 && paren_depth == 0 => {
-                if matches!(
-                    tokens.get(i + 1).map(|t| &t.kind),
-                    Some(TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq)
-                ) {
-                    let on_cursor_line = tokens[i].span.start >= cursor_line_start
-                        && tokens[i].span.start <= cursor_offset;
-                    if !on_cursor_line {
-                        defined_attrs.insert(name.clone());
-                    }
-                    if matches!(name.as_str(), "default_scopes" | "optional_scopes")
-                        && matches!(
-                            tokens.get(i + 1).map(|t| &t.kind),
-                            Some(TokenKind::Eq | TokenKind::PlusEq)
-                        )
-                        && matches!(
-                            tokens.get(i + 2).map(|t| &t.kind),
-                            Some(TokenKind::LBracket)
-                        )
-                    {
-                        let target = if name == "default_scopes" {
-                            &mut default_scope_items
-                        } else {
-                            &mut optional_scope_items
-                        };
-                        let mut k = i + 3;
-                        while k < tokens.len() {
-                            match &tokens[k].kind {
-                                TokenKind::RBracket | TokenKind::LBrace | TokenKind::RBrace => {
-                                    break;
-                                }
-                                TokenKind::Ident(s) => {
-                                    target.insert(s.clone());
-                                }
-                                _ => {}
-                            }
-                            k += 1;
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-        i += 1;
+/// Detect an open parenthesized call/option list on the current line (`cond.user_role(...)`,
+/// `map ... (...)`, `var x: map(...)`).
+fn scan_line_paren_call(line_prefix: &str, block: Option<BlockKind>) -> Option<ParenCallContext> {
+    if !line_prefix.contains('(') {
+        return None;
     }
-
-    (
-        defined_attrs,
-        defined_child_blocks,
-        default_scope_items,
-        optional_scope_items,
-    )
-}
-
-fn scan_active_assign_and_paren(
-    tokens: &[Token],
-    start_idx: usize,
-    text: &str,
-    offset: usize,
-    block: Option<BlockKind>,
-) -> (Option<AssignRhsContext>, Option<ParenCallContext>) {
-    let mut brace_depth = 0isize;
-    let mut bracket_depth = 0isize;
-    let mut active_assign: Option<(String, usize, Option<usize>)> = None;
-    let mut paren_stack: Vec<(usize, ParenCallKind)> = Vec::new();
-
-    for (i, tok) in tokens.iter().enumerate().skip(start_idx) {
-        if tok.span.start >= offset {
-            break;
-        }
+    let (tokens, _) = lex(FileId(0), line_prefix);
+    let mut stack: Vec<(usize, ParenCallKind)> = Vec::new();
+    for (i, tok) in tokens.iter().enumerate() {
         match &tok.kind {
-            TokenKind::LBrace => brace_depth += 1,
-            TokenKind::RBrace => {
-                brace_depth = (brace_depth - 1).max(0);
-                if brace_depth == 0 {
-                    active_assign = None;
-                    bracket_depth = 0;
-                    paren_stack.clear();
-                }
-            }
-            TokenKind::LBracket if brace_depth == 0 => {
-                bracket_depth += 1;
-                if bracket_depth == 1
-                    && let Some((_, _, ref mut lb_idx)) = active_assign
-                    && lb_idx.is_none()
-                {
-                    *lb_idx = Some(i);
-                }
-            }
-            TokenKind::RBracket if brace_depth == 0 => {
-                bracket_depth = (bracket_depth - 1).max(0);
-                if bracket_depth == 0 {
-                    active_assign = None;
-                }
-            }
-            TokenKind::LParen if brace_depth == 0 => {
-                let kind = classify_paren_call(tokens, i, block);
-                paren_stack.push((i, kind));
-            }
-            TokenKind::RParen if brace_depth == 0 => {
-                paren_stack.pop();
-            }
-            TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq
-                if brace_depth == 0 && bracket_depth == 0 && paren_stack.is_empty() =>
-            {
-                if let Some(prev) = i.checked_sub(1).and_then(|idx| tokens.get(idx))
-                    && let TokenKind::Ident(attr) = &prev.kind
-                {
-                    active_assign = Some((attr.clone(), tok.span.end, None));
-                }
+            TokenKind::LParen => stack.push((i, classify_paren_call(&tokens, i, block))),
+            TokenKind::RParen => {
+                stack.pop();
             }
             _ => {}
         }
     }
-
-    let paren_call = paren_stack.last().map(|(open_idx, kind)| {
-        let (named_arg, existing_args) = scan_paren_arguments(tokens, *open_idx + 1, offset);
-        ParenCallContext {
-            kind: kind.clone(),
-            named_arg,
-            existing_args,
-        }
-    });
-
-    let assign_rhs = active_assign.and_then(|(attr, op_end, lb_idx)| {
-        if bracket_depth > 0 {
-            let existing_list_items = lb_idx
-                .map(|idx| collect_list_items_before(tokens, idx + 1, offset))
-                .unwrap_or_default();
-            Some(AssignRhsContext {
-                attr,
-                in_list: true,
-                existing_list_items,
-            })
-        } else if paren_stack.is_empty() {
-            let between = &text[op_end.min(text.len())..offset.min(text.len())];
-            if !between.contains('\n') {
-                Some(AssignRhsContext {
-                    attr,
-                    in_list: false,
-                    existing_list_items: BTreeSet::new(),
-                })
-            } else {
-                None
-            }
-        } else {
-            None
-        }
-    });
-
-    (assign_rhs, paren_call)
+    let (open_idx, kind) = stack.pop()?;
+    let (named_arg, existing_args) = scan_paren_arguments(&tokens, open_idx + 1, line_prefix.len());
+    Some(ParenCallContext {
+        kind,
+        named_arg,
+        existing_args,
+    })
 }
 
 fn classify_paren_call(
@@ -405,9 +245,7 @@ fn classify_paren_call(
         return ParenCallKind::Authenticator(format!("{ns}.{name}"));
     }
 
-    let mut k = lparen_idx;
-    while k > 0 {
-        k -= 1;
+    for k in (0..lparen_idx).rev() {
         match &tokens[k].kind {
             TokenKind::LBrace | TokenKind::RBrace | TokenKind::RParen | TokenKind::RBracket => {
                 break;
@@ -479,76 +317,34 @@ fn scan_paren_arguments(
     (named_arg, existing)
 }
 
-fn collect_list_items_before(
-    tokens: &[Token],
-    start_idx: usize,
-    offset: usize,
-) -> BTreeSet<String> {
-    let mut items = BTreeSet::new();
-    let mut cur = String::new();
-    let mut cur_touches_offset = false;
-
-    for tok in tokens.iter().skip(start_idx) {
-        if tok.span.start >= offset {
-            break;
-        }
-        match &tok.kind {
-            TokenKind::Comma => {
-                if !cur.is_empty() && !cur_touches_offset {
-                    items.insert(std::mem::take(&mut cur));
-                } else {
-                    cur.clear();
-                }
-                cur_touches_offset = false;
-            }
-            TokenKind::Ident(s) => {
-                cur.push_str(s);
-                if tok.span.end >= offset {
-                    cur_touches_offset = true;
-                }
-            }
-            TokenKind::Dot => {
-                cur.push('.');
-                if tok.span.end >= offset {
-                    cur_touches_offset = true;
-                }
-            }
-            TokenKind::String(s) if tok.span.end < offset => {
-                items.insert(s.clone());
-            }
-            _ => {}
-        }
+/// Extract dotted qualifier segments before a trailing `.` (with optional trailing partial word).
+fn extract_dotted_qualifier(line_prefix: &str) -> Option<Vec<String>> {
+    let bytes = line_prefix.as_bytes();
+    let mut i = bytes.len();
+    while i > 0 && is_ident_byte(bytes[i - 1]) {
+        i -= 1;
     }
-    if !cur.is_empty() && !cur_touches_offset {
-        items.insert(cur);
+    if i == 0 || bytes[i - 1] != b'.' {
+        return None;
     }
-    items
+    let before_dot = &line_prefix[..i - 1];
+    let mut start = before_dot.len();
+    let bbytes = before_dot.as_bytes();
+    while start > 0 && (is_ident_byte(bbytes[start - 1]) || bbytes[start - 1] == b'.') {
+        start -= 1;
+    }
+    let chain = &before_dot[start..];
+    if chain.is_empty() {
+        return None;
+    }
+    let segs: Vec<String> = chain
+        .split('.')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    (!segs.is_empty()).then_some(segs)
 }
 
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
-}
-
-fn extract_dotted_qualifier(line_prefix: &str) -> Option<Vec<String>> {
-    let bytes = line_prefix.as_bytes();
-    let mut start = bytes.len();
-    while start > 0 && (is_ident_byte(bytes[start - 1]) || bytes[start - 1] == b'.') {
-        start -= 1;
-    }
-    let chain = &line_prefix[start..];
-    if !chain.contains('.') {
-        return None;
-    }
-    let parts: Vec<&str> = chain.split('.').collect();
-    if parts.len() < 2 || parts[0].is_empty() {
-        return None;
-    }
-    let qual: Vec<String> = parts[..parts.len() - 1]
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect();
-    if qual.iter().any(|s| s.is_empty()) {
-        return None;
-    }
-    Some(qual)
 }

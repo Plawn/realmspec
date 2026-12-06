@@ -4,9 +4,10 @@ use realmspec_hir::catalogue::{
 };
 use realmspec_hir::{BlockKind, SymbolKind};
 use realmspec_source::{FileId, Span};
+use realmspec_syntax::ast::FileAst;
 use realmspec_syntax::token::{TokenKind, lex};
 
-use crate::context::block_context_per_token;
+use crate::ast_query::enclosing_block_kind;
 use crate::protocol::{SemanticToken, SemanticTokens, SemanticTokensParams};
 use crate::server::LspServer;
 use crate::util::uri_to_path;
@@ -105,8 +106,10 @@ impl LspServer {
             }
         }
 
-        // 2. Lexer-level semantic tokens (single O(N) pass)
-        collect_lexer_tokens(fid, &file.lines, &file.text, &mut raw);
+        // 2. AST-scoped lexical semantic tokens
+        if let Some(ast) = snap.asts.get(&fid) {
+            collect_lexer_tokens(fid, ast, &file.lines, &file.text, &mut raw);
+        }
 
         // Sort by position, symbols first on ties, drop overlapping tokens
         raw.sort_by_key(|t| (t.line, t.start, t.priority));
@@ -200,19 +203,19 @@ fn push_span_token(
 
 fn collect_lexer_tokens(
     fid: FileId,
+    ast: &FileAst,
     lines: &realmspec_source::LineIndex,
     text: &str,
     out: &mut Vec<RawSemToken>,
 ) {
     let (tokens, _) = lex(fid, text);
-    let blocks = block_context_per_token(&tokens);
 
     let mut in_var_type = false;
     let mut var_type_paren_depth: usize = 0;
     let mut bracket_depth: usize = 0;
 
     for (i, tok) in tokens.iter().enumerate() {
-        let block = blocks.get(i).copied().flatten();
+        let block = enclosing_block_kind(ast, text, tok.span.start);
         match &tok.kind {
             TokenKind::LBracket => bracket_depth += 1,
             TokenKind::RBracket => bracket_depth = bracket_depth.saturating_sub(1),

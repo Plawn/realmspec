@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use realmspec_hir::{Program, lower};
 use realmspec_source::{DiagnosticBag, FileId, SourceDb, collect_realm_files, filter_diagnostics};
+use realmspec_syntax::ast::FileAst;
 use realmspec_syntax::parse_file;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -18,6 +19,7 @@ use crate::util::{normalize_path, path_to_uri, span_to_lsp_range, uri_to_path};
 
 pub(crate) struct WorkspaceSnapshot {
     pub(crate) db: SourceDb,
+    pub(crate) asts: BTreeMap<FileId, FileAst>,
     pub(crate) program: Program,
     pub(crate) path_to_file: BTreeMap<PathBuf, FileId>,
 }
@@ -353,6 +355,7 @@ impl LspServer {
         let mut db = SourceDb::new();
         let mut path_to_file = BTreeMap::new();
         let mut asts = Vec::new();
+        let mut ast_by_file = BTreeMap::new();
         let mut diags = DiagnosticBag::new();
 
         for path in all_paths {
@@ -368,6 +371,7 @@ impl LspServer {
             path_to_file.insert(path, fid);
             if let Some(parsed) = parse_file(&db, fid) {
                 diags.extend(parsed.diagnostics);
+                ast_by_file.insert(fid, parsed.ast.clone());
                 asts.push(parsed.ast);
             }
         }
@@ -471,6 +475,7 @@ impl LspServer {
 
         self.snapshot = Some(WorkspaceSnapshot {
             db,
+            asts: ast_by_file,
             program: lowered.program,
             path_to_file,
         });

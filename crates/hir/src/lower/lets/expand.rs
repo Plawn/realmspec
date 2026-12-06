@@ -66,16 +66,8 @@ impl LowerCtx {
         for item in items {
             match item {
                 RealmItem::Attr(a) => self.expand_expr_mut(&mut a.value, scope, &[]),
-                RealmItem::Tokens(b)
-                | RealmItem::Themes(b)
-                | RealmItem::FlowBindings(b)
-                | RealmItem::Smtp(b)
-                | RealmItem::PasswordPolicy(b)
-                | RealmItem::OtpPolicy(b)
-                | RealmItem::BruteForce(b)
-                | RealmItem::Events(b)
-                | RealmItem::WebAuthn { block: b, .. } => {
-                    self.expand_attrs_mut(&mut b.attrs, scope, &[]);
+                RealmItem::Section { block, .. } => {
+                    self.expand_attrs_mut(&mut block.attrs, scope, &[]);
                 }
                 RealmItem::RequiredAction(ra) => self.expand_attrs_mut(&mut ra.attrs, scope, &[]),
                 RealmItem::Organization(b) | RealmItem::User(b) => {

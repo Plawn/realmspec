@@ -23,7 +23,7 @@ impl LowerCtx {
         let val = self.eval_expr(&raw_entry.decl.value, env, &[]);
         env.visiting.pop();
 
-        let preview = format_expr_preview(&val.value);
+        let preview = truncate_preview(val.value.to_string(), 80);
         let full_doc = match &raw_entry.decl.doc {
             Some(d) => format!("`= {preview}`\n\n{d}"),
             None => format!("`= {preview}`"),
@@ -532,69 +532,13 @@ fn fold_binary(op: BinaryOp, lhs: &Expr, rhs: &Expr) -> Option<Expr> {
     }
 }
 
-pub(super) fn format_expr_preview(expr: &Expr) -> String {
-    let raw = match expr {
-        Expr::String(s) => format!("{s:?}"),
-        Expr::Int(i) => i.to_string(),
-        Expr::Bool(b) => b.to_string(),
-        Expr::Duration { raw, .. } => raw.clone(),
-        Expr::None => "none".to_string(),
-        Expr::SelfRef => "self".to_string(),
-        Expr::Path(p) => p.as_dotted(),
-        Expr::List(items) => format!(
-            "[{}]",
-            items
-                .iter()
-                .map(|i| format_expr_preview(&i.value))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Expr::Map(entries) => format!(
-            "{{ {} }}",
-            entries
-                .iter()
-                .map(|(k, v)| format!("{} = {}", k.value, format_expr_preview(&v.value)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Expr::Call { callee, args } => format!(
-            "{}({})",
-            callee.as_dotted(),
-            args.iter()
-                .map(|a| format_expr_preview(&a.value))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        Expr::Index { target, index } => format!(
-            "{}[{}]",
-            format_expr_preview(&target.value),
-            format_expr_preview(&index.value)
-        ),
-        Expr::Unary {
-            op: UnaryOp::Not,
-            expr,
-        } => format!("!{}", format_expr_preview(&expr.value)),
-        Expr::Binary { op, lhs, rhs } => {
-            let sym = match op {
-                BinaryOp::Eq => "==",
-                BinaryOp::Neq => "!=",
-                BinaryOp::And => "&&",
-                BinaryOp::Or => "||",
-            };
-            format!(
-                "{} {sym} {}",
-                format_expr_preview(&lhs.value),
-                format_expr_preview(&rhs.value)
-            )
-        }
-    };
-    if raw.len() > 80 {
-        let mut end = 77;
-        while !raw.is_char_boundary(end) {
-            end -= 1;
-        }
-        format!("{}...", &raw[..end])
-    } else {
-        raw
+fn truncate_preview(raw: String, max_bytes: usize) -> String {
+    if raw.len() <= max_bytes {
+        return raw;
     }
+    let mut end = max_bytes.saturating_sub(3);
+    while !raw.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &raw[..end])
 }

@@ -1,3 +1,5 @@
+use std::fmt;
+
 use realmspec_source::{Span, Spanned};
 
 /// Root AST node for a single `.realm` file.
@@ -137,28 +139,53 @@ pub struct RealmDecl {
     pub span: Span,
 }
 
+/// Simple attribute-only section inside a `realm { ... }` or `template realm { ... }` block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RealmSectionKind {
+    Tokens,
+    Themes,
+    FlowBindings,
+    Smtp,
+    PasswordPolicy,
+    OtpPolicy,
+    BruteForce,
+    WebAuthn,
+    WebAuthnPasswordless,
+    Events,
+}
+
+impl RealmSectionKind {
+    pub fn parse(kw: &str) -> Option<Self> {
+        match kw {
+            "tokens" => Some(Self::Tokens),
+            "themes" => Some(Self::Themes),
+            "flow_bindings" => Some(Self::FlowBindings),
+            "smtp" => Some(Self::Smtp),
+            "password_policy" => Some(Self::PasswordPolicy),
+            "otp_policy" => Some(Self::OtpPolicy),
+            "brute_force" => Some(Self::BruteForce),
+            "webauthn" => Some(Self::WebAuthn),
+            "webauthn_passwordless" => Some(Self::WebAuthnPasswordless),
+            "events" => Some(Self::Events),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum RealmItem {
     Let(LetDecl),
     Attr(Attr),
-    Tokens(BlockAttrs),
-    Themes(BlockAttrs),
+    Section {
+        kind: RealmSectionKind,
+        block: BlockAttrs,
+    },
     Roles(RolesBlock),
     Group(GroupDecl),
     Client(ClientDecl),
     ClientScope(ClientScopeDecl),
     Flow(FlowDecl),
-    FlowBindings(BlockAttrs),
     RequiredAction(RequiredActionDecl),
-    Smtp(BlockAttrs),
-    PasswordPolicy(BlockAttrs),
-    OtpPolicy(BlockAttrs),
-    BruteForce(BlockAttrs),
-    WebAuthn {
-        passwordless: bool,
-        block: BlockAttrs,
-    },
-    Events(BlockAttrs),
     UserProfile(UserProfileDecl),
     Localization(LocalizationDecl),
     Organization(NamedBlockDecl),
@@ -253,6 +280,7 @@ pub struct RoleEntry {
     pub name: Spanned<String>,
     pub description: Option<Spanned<String>>,
     pub composite: Vec<Spanned<Expr>>,
+    pub composite_attr: Option<Attr>,
     pub span: Span,
 }
 
@@ -262,6 +290,7 @@ pub struct GroupDecl {
     pub description: Option<Spanned<Expr>>,
     pub doc: Option<String>,
     pub roles: Vec<Spanned<Expr>>,
+    pub roles_attrs: Vec<Attr>,
     pub children: Vec<GroupDecl>,
     pub hcl_blocks: Vec<Spanned<String>>,
     pub span: Span,
@@ -430,6 +459,7 @@ pub enum AssignOp {
 pub struct Attr {
     pub path: Path,
     pub op: AssignOp,
+    pub op_span: Span,
     pub value: Spanned<Expr>,
     pub span: Span,
 }
@@ -498,4 +528,95 @@ pub enum Expr {
         lhs: Box<Spanned<Expr>>,
         rhs: Box<Spanned<Expr>>,
     },
+    /// Placeholder produced by error recovery when an expression is missing or incomplete.
+    Missing,
+}
+
+impl fmt::Display for AssignOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Set => "=",
+            Self::Append => "+=",
+            Self::Remove => "-=",
+        })
+    }
+}
+
+impl fmt::Display for Path {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, seg) in self.segments.iter().enumerate() {
+            if i > 0 {
+                f.write_str(".")?;
+            }
+            f.write_str(&seg.value)?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for UnaryOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Not => "!",
+        })
+    }
+}
+
+impl fmt::Display for BinaryOp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Eq => "==",
+            Self::Neq => "!=",
+            Self::And => "&&",
+            Self::Or => "||",
+        })
+    }
+}
+
+impl fmt::Display for Expr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::String(s) => write!(f, "{s:?}"),
+            Self::Int(i) => write!(f, "{i}"),
+            Self::Bool(b) => write!(f, "{b}"),
+            Self::Duration { raw, .. } => f.write_str(raw),
+            Self::None => f.write_str("none"),
+            Self::SelfRef => f.write_str("self"),
+            Self::Missing => f.write_str("<missing>"),
+            Self::Path(p) => write!(f, "{p}"),
+            Self::List(items) => {
+                f.write_str("[")?;
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{}", item.value)?;
+                }
+                f.write_str("]")
+            }
+            Self::Map(entries) => {
+                f.write_str("{ ")?;
+                for (i, (k, v)) in entries.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{} = {}", k.value, v.value)?;
+                }
+                f.write_str(" }")
+            }
+            Self::Call { callee, args } => {
+                write!(f, "{callee}(")?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    write!(f, "{}", arg.value)?;
+                }
+                f.write_str(")")
+            }
+            Self::Index { target, index } => write!(f, "{}[{}]", target.value, index.value),
+            Self::Unary { op, expr } => write!(f, "{op}{}", expr.value),
+            Self::Binary { op, lhs, rhs } => write!(f, "{} {op} {}", lhs.value, rhs.value),
+        }
+    }
 }

@@ -1,7 +1,12 @@
 //! Block-scoped attribute and child keyword completions with smart snippets,
 //! type details, archetype awareness, and already-defined filtering.
 
-use realmspec_hir::{AttrSpec, AttrType, BlockKind, ClientArchetype};
+use realmspec_hir::attrs::{
+    AccessGateAttr, BruteForceAttr, ClientAttr, ClientScopeAttr, IdpAttr, LdapAttr,
+    PasswordPolicyAttr, ProviderAttr, RealmAttr, RequiredActionAttr, SamlClientAttr, SamlIdpAttr,
+    SmtpAttr, WebAuthnAttr,
+};
+use realmspec_hir::{AttrId, AttrSpec, AttrType, BlockKind, ClientArchetype};
 
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
@@ -12,7 +17,7 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
 
     // Special case: inside `roles { admin "Desc" { <cursor> } }`
     if block == Some(BlockKind::RoleBody) {
-        if !env.ctx.defined_attrs.contains("composite") {
+        if !env.ctx.role_body_has_composite {
             let snip = (!env.ctx.has_assign_after_cursor).then(|| "composite = [$0]".to_string());
             out.add(
                 "composite",
@@ -38,15 +43,14 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
             .is_some_and(|r| r.client_secrets_var.is_some());
 
         for spec in specs {
-            if env.ctx.defined_attrs.contains(spec.canonical)
-                || (block == Some(BlockKind::Client)
-                    && should_hide_for_archetype(archetype, spec.canonical))
+            if env.ctx.defined_attrs.contains(&spec.id)
+                || matches!(spec.id, AttrId::Client(a) if block == Some(BlockKind::Client) && should_hide_for_archetype(archetype, a))
             {
                 continue;
             }
             let tier = attr_priority_tier(
                 block,
-                spec.canonical,
+                spec.id,
                 archetype,
                 realm_has_client_secrets,
                 env.ctx.enclosing_idp_realm_source.is_some(),
@@ -90,17 +94,18 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
 }
 
 /// Hide attributes that are known anti-patterns for the client's declared archetype.
-fn should_hide_for_archetype(archetype: Option<ClientArchetype>, attr: &str) -> bool {
+fn should_hide_for_archetype(archetype: Option<ClientArchetype>, attr: ClientAttr) -> bool {
+    use ClientAttr as C;
     match archetype {
         Some(ClientArchetype::Spa) => {
             matches!(
                 attr,
-                "secret" | "service_accounts" | "service_account_roles"
+                C::Secret | C::ServiceAccounts | C::ServiceAccountRoles
             )
         }
         Some(ClientArchetype::Service) => matches!(
             attr,
-            "redirect" | "origins" | "post_logout" | "browser_flow" | "pkce"
+            C::Redirect | C::Origins | C::PostLogout | C::BrowserFlow | C::Pkce
         ),
         _ => false,
     }
@@ -109,110 +114,144 @@ fn should_hide_for_archetype(archetype: Option<ClientArchetype>, attr: &str) -> 
 /// Assign priority tier (`0` = primary/required, `1` = standard) for smart ranking.
 fn attr_priority_tier(
     block: Option<BlockKind>,
-    attr: &str,
+    attr: AttrId,
     archetype: Option<ClientArchetype>,
     realm_has_client_secrets: bool,
     idp_is_intra_realm: bool,
     idp_is_extern: bool,
 ) -> u8 {
-    let primary = match block {
-        Some(BlockKind::Provider) => matches!(
-            attr,
-            "url"
-                | "realm"
-                | "client_id"
-                | "username"
-                | "password"
-                | "version"
-                | "required_version"
+    let primary = match attr {
+        AttrId::Provider(a) => matches!(
+            a,
+            ProviderAttr::Url
+                | ProviderAttr::Realm
+                | ProviderAttr::ClientId
+                | ProviderAttr::Username
+                | ProviderAttr::Password
+                | ProviderAttr::Version
+                | ProviderAttr::RequiredVersion
         ),
-        Some(BlockKind::Smtp) => matches!(
-            attr,
-            "host" | "from" | "starttls" | "port" | "username" | "password"
+        AttrId::Smtp(a) => matches!(
+            a,
+            SmtpAttr::Host
+                | SmtpAttr::From
+                | SmtpAttr::StartTls
+                | SmtpAttr::Port
+                | SmtpAttr::Username
+                | SmtpAttr::Password
         ),
-        Some(BlockKind::Realm | BlockKind::TemplateRealm) => matches!(
-            attr,
-            "display_name"
-                | "enabled"
-                | "ssl"
-                | "client_secrets"
-                | "registration"
-                | "reset_password"
-                | "login_with_email"
+        AttrId::Realm(a) => matches!(
+            a,
+            RealmAttr::DisplayName
+                | RealmAttr::Enabled
+                | RealmAttr::Ssl
+                | RealmAttr::ClientSecrets
+                | RealmAttr::Registration
+                | RealmAttr::ResetPassword
+                | RealmAttr::LoginWithEmail
         ),
-        Some(BlockKind::Client) => match archetype {
+        AttrId::Client(a) if block == Some(BlockKind::Client) => match archetype {
             Some(ClientArchetype::Spa) => matches!(
-                attr,
-                "name"
-                    | "redirect"
-                    | "default_scopes"
-                    | "optional_scopes"
-                    | "audience"
-                    | "post_logout"
+                a,
+                ClientAttr::Name
+                    | ClientAttr::Redirect
+                    | ClientAttr::DefaultScopes
+                    | ClientAttr::OptionalScopes
+                    | ClientAttr::Audience
+                    | ClientAttr::PostLogout
             ),
             Some(ClientArchetype::Service) => {
                 matches!(
-                    attr,
-                    "name"
-                        | "service_account_roles"
-                        | "audience"
-                        | "full_scope_allowed"
-                        | "scope_mappings"
-                ) || (attr == "secret" && !realm_has_client_secrets)
+                    a,
+                    ClientAttr::Name
+                        | ClientAttr::ServiceAccountRoles
+                        | ClientAttr::Audience
+                        | ClientAttr::FullScopeAllowed
+                        | ClientAttr::ScopeMappings
+                ) || (a == ClientAttr::Secret && !realm_has_client_secrets)
             }
             Some(ClientArchetype::Web) => {
                 matches!(
-                    attr,
-                    "name" | "redirect" | "default_scopes" | "optional_scopes" | "post_logout"
-                ) || (attr == "secret" && !realm_has_client_secrets)
+                    a,
+                    ClientAttr::Name
+                        | ClientAttr::Redirect
+                        | ClientAttr::DefaultScopes
+                        | ClientAttr::OptionalScopes
+                        | ClientAttr::PostLogout
+                ) || (a == ClientAttr::Secret && !realm_has_client_secrets)
             }
             _ => {
                 matches!(
-                    attr,
-                    "name" | "redirect" | "default_scopes" | "optional_scopes"
-                ) || (attr == "secret" && !realm_has_client_secrets)
+                    a,
+                    ClientAttr::Name
+                        | ClientAttr::Redirect
+                        | ClientAttr::DefaultScopes
+                        | ClientAttr::OptionalScopes
+                ) || (a == ClientAttr::Secret && !realm_has_client_secrets)
             }
         },
-        Some(BlockKind::SamlClient) => matches!(
-            attr,
-            "name"
-                | "acs_url"
-                | "redirect"
-                | "sign_documents"
-                | "sign_assertions"
-                | "name_id_format"
+        AttrId::SamlClient(a) => matches!(
+            a,
+            SamlClientAttr::Name
+                | SamlClientAttr::AcsUrl
+                | SamlClientAttr::Redirect
+                | SamlClientAttr::SignDocuments
+                | SamlClientAttr::SignAssertions
+                | SamlClientAttr::NameIdFormat
         ),
-        Some(BlockKind::Idp) if idp_is_intra_realm => matches!(
-            attr,
-            "display_name" | "broker_client" | "sync" | "trust_email" | "allow_from_source_groups"
+        AttrId::Idp(a) if block == Some(BlockKind::ExternIdp) => matches!(
+            a,
+            IdpAttr::DisplayName | IdpAttr::Issuer | IdpAttr::DefaultScopes | IdpAttr::SyncMode
         ),
-        Some(BlockKind::Idp) if idp_is_extern => matches!(
-            attr,
-            "client_id" | "secret" | "default_scopes" | "sync" | "display_name" | "trust_email"
+        AttrId::Idp(a) if idp_is_intra_realm => matches!(
+            a,
+            IdpAttr::DisplayName
+                | IdpAttr::BrokerClient
+                | IdpAttr::SyncMode
+                | IdpAttr::TrustEmail
+                | IdpAttr::AllowFromSourceGroups
         ),
-        Some(BlockKind::Idp) => {
-            matches!(
-                attr,
-                "display_name" | "issuer" | "client_id" | "secret" | "sync"
-            )
-        }
-        Some(BlockKind::ExternIdp) => {
-            matches!(attr, "display_name" | "issuer" | "default_scopes" | "sync")
-        }
-        Some(BlockKind::SamlIdp | BlockKind::ExternSamlIdp) => matches!(
-            attr,
-            "display_name" | "entity_id" | "sso_url" | "sync" | "trust_email"
+        AttrId::Idp(a) if idp_is_extern => matches!(
+            a,
+            IdpAttr::ClientId
+                | IdpAttr::Secret
+                | IdpAttr::DefaultScopes
+                | IdpAttr::SyncMode
+                | IdpAttr::DisplayName
+                | IdpAttr::TrustEmail
         ),
-        Some(BlockKind::Ldap) => matches!(
-            attr,
-            "connection_url" | "users_dn" | "bind_dn" | "bind_credential" | "vendor" | "edit_mode"
+        AttrId::Idp(a) => matches!(
+            a,
+            IdpAttr::DisplayName
+                | IdpAttr::Issuer
+                | IdpAttr::ClientId
+                | IdpAttr::Secret
+                | IdpAttr::SyncMode
         ),
-        Some(BlockKind::AccessGate) => {
-            matches!(
-                attr,
-                "enforced" | "flow_template" | "group_prefix" | "all_group"
-            )
-        }
+        AttrId::SamlIdp(a) => matches!(
+            a,
+            SamlIdpAttr::DisplayName
+                | SamlIdpAttr::EntityId
+                | SamlIdpAttr::SsoUrl
+                | SamlIdpAttr::SyncMode
+                | SamlIdpAttr::TrustEmail
+        ),
+        AttrId::Ldap(a) => matches!(
+            a,
+            LdapAttr::ConnectionUrl
+                | LdapAttr::UsersDn
+                | LdapAttr::BindDn
+                | LdapAttr::BindCredential
+                | LdapAttr::Vendor
+                | LdapAttr::EditMode
+        ),
+        AttrId::AccessGate(a) => matches!(
+            a,
+            AccessGateAttr::Enforced
+                | AccessGateAttr::FlowTemplate
+                | AccessGateAttr::GroupPrefix
+                | AccessGateAttr::AllGroup
+        ),
         _ => return 0,
     };
     if primary { 0 } else { 1 }
@@ -230,7 +269,7 @@ fn attr_snippet(block: Option<BlockKind>, spec: &AttrSpec) -> String {
     let attr = spec.canonical;
     match spec.ty {
         AttrType::Enum(vals) => {
-            if attr == "signature_algorithms" {
+            if spec.id == AttrId::WebAuthn(WebAuthnAttr::SignatureAlgorithms) {
                 format!("{attr} = [${{1:ES256, RS256}}]")
             } else if vals
                 .iter()
@@ -262,11 +301,12 @@ fn attr_snippet(block: Option<BlockKind>, spec: &AttrSpec) -> String {
         AttrType::StringList => format!("{attr} = [\"$1\"]"),
         AttrType::StringMap => format!("{attr} = {{ $0 }}"),
         AttrType::Int => {
-            let default = match attr {
-                "port" => "587",
-                "priority" | "gui_order" => "10",
-                "min_length" => "14",
-                "max_failures" => "5",
+            let default = match spec.id {
+                AttrId::Smtp(SmtpAttr::Port) => "587",
+                AttrId::RequiredAction(RequiredActionAttr::Priority)
+                | AttrId::ClientScope(ClientScopeAttr::GuiOrder) => "10",
+                AttrId::PasswordPolicy(PasswordPolicyAttr::MinLength) => "14",
+                AttrId::BruteForce(BruteForceAttr::MaxFailures) => "5",
                 _ => "1",
             };
             format!("{attr} = ${{1:{default}}}")

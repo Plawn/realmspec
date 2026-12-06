@@ -2,13 +2,13 @@ use realmspec_hir::catalogue::{
     BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, format_keycloak_duration, lookup_authenticator,
     lookup_claim_value_type, lookup_idp_kind, lookup_standard_claim, lookup_var_type,
 };
-use realmspec_hir::{BlockKind, Symbol, SymbolKind};
+use realmspec_hir::{AttrType, BlockKind, Symbol, SymbolKind};
 use realmspec_source::SourceDb;
 use realmspec_syntax::token::parse_duration_str;
 
-use crate::context::{
-    enclosing_block_kind, enclosing_list_assign_attr, extract_dotted_word,
-    extract_prefix_before_cursor, is_attr_key_at, is_inside_string,
+use crate::ast_query::{
+    enclosing_block_kind, enclosing_list_attr, extract_dotted_word, extract_prefix_before_cursor,
+    is_attr_key_at, is_inside_string,
 };
 use crate::protocol::{
     DocumentSymbol, DocumentSymbolParams, Hover, Location, LspSymbolKind, ReferenceParams,
@@ -93,7 +93,8 @@ impl LspServer {
 
         // 2. Attribute key hover FIRST when cursor is on the LHS of `key = ...` / `key += ...`
         //    so attributes named `email`, `roles`, `profile`, etc. don't collide with OIDC scope docs.
-        let block = enclosing_block_kind(&file.text, offset);
+        let ast = snap.asts.get(&fid);
+        let block = ast.and_then(|a| enclosing_block_kind(a, &file.text, offset));
         if is_attr_key_at(&file.text, offset)
             && let Some(block_kind) = block
             && let Some(spec) = block_kind.lookup_attr(&word)
@@ -158,10 +159,10 @@ impl LspServer {
         }
 
         if !is_inside_string(&file.text, offset)
-            && matches!(
-                enclosing_list_assign_attr(&file.text, offset).as_deref(),
-                Some("default_scopes" | "optional_scopes")
-            )
+            && ast
+                .and_then(|a| enclosing_list_attr(a, &file.text, offset))
+                .and_then(|attr| block.and_then(|b| b.lookup_attr(&attr.path.as_dotted())))
+                .is_some_and(|spec| spec.ty == AttrType::ScopeList)
         {
             if let Some((_, doc)) = BUILTIN_OIDC_SCOPES.iter().find(|(s, _)| *s == word) {
                 return Some(hover_markdown(format!(

@@ -3,28 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::catalogue::{AUTHENTICATORS, AuthenticatorSpec};
-use realmspec_hir::{AttrType, Realm, VarType};
+use realmspec_hir::attrs::IdpAttr;
+use realmspec_hir::catalogue::{AUTHENTICATORS, AuthenticatorSpec, BUILTIN_CLIENTS};
+use realmspec_hir::{AttrId, AttrType, Realm, VarType};
 
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
-
-/// Built-in Keycloak client roles for `builtin.<client>.<role>` completion.
-#[rustfmt::skip]
-pub(crate) const BUILTIN_CLIENTS: &[(&str, &str, &[&str])] = &[
-    ("realm-management", "Keycloak realm administration built-in client", &[
-        "realm-admin", "manage-realm", "view-realm", "manage-users", "view-users",
-        "query-users", "manage-clients", "view-clients", "query-clients", "create-client",
-        "manage-events", "view-events", "manage-identity-providers", "view-identity-providers",
-        "manage-authorization", "view-authorization", "impersonation", "query-groups", "query-realms",
-    ]),
-    ("account", "Keycloak Account Console built-in client", &[
-        "manage-account", "manage-account-links", "view-profile", "delete-account",
-        "view-applications", "view-consent", "manage-consent", "view-groups",
-    ]),
-    ("broker", "Keycloak Identity Broker built-in client", &["read-token"]),
-    ("security-admin-console", "Keycloak Admin Console built-in client", &["admin"]),
-];
 
 /// Handle completion after a dotted qualifier (works both immediately after `.` and mid-word).
 /// Returns `true` if the qualifier was recognized and handled.
@@ -159,7 +143,8 @@ pub(crate) fn complete_dotted_path(
                 .ctx
                 .assign_rhs
                 .as_ref()
-                .is_some_and(|a| a.attr == "broker_client");
+                .and_then(|a| env.effective_block.and_then(|b| b.lookup_attr(&a.attr)))
+                .is_some_and(|s| s.id == AttrId::Idp(IdpAttr::BrokerClient));
             for c in r.clients.values() {
                 let kind_label = client_kind_label(c.is_broker, c.public);
                 let tier = if prefer_broker && c.is_broker { 0 } else { 1 };
@@ -185,19 +170,7 @@ pub(crate) fn complete_dotted_path(
         }
 
         ["role"] => {
-            for r in &env.target_realms {
-                for role in r.roles.values() {
-                    if !is_already_in_list(env, &format!("role.{}", role.name)) {
-                        out.simple(
-                            role.name.as_str(),
-                            CompletionItemKind::ENUM_MEMBER,
-                            0,
-                            Some(format!("realm `{}` role", r.name)),
-                            role.description.clone(),
-                        );
-                    }
-                }
-            }
+            emit_realm_roles(env, false, out);
             true
         }
 
@@ -248,21 +221,7 @@ pub(crate) fn complete_dotted_path(
         }
 
         ["client", cid, "role"] => {
-            for r in &env.target_realms {
-                if let Some(c) = r.clients.get(*cid) {
-                    for role in c.roles.values() {
-                        if !is_already_in_list(env, &format!("client.{cid}.role.{}", role.name)) {
-                            out.simple(
-                                role.name.as_str(),
-                                CompletionItemKind::ENUM_MEMBER,
-                                0,
-                                Some(format!("client `{cid}` role in `{}`", r.name)),
-                                role.description.clone(),
-                            );
-                        }
-                    }
-                }
-            }
+            emit_client_roles(env, Some(*cid), false, 0, out);
             true
         }
 
@@ -272,17 +231,7 @@ pub(crate) fn complete_dotted_path(
         }
 
         ["flow"] => {
-            for r in &env.target_realms {
-                for f in r.flows.values() {
-                    out.simple(
-                        f.alias.as_str(),
-                        CompletionItemKind::FUNCTION,
-                        0,
-                        Some(format!("flow in `{}`", r.name)),
-                        f.description.clone(),
-                    );
-                }
-            }
+            emit_flows(env, false, out);
             true
         }
 
@@ -516,12 +465,30 @@ fn complete_groups_in_realms(
 
 /// Suggest in-scope `let.<name>` compile-time constants (realm-local first, then global).
 pub(crate) fn complete_let_names(env: &CompletionEnv<'_>, out: &mut CompletionList) {
+    emit_let_completions(env, false, 0, 1, out);
+}
+
+/// Emit in-scope `let` bindings either as bare names (after `let.`) or prefixed with `let.`.
+pub(crate) fn emit_let_completions(
+    env: &CompletionEnv<'_>,
+    with_prefix: bool,
+    realm_tier: u8,
+    global_tier: u8,
+    out: &mut CompletionList,
+) {
+    let label = |name: &str| {
+        if with_prefix {
+            format!("let.{name}")
+        } else {
+            name.to_string()
+        }
+    };
     if let Some(realm) = env.current_realm() {
         for b in realm.lets.values() {
             out.simple(
-                b.name.as_str(),
+                label(&b.name),
                 CompletionItemKind::CONSTANT,
-                0,
+                realm_tier,
                 Some(format!("= {} (realm)", b.value_preview)),
                 b.doc.clone(),
             );
@@ -529,12 +496,121 @@ pub(crate) fn complete_let_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
     }
     for b in env.program.lets.values() {
         out.simple(
-            b.name.as_str(),
+            label(&b.name),
             CompletionItemKind::CONSTANT,
-            1,
+            global_tier,
             Some(format!("= {}", b.value_preview)),
             b.doc.clone(),
         );
+    }
+}
+
+/// Emit realm roles either as bare names (after `role.`) or prefixed with `role.`.
+pub(crate) fn emit_realm_roles(
+    env: &CompletionEnv<'_>,
+    with_prefix: bool,
+    out: &mut CompletionList,
+) {
+    for r in &env.target_realms {
+        for role in r.roles.values() {
+            let full = format!("role.{}", role.name);
+            if !is_already_in_list(env, &full) {
+                let label = if with_prefix {
+                    full
+                } else {
+                    role.name.to_string()
+                };
+                out.simple(
+                    label,
+                    CompletionItemKind::ENUM_MEMBER,
+                    0,
+                    Some(format!("realm `{}` role", r.name)),
+                    role.description.clone(),
+                );
+            }
+        }
+    }
+}
+
+/// Emit client roles, optionally filtered to one client ID, either bare or `client.<id>.role.<role>`.
+pub(crate) fn emit_client_roles(
+    env: &CompletionEnv<'_>,
+    client_filter: Option<&str>,
+    with_prefix: bool,
+    tier: u8,
+    out: &mut CompletionList,
+) {
+    for r in &env.target_realms {
+        for c in r.clients.values() {
+            if client_filter.is_some_and(|cid| cid != c.id.as_str()) {
+                continue;
+            }
+            for role in c.roles.values() {
+                let full = format!("client.{}.role.{}", c.id, role.name);
+                if !is_already_in_list(env, &full) {
+                    let label = if with_prefix {
+                        full
+                    } else {
+                        role.name.to_string()
+                    };
+                    out.simple(
+                        label,
+                        CompletionItemKind::ENUM_MEMBER,
+                        tier,
+                        Some(format!("client `{}` role in `{}`", c.id, r.name)),
+                        role.description.clone(),
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Emit authentication flows either as bare aliases (after `flow.`) or prefixed with `flow.`.
+pub(crate) fn emit_flows(env: &CompletionEnv<'_>, with_prefix: bool, out: &mut CompletionList) {
+    for r in &env.target_realms {
+        for f in r.flows.values() {
+            let label = if with_prefix {
+                format!("flow.{}", f.alias)
+            } else {
+                f.alias.to_string()
+            };
+            out.simple(
+                label,
+                CompletionItemKind::FUNCTION,
+                0,
+                Some(format!("flow in `{}`", r.name)),
+                f.description.clone(),
+            );
+        }
+    }
+}
+
+/// Emit full dotted group references (`group.<path>` or `realm.<r>.group.<path>`).
+pub(crate) fn emit_flat_groups(
+    env: &CompletionEnv<'_>,
+    realms: &[&Realm],
+    qualify_realm: bool,
+    out: &mut CompletionList,
+) {
+    for r in realms {
+        for g in r.groups.values() {
+            let dotted = g.path.replace('/', ".");
+            let full = if qualify_realm {
+                format!("realm.{}.group.{dotted}", r.name)
+            } else {
+                format!("group.{dotted}")
+            };
+            if !is_already_in_list(env, &full) {
+                out.simple(
+                    full,
+                    CompletionItemKind::STRUCT,
+                    0,
+                    Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                    None,
+                );
+            }
+        }
     }
 }
 

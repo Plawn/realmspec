@@ -51,21 +51,19 @@ impl Parser {
         if self.at_kw("let") && matches!(self.peek(1).kind, TokenKind::Ident(_)) {
             return Some(RealmItem::Let(self.parse_let_decl(doc)?));
         }
-        if self.at_kw("tokens") && self.peek(1).kind == TokenKind::LBrace {
+        if let TokenKind::Ident(kw) = &self.cur().kind
+            && let Some(kind) = RealmSectionKind::parse(kw)
+            && self.peek(1).kind == TokenKind::LBrace
+        {
             let start = self.bump().span;
             let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::Tokens(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if self.at_kw("themes") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::Themes(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
+            return Some(RealmItem::Section {
+                kind,
+                block: BlockAttrs {
+                    attrs,
+                    span: start.merge(end),
+                },
+            });
         }
         if self.at_kw("roles") && self.peek(1).kind == TokenKind::LBrace {
             return Some(RealmItem::Roles(self.parse_roles_block()?));
@@ -91,74 +89,12 @@ impl Parser {
         if self.at_kw("flow") {
             return Some(RealmItem::Flow(self.parse_flow_decl(doc)?));
         }
-        if self.at_kw("flow_bindings") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::FlowBindings(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
         if self.at_kw("required_action") {
             let start = self.bump().span;
             let alias = self.expect_string()?;
             let (attrs, end) = self.parse_attr_block()?;
             return Some(RealmItem::RequiredAction(RequiredActionDecl {
                 alias,
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if self.at_kw("smtp") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::Smtp(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if self.at_kw("password_policy") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::PasswordPolicy(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if self.at_kw("otp_policy") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::OtpPolicy(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if self.at_kw("brute_force") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::BruteForce(BlockAttrs {
-                attrs,
-                span: start.merge(end),
-            }));
-        }
-        if (self.at_kw("webauthn") || self.at_kw("webauthn_passwordless"))
-            && self.peek(1).kind == TokenKind::LBrace
-        {
-            let passwordless = self.at_kw("webauthn_passwordless");
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::WebAuthn {
-                passwordless,
-                block: BlockAttrs {
-                    attrs,
-                    span: start.merge(end),
-                },
-            });
-        }
-        if self.at_kw("events") && self.peek(1).kind == TokenKind::LBrace {
-            let start = self.bump().span;
-            let (attrs, end) = self.parse_attr_block()?;
-            return Some(RealmItem::Events(BlockAttrs {
                 attrs,
                 span: start.merge(end),
             }));
@@ -353,19 +289,21 @@ impl Parser {
             };
             let mut end_span = description.as_ref().map(|d| d.span).unwrap_or(name.span);
             let mut composite = Vec::new();
+            let mut composite_attr = None;
             if self.at(&TokenKind::LBrace) {
                 if let Some((attrs, block_end)) = self.parse_attr_block() {
                     end_span = block_end;
                     for attr in attrs {
                         if attr.path.as_dotted() == "composite" {
-                            match attr.value.value {
-                                Expr::List(list) => composite.extend(list),
-                                Expr::Path(ref p) if p.first() == Some("let") => {
-                                    composite.push(attr.value);
+                            match &attr.value.value {
+                                Expr::List(list) => composite.extend(list.iter().cloned()),
+                                Expr::Path(p) if p.first() == Some("let") => {
+                                    composite.push(attr.value.clone());
                                 }
                                 Expr::Index { .. } => {
-                                    composite.push(attr.value);
+                                    composite.push(attr.value.clone());
                                 }
+                                Expr::Missing => {}
                                 _ => {
                                     self.diags.push(Diagnostic::error(
                                         "E015",
@@ -374,6 +312,7 @@ impl Parser {
                                     ));
                                 }
                             }
+                            composite_attr = Some(attr);
                         } else {
                             self.diags.push(Diagnostic::error(
                                 "E016",
@@ -392,6 +331,7 @@ impl Parser {
                 name,
                 description,
                 composite,
+                composite_attr,
                 span,
             });
             self.eat(&TokenKind::Comma);
@@ -409,6 +349,7 @@ impl Parser {
         self.expect(&TokenKind::LBrace)?;
         let mut description = None;
         let mut roles = Vec::new();
+        let mut roles_attrs = Vec::new();
         let mut children = Vec::new();
         let mut hcl_blocks = Vec::new();
 
@@ -436,10 +377,13 @@ impl Parser {
                 }
             } else if self.at_kw("roles") {
                 if let Some(attr) = self.parse_attr() {
-                    match attr.value.value {
-                        Expr::List(items) => roles.extend(items),
-                        Expr::Path(ref p) if p.first() == Some("let") => roles.push(attr.value),
-                        Expr::Index { .. } => roles.push(attr.value),
+                    match &attr.value.value {
+                        Expr::List(items) => roles.extend(items.iter().cloned()),
+                        Expr::Path(p) if p.first() == Some("let") => {
+                            roles.push(attr.value.clone());
+                        }
+                        Expr::Index { .. } => roles.push(attr.value.clone()),
+                        Expr::Missing => {}
                         _ => {
                             self.diags.push(Diagnostic::error(
                                 "E015",
@@ -448,6 +392,7 @@ impl Parser {
                             ));
                         }
                     }
+                    roles_attrs.push(attr);
                 } else {
                     self.recover_in_block();
                 }
@@ -470,6 +415,7 @@ impl Parser {
             description,
             doc,
             roles,
+            roles_attrs,
             children,
             hcl_blocks,
             span: start.merge(end),

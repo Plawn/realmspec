@@ -1,35 +1,22 @@
 //! Attribute RHS value completions and targeted string-enum completions.
 
-use realmspec_hir::catalogue::BUILTIN_OIDC_SCOPES;
-use realmspec_hir::{AttrType, BlockKind, Realm, SymbolKind, VarType};
+use realmspec_hir::attrs::{
+    AccessGateAttr, AuthzPermAttr, AuthzResourceAttr, ClientAttr, EventsAttr, FlowBindingAttr,
+    IdpAttr, RealmAttr, SamlIdpAttr, ThemeAttr, UserProfileFieldAttr,
+};
+use realmspec_hir::catalogue::{
+    BUILTIN_OIDC_SCOPES, BUILTIN_THEMES, EVENT_LISTENERS, KEYCLOAK_EVENT_TYPES,
+    REQUIRED_ACTION_ALIASES, USER_PROFILE_ROLES, USER_PROPERTIES,
+};
+use realmspec_hir::{AttrId, AttrType, BlockKind, Realm, SymbolKind, VarType};
 
 use super::cursor::AssignRhsContext;
-use super::paths::{client_kind_label, complete_let_names, complete_var_names};
+use super::paths::{
+    client_kind_label, complete_let_names, complete_var_names, emit_client_roles, emit_flat_groups,
+    emit_flows, emit_let_completions, emit_realm_roles,
+};
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
-
-#[rustfmt::skip]
-const REQUIRED_ACTION_ALIASES: &[(&str, &str)] = &[
-    ("CONFIGURE_TOTP", "Prompt user to configure TOTP/HOTP 2FA"),
-    ("VERIFY_EMAIL", "Prompt user to verify their email address"),
-    ("UPDATE_PASSWORD", "Prompt user to set a new password"),
-    ("UPDATE_PROFILE", "Prompt user to review/update profile fields"),
-    ("TERMS_AND_CONDITIONS", "Require user to accept terms and conditions"),
-    ("webauthn-register", "Prompt user to register a WebAuthn 2FA security key"),
-    ("webauthn-register-passwordless", "Prompt user to register a passwordless WebAuthn passkey"),
-    ("VERIFY_PROFILE", "Verify user profile against User Profile schema"),
-    ("delete_account", "Allow user to delete their account"),
-    ("update_user_locale", "Prompt user to pick preferred locale"),
-];
-
-#[rustfmt::skip]
-const KEYCLOAK_EVENT_TYPES: &[&str] = &[
-    "LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "REGISTER", "REGISTER_ERROR",
-    "CODE_TO_TOKEN", "CODE_TO_TOKEN_ERROR", "REFRESH_TOKEN", "REFRESH_TOKEN_ERROR",
-    "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR", "UPDATE_PASSWORD", "UPDATE_EMAIL",
-    "UPDATE_TOTP", "REMOVE_TOTP", "VERIFY_EMAIL", "RESET_PASSWORD",
-    "IDENTITY_PROVIDER_LOGIN", "IDENTITY_PROVIDER_FIRST_LOGIN",
-];
 
 /// Targeted completions inside quoted strings (returns nothing for free-form strings like `host = "..."`).
 pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut CompletionList) {
@@ -84,12 +71,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
     ) && trimmed.starts_with("map user_property \"")
         && !trimmed.contains("->")
     {
-        for &(prop, doc) in &[
-            ("email", "User email address"),
-            ("username", "User login username"),
-            ("firstName", "User first name"),
-            ("lastName", "User last name"),
-        ] {
+        for &(prop, doc) in USER_PROPERTIES {
             out.simple(
                 prop,
                 CompletionItemKind::PROPERTY,
@@ -104,16 +86,13 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
     let Some(rhs) = env.ctx.assign_rhs.as_ref() else {
         return;
     };
+    let Some(spec) = env.effective_block.and_then(|b| b.lookup_attr(&rhs.attr)) else {
+        return;
+    };
 
-    match (env.effective_block, rhs.attr.as_str()) {
-        (Some(BlockKind::Events), "listeners") => {
-            for &(l, doc) in &[
-                (
-                    "jboss-logging",
-                    "Log Keycloak events to server stdout/stderr",
-                ),
-                ("email", "Send email notifications for selected events"),
-            ] {
+    match spec.id {
+        AttrId::Events(EventsAttr::Listeners) => {
+            for &(l, doc) in EVENT_LISTENERS {
                 if !rhs.existing_list_items.contains(l) {
                     out.simple(
                         l,
@@ -125,7 +104,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 }
             }
         }
-        (Some(BlockKind::Events), "enabled_event_types") => {
+        AttrId::Events(EventsAttr::EnabledEventTypes) => {
             for &ev in KEYCLOAK_EVENT_TYPES {
                 if !rhs.existing_list_items.contains(ev) {
                     out.simple(
@@ -138,11 +117,12 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 }
             }
         }
-        (Some(BlockKind::UserProfileAttribute), "required_for" | "view_by" | "edit_by") => {
-            for &(role, doc) in &[
-                ("user", "End users (Account Console / registration)"),
-                ("admin", "Realm administrators"),
-            ] {
+        AttrId::UserProfileField(
+            UserProfileFieldAttr::RequiredFor
+            | UserProfileFieldAttr::ViewBy
+            | UserProfileFieldAttr::EditBy,
+        ) => {
+            for &(role, doc) in USER_PROFILE_ROLES {
                 if !rhs.existing_list_items.contains(role) {
                     out.simple(
                         role,
@@ -167,10 +147,19 @@ pub(crate) fn complete_assign_rhs(
     let block = env.effective_block;
     let attr = rhs.attr.as_str();
 
+    // Special `composite` inside `role_body` (no AttrSpec table)
+    if block == Some(BlockKind::RoleBody) && attr == "composite" {
+        complete_role_ref_values(env, rhs, out);
+        return;
+    }
+
+    let spec = block.and_then(|b| b.lookup_attr(attr));
+    let attr_id = spec.map(|s| s.id);
+
     // Context-specific authorization lists inside `permission` / `resource`
     if let Some(authz) = enclosing_client_authz(env) {
-        match (block, attr) {
-            (Some(BlockKind::Permission), "resources") => {
+        match attr_id {
+            Some(AttrId::AuthzPerm(AuthzPermAttr::Resources)) => {
                 for r in &authz.resources {
                     let full = format!("resource.{}", r.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -185,7 +174,7 @@ pub(crate) fn complete_assign_rhs(
                 }
                 return;
             }
-            (Some(BlockKind::Permission), "policies") => {
+            Some(AttrId::AuthzPerm(AuthzPermAttr::Policies)) => {
                 for p in &authz.role_policies {
                     let full = format!("policy.{}", p.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -200,7 +189,10 @@ pub(crate) fn complete_assign_rhs(
                 }
                 return;
             }
-            (Some(BlockKind::Permission | BlockKind::Resource), "scopes") => {
+            Some(
+                AttrId::AuthzPerm(AuthzPermAttr::Scopes)
+                | AttrId::AuthzResource(AuthzResourceAttr::Scopes),
+            ) => {
                 for s in &authz.scopes {
                     if !rhs.existing_list_items.contains(s) {
                         out.simple(
@@ -218,18 +210,14 @@ pub(crate) fn complete_assign_rhs(
         }
     }
 
-    // Special `composite` inside `role_body` (no AttrSpec table)
-    if attr == "composite" {
-        complete_role_ref_values(env, rhs, out);
-        return;
-    }
-
     // Special theme / `all_group` `none` keyword completions
     if matches!(
-        (block, attr),
-        (Some(BlockKind::Realm | BlockKind::TemplateRealm), "theme")
-            | (Some(BlockKind::Themes), "login" | "account" | "email")
-            | (Some(BlockKind::AccessGate), "all_group")
+        attr_id,
+        Some(
+            AttrId::Realm(RealmAttr::Theme)
+                | AttrId::Theme(ThemeAttr::Login | ThemeAttr::Account | ThemeAttr::Email)
+                | AttrId::AccessGate(AccessGateAttr::AllGroup)
+        )
     ) {
         out.simple(
             "none",
@@ -238,13 +226,10 @@ pub(crate) fn complete_assign_rhs(
             Some("disable / unset".into()),
             Some("Explicitly disable or leave unset.".into()),
         );
-        if attr != "all_group" {
-            for &(theme, doc) in &[
-                ("\"keycloak.v2\"", "Default Keycloak v2 theme"),
-                ("\"base\"", "Minimal base Keycloak theme"),
-            ] {
+        if attr_id != Some(AttrId::AccessGate(AccessGateAttr::AllGroup)) {
+            for &(theme, doc) in BUILTIN_THEMES {
                 out.simple(
-                    theme,
+                    format!("\"{theme}\""),
                     CompletionItemKind::VALUE,
                     1,
                     Some("built-in Keycloak theme".into()),
@@ -255,33 +240,16 @@ pub(crate) fn complete_assign_rhs(
         return;
     }
 
-    let ty = block
-        .and_then(|b| b.lookup_attr(attr))
-        .map(|s| s.ty)
-        .unwrap_or(AttrType::String);
+    let ty = spec.map(|s| s.ty).unwrap_or(AttrType::String);
 
     match ty {
-        AttrType::ScopeList => complete_scope_values(env, rhs, out),
+        AttrType::ScopeList => complete_scope_values(env, rhs, attr_id, out),
         AttrType::RoleList => complete_role_ref_values(env, rhs, out),
-        AttrType::GroupList if attr == "allow_from_source_groups" => {
-            complete_source_group_values(env, rhs, out)
+        AttrType::GroupList if attr_id == Some(AttrId::Idp(IdpAttr::AllowFromSourceGroups)) => {
+            let realms = source_realms_for_idp(env);
+            emit_flat_groups(env, &realms, true, out);
         }
-        AttrType::GroupList => {
-            for r in &env.target_realms {
-                for g in r.groups.values() {
-                    let full = format!("group.{}", g.path.replace('/', "."));
-                    if !rhs.existing_list_items.contains(&full) {
-                        out.simple(
-                            full,
-                            CompletionItemKind::STRUCT,
-                            0,
-                            Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                            None,
-                        );
-                    }
-                }
-            }
-        }
+        AttrType::GroupList => emit_flat_groups(env, &env.target_realms, false, out),
         AttrType::BrokerClient => complete_broker_client_values(env, out),
         AttrType::Audience { allow_self } => {
             if allow_self {
@@ -315,18 +283,15 @@ pub(crate) fn complete_assign_rhs(
             }
         }
         AttrType::FlowRef => {
-            for r in &env.target_realms {
-                for f in r.flows.values() {
-                    out.simple(
-                        format!("flow.{}", f.alias),
-                        CompletionItemKind::FUNCTION,
-                        0,
-                        Some(format!("flow in `{}`", r.name)),
-                        f.description.clone(),
-                    );
-                }
-            }
-            if matches!(attr, "first_broker_login_flow" | "first_broker_login") {
+            emit_flows(env, true, out);
+            if matches!(
+                attr_id,
+                Some(
+                    AttrId::Idp(IdpAttr::FirstBrokerLoginFlow)
+                        | AttrId::SamlIdp(SamlIdpAttr::FirstBrokerLoginFlow)
+                        | AttrId::FlowBinding(FlowBindingAttr::FirstBrokerLogin)
+                )
+            ) {
                 out.simple(
                     "\"first broker login\"",
                     CompletionItemKind::VALUE,
@@ -370,7 +335,7 @@ pub(crate) fn complete_assign_rhs(
                 }
             }
         }
-        AttrType::Secret => complete_secret_values(env, block, attr, out),
+        AttrType::Secret => complete_secret_values(env, attr_id, out),
         AttrType::Enum(enum_items) => {
             for (idx, &(val, doc)) in enum_items.iter().enumerate() {
                 if rhs.in_list && rhs.existing_list_items.contains(val) {
@@ -444,9 +409,13 @@ fn source_realms_for_idp<'a>(env: &CompletionEnv<'a>) -> Vec<&'a Realm> {
 fn complete_scope_values(
     env: &CompletionEnv<'_>,
     rhs: &AssignRhsContext,
+    attr_id: Option<AttrId>,
     out: &mut CompletionList,
 ) {
-    let opposite = if rhs.attr == "default_scopes" {
+    let opposite = if matches!(
+        attr_id,
+        Some(AttrId::Client(ClientAttr::DefaultScopes) | AttrId::Idp(IdpAttr::DefaultScopes))
+    ) {
         &env.ctx.optional_scope_items
     } else {
         &env.ctx.default_scope_items
@@ -516,34 +485,8 @@ fn complete_role_ref_values(
     rhs: &AssignRhsContext,
     out: &mut CompletionList,
 ) {
-    for r in &env.target_realms {
-        for role in r.roles.values() {
-            let full = format!("role.{}", role.name);
-            if !rhs.existing_list_items.contains(&full) {
-                out.simple(
-                    full,
-                    CompletionItemKind::ENUM_MEMBER,
-                    0,
-                    Some(format!("realm `{}` role", r.name)),
-                    role.description.clone(),
-                );
-            }
-        }
-        for c in r.clients.values() {
-            for role in c.roles.values() {
-                let full = format!("client.{}.role.{}", c.id, role.name);
-                if !rhs.existing_list_items.contains(&full) {
-                    out.simple(
-                        full,
-                        CompletionItemKind::ENUM_MEMBER,
-                        1,
-                        Some(format!("client `{}` role", c.id)),
-                        role.description.clone(),
-                    );
-                }
-            }
-        }
-    }
+    emit_realm_roles(env, true, out);
+    emit_client_roles(env, None, true, 1, out);
     let builtin_admin = "builtin.realm-management.realm-admin";
     if !rhs.existing_list_items.contains(builtin_admin) {
         out.simple(
@@ -561,27 +504,6 @@ fn complete_role_ref_values(
         Some("built-in Keycloak client role".into()),
         Some("Reference any built-in Keycloak role (`builtin.<client>.<role>`).".into()),
     );
-}
-
-fn complete_source_group_values(
-    env: &CompletionEnv<'_>,
-    rhs: &AssignRhsContext,
-    out: &mut CompletionList,
-) {
-    for r in source_realms_for_idp(env) {
-        for g in r.groups.values() {
-            let full = format!("realm.{}.group.{}", r.name, g.path.replace('/', "."));
-            if !rhs.existing_list_items.contains(&full) {
-                out.simple(
-                    full,
-                    CompletionItemKind::STRUCT,
-                    0,
-                    Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                    None,
-                );
-            }
-        }
-    }
 }
 
 fn complete_broker_client_values(env: &CompletionEnv<'_>, out: &mut CompletionList) {
@@ -604,14 +526,11 @@ fn complete_broker_client_values(env: &CompletionEnv<'_>, out: &mut CompletionLi
 
 fn complete_secret_values(
     env: &CompletionEnv<'_>,
-    block: Option<BlockKind>,
-    attr: &str,
+    attr_id: Option<AttrId>,
     out: &mut CompletionList,
 ) {
-    if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient))
-        && attr == "secret"
-        && let Some(cid) = env.ctx.enclosing_client.as_deref()
-    {
+    let is_client_secret = attr_id == Some(AttrId::Client(ClientAttr::Secret));
+    if is_client_secret && let Some(cid) = env.ctx.enclosing_client.as_deref() {
         for v in env.program.variables.values() {
             if v.var_type.is_map() && v.var_type.is_sensitive() {
                 out.add(
@@ -650,7 +569,7 @@ fn complete_secret_values(
         }
     }
 
-    if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient)) && attr == "secret" {
+    if is_client_secret {
         out.simple(
             "none",
             CompletionItemKind::KEYWORD,
@@ -694,26 +613,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, ty: AttrType, out: &m
     }
 
     // Also suggest in-scope `let.<name>` compile-time constants
-    if let Some(realm) = env.current_realm() {
-        for b in realm.lets.values() {
-            out.simple(
-                format!("let.{}", b.name),
-                CompletionItemKind::CONSTANT,
-                2,
-                Some(format!("= {} (realm)", b.value_preview)),
-                b.doc.clone(),
-            );
-        }
-    }
-    for b in env.program.lets.values() {
-        out.simple(
-            format!("let.{}", b.name),
-            CompletionItemKind::CONSTANT,
-            2,
-            Some(format!("= {}", b.value_preview)),
-            b.doc.clone(),
-        );
-    }
+    emit_let_completions(env, true, 2, 2, out);
 }
 
 /// If the cursor is inside an unclosed `${...` interpolation within a string literal,

@@ -201,7 +201,7 @@ const DUR_RESET_TIME: &[(&str, &str)] = &[("12h", "12 hours"), ("24h", "24 hours
 const DUR_EVENTS_EXP: &[(&str, &str)] = &[("7d", "7 days"), ("30d", "30 days"), ("90d", "90 days")];
 
 define_attrs! {
-    pub enum ProviderAttr {
+    pub enum ProviderAttr as Provider {
         RequiredVersion("required_version") => "OpenTofu/Terraform version constraint (e.g. `\">= 1.11\"`)",
         Version("version") => "Keycloak provider version constraint (e.g. `\"~> 5.10\"`)",
         BackendLocal("backend_local") => "Path to local state file (e.g. `\"secrets/terraform.tfstate\"`)",
@@ -214,21 +214,21 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum MovedAttr {
+    pub enum MovedAttr as Moved {
         From("from"): RawExpr => "Previous OpenTofu resource address",
         To("to"): RawExpr => "New OpenTofu resource address",
     }
 }
 
 define_attrs! {
-    pub enum ImportAttr {
+    pub enum ImportAttr as Import {
         To("to"): RawExpr => "Target OpenTofu resource address to adopt",
         Id("id") => "Existing Keycloak resource ID to import",
     }
 }
 
 define_attrs! {
-    pub enum RealmAttr {
+    pub enum RealmAttr as Realm {
         DisplayName("display_name") => "Realm display name shown on login screens",
         Enabled("enabled"): Bool => "Enable/disable this realm (bool)",
         Registration("registration"): Bool => "Allow user self-registration (bool)",
@@ -248,7 +248,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum TokenAttr {
+    pub enum TokenAttr as Token {
         Access("access"): Duration(DUR_ACCESS) => "Access token lifespan (e.g. `5m`)",
         SessionIdle("session_idle"): Duration(DUR_SESSION_IDLE) => "SSO session idle timeout (e.g. `14d`)",
         SessionMax("session_max"): Duration(DUR_SESSION_MAX) => "SSO session max lifespan (e.g. `60d`)",
@@ -256,7 +256,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum ThemeAttr {
+    pub enum ThemeAttr as Theme {
         Login("login") => "Login page theme name (or `none`)",
         Account("account") => "Account console theme name (or `none`)",
         Email("email") => "Email template theme name (or `none`)",
@@ -264,7 +264,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum FlowBindingAttr {
+    pub enum FlowBindingAttr as FlowBinding {
         Browser("browser"): FlowRef => "Default realm browser authentication flow",
         Registration("registration"): FlowRef => "Default realm registration flow",
         DirectGrant("direct_grant"): FlowRef => "Default realm direct grant flow",
@@ -276,7 +276,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum RequiredActionAttr {
+    pub enum RequiredActionAttr as RequiredAction {
         Name("name") => "Display name of the required action",
         Enabled("enabled"): Bool => "Enable/disable this required action (bool)",
         DefaultAction("default"): Bool => "Assign automatically to new users (bool)",
@@ -286,7 +286,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum SmtpAttr {
+    pub enum SmtpAttr as Smtp {
         Host("host") => "SMTP server hostname",
         Port("port"): Int => "SMTP port (e.g. `587`)",
         From("from"): Email => "Sender email address",
@@ -300,7 +300,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum PasswordPolicyAttr {
+    pub enum PasswordPolicyAttr as PasswordPolicy {
         MinLength("min_length"): Int => "Minimum password length (int)",
         UpperCase("upper_case"): Int => "Minimum uppercase letters (int)",
         LowerCase("lower_case"): Int => "Minimum lowercase letters (int)",
@@ -316,7 +316,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum OtpPolicyAttr {
+    pub enum OtpPolicyAttr as OtpPolicy {
         Type("type"): Enum(OTP_TYPES) => "OTP type (`totp` or `hotp`)",
         Algorithm("algorithm"): Enum(OTP_ALGS) => "HMAC algorithm (`HmacSHA1`, `HmacSHA256`, or `HmacSHA512`)",
         Digits("digits"): Enum(OTP_DIGITS) => "Number of OTP digits (`6` or `8`)",
@@ -327,7 +327,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum BruteForceAttr {
+    pub enum BruteForceAttr as BruteForce {
         PermanentLockout("permanent_lockout"): Bool => "Lock account permanently until admin unlocks (bool)",
         MaxFailures("max_failures"): Int => "Max login failures before lockout (int)",
         WaitIncrement("wait_increment"): Duration(DUR_SHORT_WAIT) => "Initial lockout wait duration (e.g. `1m`)",
@@ -339,7 +339,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum WebAuthnAttr {
+    pub enum WebAuthnAttr as WebAuthn {
         RpEntityName("rp_entity_name") => "Relying Party display name",
         RpId("rp_id") => "Relying Party domain ID (e.g. `\"auth.acme.example\"`)",
         SignatureAlgorithms("signature_algorithms"): Enum(WEBAUTHN_ALGS) => "Allowed COSE algorithms (`[ES256, RS256]`)",
@@ -351,7 +351,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum EventsAttr {
+    pub enum EventsAttr as Events {
         Enabled("enabled"): Bool => "Persist user login events (bool)",
         Expiration("expiration"): Duration(DUR_EVENTS_EXP) => "Event retention duration (e.g. `30d`)",
         AdminEvents("admin_events"): Bool => "Persist admin events (bool)",
@@ -362,13 +362,13 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum UserProfileAttr {
+    pub enum UserProfileAttr as UserProfile {
         UnmanagedAttributePolicy("unmanaged_attribute_policy"): Enum(UNMANAGED_ATTR_POLICIES) => "`ENABLED`, `ADMIN_VIEW`, or `ADMIN_EDIT`",
     }
 }
 
 define_attrs! {
-    pub enum UserProfileFieldAttr {
+    pub enum UserProfileFieldAttr as UserProfileField {
         DisplayName("display_name") => "Display label for this user attribute",
         RequiredFor("required_for"): StringList => "Roles for which this attribute is required (`[\"user\", \"admin\"]`)",
         ViewBy("view_by"): StringList => "Roles allowed to view this attribute",
@@ -378,14 +378,14 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum LocalizationAttr {
+    pub enum LocalizationAttr as Localization {
         DefaultLocale("default_locale") => "Default realm locale (e.g. `\"fr\"`)",
         SupportedLocales("supported_locales"): StringList => "List of enabled realm locales (`[\"fr\", \"en\"]`)",
     }
 }
 
 define_attrs! {
-    pub enum OrgAttr {
+    pub enum OrgAttr as Org {
         Alias("alias") => "Organization URL alias",
         Description("description") => "Organization description",
         Enabled("enabled"): Bool => "Enable/disable organization (bool)",
@@ -394,7 +394,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum LdapAttr {
+    pub enum LdapAttr as Ldap {
         ConnectionUrl("connection_url") => "LDAP server URL (`ldaps://...`)",
         UsersDn("users_dn") => "Base DN where users reside",
         BindDn("bind_dn") => "Service bind DN for LDAP queries",
@@ -409,7 +409,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum LdapGroupSyncAttr {
+    pub enum LdapGroupSyncAttr as LdapGroupSync {
         GroupsDn("groups_dn") => "Base DN where LDAP groups reside",
         Mode("mode"): Enum(LDAP_GROUP_MODES) => "Sync mode (`READ_ONLY`, `LDAP_ONLY`, or `IMPORT`)",
         GroupNameAttr("group_name_attr") => "LDAP attribute for group name (`\"cn\"`)",
@@ -419,7 +419,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum UserAttr {
+    pub enum UserAttr as User {
         Email("email"): Email => "User email address",
         FirstName("first_name") => "User first name",
         LastName("last_name") => "User last name",
@@ -434,7 +434,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum ClientAttr {
+    pub enum ClientAttr as Client {
         Name("name") => "Display name of the client",
         Description("description") => "Human-readable description of the client",
         Enabled("enabled"): Bool => "Enable/disable this client (bool)",
@@ -464,7 +464,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum ClientScopeAttr {
+    pub enum ClientScopeAttr as ClientScope {
         Description("description") => "Human-readable description of the scope",
         ConsentScreenText("consent_screen_text") => "Text displayed on user consent screen",
         IncludeInTokenScope("include_in_token_scope"): Bool => "Include scope name in `scope` claim (bool)",
@@ -474,7 +474,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum SamlClientAttr {
+    pub enum SamlClientAttr as SamlClient {
         Name("name") => "Display name of the SAML client",
         Description("description") => "Human-readable description of the SAML client",
         Enabled("enabled"): Bool => "Enable/disable this SAML client (bool)",
@@ -489,7 +489,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzAttr {
+    pub enum AuthzAttr as Authz {
         PolicyEnforcementMode("policy_enforcement_mode"): Enum(AUTHZ_ENFORCEMENT) => "`ENFORCING`, `PERMISSIVE`, or `DISABLED`",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Scopes("scopes"): StringList => "Authorization scope symbols (`[read, write]`)",
@@ -497,14 +497,14 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzResourceAttr {
+    pub enum AuthzResourceAttr as AuthzResource {
         Uris("uris"): StringList => "Protected resource URI patterns (`[\"/api/projects/*\"]`)",
         Scopes("scopes"): StringList => "Authorization scope symbols applicable to this resource (`[read, write]`)",
     }
 }
 
 define_attrs! {
-    pub enum AuthzPolicyAttr {
+    pub enum AuthzPolicyAttr as AuthzPolicy {
         Description("description") => "Human-readable description of this role policy",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Logic("logic"): Enum(AUTHZ_LOGIC) => "`POSITIVE` or `NEGATIVE`",
@@ -513,7 +513,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzPermAttr {
+    pub enum AuthzPermAttr as AuthzPerm {
         Description("description") => "Human-readable description of this permission",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Resources("resources"): StringList => "Protected authorization resource references (`[resource.<name>, ...]`)",
@@ -523,7 +523,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum IdpAttr {
+    pub enum IdpAttr as Idp {
         DisplayName("display_name") => "Button label shown on Keycloak login screen",
         Enabled("enabled"): Bool => "Enable/disable this Identity Provider (bool)",
         When("when"): BoolExpr => "Conditional Terraform `count` expression",
@@ -547,7 +547,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum SamlIdpAttr {
+    pub enum SamlIdpAttr as SamlIdp {
         DisplayName("display_name") => "Button label shown on Keycloak login screen",
         Enabled("enabled"): Bool => "Enable/disable this SAML IdP (bool)",
         When("when"): BoolExpr => "Conditional Terraform `count` expression",
@@ -563,7 +563,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AccessGateAttr {
+    pub enum AccessGateAttr as AccessGate {
         Enforced("enforced"): Bool => "Boolean or `var.*` controlling whether gates are attached",
         GroupPrefix("group_prefix") => "Parent group name for per-app groups (default `\"apps\"`)",
         AllGroup("all_group") => "Subgroup name holding all grouped access roles (default `\"all\"`, or `none`)",
@@ -572,14 +572,14 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum GateOptionAttr {
+    pub enum GateOptionAttr as GateOption {
         Always("always"): Bool => "Attach gate unconditionally even when global `enforced` is false (bool)",
         Grouped("grouped"): Bool => "Create `apps/<app>` group and include in `apps/all` (default `true`)",
     }
 }
 
 define_attrs! {
-    pub enum GroupAttr {
+    pub enum GroupAttr as Group {
         Roles("roles"): RoleList => "Realm or client roles granted to members of this group (`[role.<name>, client.<id>.<role>, builtin.<client>.<role>]`)",
     }
 }
