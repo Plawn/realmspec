@@ -40,7 +40,7 @@ pub struct ExternSymbol {
 #[derive(Debug, Clone)]
 pub struct ExternIdp {
     pub name: String,
-    pub kind: String,
+    pub kind: IdpKind,
     pub scopes: BTreeMap<ScopeName, ExternSymbol>,
     pub claims: BTreeMap<String, ExternSymbol>,
     pub groups: BTreeMap<GroupPath, Span>,

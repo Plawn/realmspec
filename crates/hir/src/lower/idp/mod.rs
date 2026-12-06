@@ -28,7 +28,7 @@ pub(super) struct IdpDraft {
     pub(super) backchannel_supported: bool,
     pub(super) trust_email: bool,
     pub(super) store_token: bool,
-    pub(super) sync_mode: String,
+    pub(super) sync_mode: SyncMode,
     pub(super) first_broker_login_flow: Option<String>,
     pub(super) pkce_enabled: bool,
     pub(super) pkce_method: Option<String>,
@@ -60,7 +60,7 @@ impl IdpDraft {
             backchannel_supported: true,
             trust_email: true,
             store_token: false,
-            sync_mode: "IMPORT".to_string(),
+            sync_mode: SyncMode::Import,
             first_broker_login_flow: None,
             pkce_enabled: true,
             pkce_method: Some("S256".to_string()),
@@ -118,7 +118,10 @@ impl LowerCtx {
             _ => None,
         };
 
-        if extern_decl.as_ref().is_some_and(|e| e.kind.value == "saml") {
+        if extern_decl
+            .as_ref()
+            .is_some_and(|e| IdpKind::parse(&e.kind.value) == Some(IdpKind::Saml))
+        {
             self.lower_saml_idp(realm_name, decl, extern_decl.as_ref());
             return;
         }
@@ -282,10 +285,8 @@ impl LowerCtx {
             Some(IdpAttr::TrustEmail) => self.set_bool(&mut draft.trust_email, &attr.value),
             Some(IdpAttr::StoreToken) => self.set_bool(&mut draft.store_token, &attr.value),
             Some(IdpAttr::SyncMode) => {
-                if let Some(s) =
-                    self.expect_enum_val(&attr.value, "sync", &["import", "force", "legacy"])
-                {
-                    draft.sync_mode = s.to_uppercase();
+                if let Some(mode) = self.expect_sync_mode(&attr.value) {
+                    draft.sync_mode = mode;
                 }
             }
             Some(IdpAttr::FirstBrokerLoginFlow) => {
@@ -371,6 +372,11 @@ impl LowerCtx {
         value
     }
 
+    pub(super) fn expect_sync_mode(&mut self, expr: &Spanned<Expr>) -> Option<SyncMode> {
+        self.expect_enum_val(expr, "sync", SyncMode::DSL_VALUES)
+            .and_then(|s| SyncMode::parse(&s))
+    }
+
     fn resolve_provider_idp(
         &mut self,
         alias: &str,
@@ -378,81 +384,81 @@ impl LowerCtx {
         kind: &Spanned<String>,
         draft: &mut IdpDraft,
     ) -> Option<(HirIdpOrigin, String)> {
-        let social = match kind.value.as_str() {
-            "github" => Some((SocialIdpKind::GitHub, "github")),
-            "google" => Some((SocialIdpKind::Google, "google")),
-            "gitlab" => Some((SocialIdpKind::GitLab, "gitlab")),
-            "microsoft" => Some((SocialIdpKind::Microsoft, "microsoft")),
-            _ => None,
-        };
-        if let Some((skind, pid)) = social {
-            let cid = self.require_idp_field(
-                draft.ext_client_id.take(),
-                "social",
-                alias,
-                "client_id = ...",
-                decl_span,
-            )?;
-            let sec = self.require_idp_field(
-                draft.ext_secret.take(),
-                "social",
-                alias,
-                "secret = ...",
-                decl_span,
-            )?;
-            return Some((
-                HirIdpOrigin::Social {
-                    kind: skind,
-                    client_id: cid,
-                    client_secret: sec,
-                },
-                pid.to_string(),
+        let Some(idp_kind) = IdpKind::parse(&kind.value) else {
+            self.diags.push(Diagnostic::error(
+                "E107",
+                format!(
+                    "unknown IdP provider kind `{}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`",
+                    kind.value
+                ),
+                kind.span,
             ));
-        }
-
-        let provider_id = match kind.value.as_str() {
-            "keycloak_oidc" | "keycloak-oidc" => "keycloak-oidc".to_string(),
-            "oidc" => "oidc".to_string(),
-            other => {
-                self.diags.push(Diagnostic::error(
-                    "E107",
-                    format!(
-                        "unknown IdP provider kind `{other}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`"
-                    ),
-                    kind.span,
-                ));
-                return None;
-            }
+            return None;
         };
-        let iss = self.require_idp_field(
-            draft.issuer.take(),
-            "external",
-            alias,
-            "issuer = \"...\"",
-            decl_span,
-        )?;
-        let cid = self.require_idp_field(
-            draft.ext_client_id.take(),
-            "external",
-            alias,
-            "client_id = ...",
-            decl_span,
-        )?;
-        let sec = self.require_idp_field(
-            draft.ext_secret.take(),
-            "external",
-            alias,
-            "secret = ...",
-            decl_span,
-        )?;
-        Some((
-            HirIdpOrigin::ExternalIssuer {
-                issuer: iss,
-                client_id: cid,
-                client_secret: sec,
-            },
-            provider_id,
-        ))
+
+        match idp_kind {
+            IdpKind::Social(skind) => {
+                let cid = self.require_idp_field(
+                    draft.ext_client_id.take(),
+                    "social",
+                    alias,
+                    "client_id = ...",
+                    decl_span,
+                )?;
+                let sec = self.require_idp_field(
+                    draft.ext_secret.take(),
+                    "social",
+                    alias,
+                    "secret = ...",
+                    decl_span,
+                )?;
+                Some((
+                    HirIdpOrigin::Social {
+                        kind: skind,
+                        client_id: cid,
+                        client_secret: sec,
+                    },
+                    skind.provider_id().to_string(),
+                ))
+            }
+            IdpKind::KeycloakOidc | IdpKind::Oidc => {
+                let provider_id = match idp_kind {
+                    IdpKind::KeycloakOidc => "keycloak-oidc",
+                    IdpKind::Oidc => "oidc",
+                    _ => unreachable!(),
+                };
+                let iss = self.require_idp_field(
+                    draft.issuer.take(),
+                    "external",
+                    alias,
+                    "issuer = \"...\"",
+                    decl_span,
+                )?;
+                let cid = self.require_idp_field(
+                    draft.ext_client_id.take(),
+                    "external",
+                    alias,
+                    "client_id = ...",
+                    decl_span,
+                )?;
+                let sec = self.require_idp_field(
+                    draft.ext_secret.take(),
+                    "external",
+                    alias,
+                    "secret = ...",
+                    decl_span,
+                )?;
+                Some((
+                    HirIdpOrigin::ExternalIssuer {
+                        issuer: iss,
+                        client_id: cid,
+                        client_secret: sec,
+                    },
+                    provider_id.to_string(),
+                ))
+            }
+            IdpKind::Saml => None,
+        }
     }
 
     fn lower_saml_idp(
@@ -477,7 +483,7 @@ impl LowerCtx {
             slo_url: None,
             signing_certificate: None,
             name_id_policy_format: None,
-            sync_mode: "IMPORT".to_string(),
+            sync_mode: SyncMode::Import,
             trust_email: false,
             first_broker_login_flow: None,
             hcl_blocks: Vec::new(),
@@ -503,10 +509,8 @@ impl LowerCtx {
                     saml.name_id_policy_format = this.expect_string_val(&attr.value)
                 }
                 Some(SamlIdpAttr::SyncMode) => {
-                    if let Some(s) =
-                        this.expect_enum_val(&attr.value, "sync", &["import", "force", "legacy"])
-                    {
-                        saml.sync_mode = s.to_uppercase();
+                    if let Some(mode) = this.expect_sync_mode(&attr.value) {
+                        saml.sync_mode = mode;
                     }
                 }
                 Some(SamlIdpAttr::TrustEmail) => this.set_bool(&mut saml.trust_email, &attr.value),

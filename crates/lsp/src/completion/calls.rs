@@ -2,7 +2,7 @@
 
 use realmspec_hir::catalogue::{CLAIM_VALUE_TYPES, VAR_TYPES, lookup_authenticator};
 
-use super::cursor::{ParenCallContext, ParenCallKind};
+use super::cursor::{MapperSourceKind, ParenCallContext, ParenCallKind};
 use super::paths::client_kind_label;
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
@@ -20,7 +20,7 @@ pub(crate) fn complete_paren_call(
             true
         }
         ParenCallKind::ClientMapper(source) => {
-            complete_client_mapper_options(env, source.as_deref(), call, out);
+            complete_client_mapper_options(env, *source, call, out);
             true
         }
         ParenCallKind::IdpMapper => {
@@ -179,7 +179,7 @@ fn complete_authenticator_call(
 
 fn complete_client_mapper_options(
     env: &CompletionEnv<'_>,
-    source: Option<&str>,
+    source: Option<MapperSourceKind>,
     call: &ParenCallContext,
     out: &mut CompletionList,
 ) {
@@ -238,18 +238,19 @@ fn complete_client_mapper_options(
         }
     }
 
+    use MapperSourceKind as M;
     let named_opts: &[(&str, &str, &str, bool)] = &[
         (
             "client",
             "client.<id>",
             "Client whose roles are mapped (`map client_roles`)",
-            matches!(source, None | Some("client_roles")),
+            matches!(source, None | Some(M::ClientRoles)),
         ),
         (
             "full_path",
             "bool",
             "Include full group path with leading `/` (`map groups`)",
-            matches!(source, None | Some("groups")),
+            matches!(source, None | Some(M::Groups)),
         ),
         (
             "multivalued",
@@ -257,14 +258,14 @@ fn complete_client_mapper_options(
             "Emit claim as JSON array (`map user_attribute`, `map realm_roles`, `map client_roles`)",
             matches!(
                 source,
-                None | Some("user_attribute" | "realm_roles" | "client_roles")
+                None | Some(M::UserAttribute | M::RealmRoles | M::ClientRoles)
             ),
         ),
         (
             "aggregate_attributes",
             "bool",
             "Aggregate values across user and groups (`map user_attribute`)",
-            matches!(source, None | Some("user_attribute")),
+            matches!(source, None | Some(M::UserAttribute)),
         ),
         (
             "type",
@@ -272,7 +273,7 @@ fn complete_client_mapper_options(
             "Keycloak OIDC claim value type",
             matches!(
                 source,
-                None | Some("user_attribute" | "user_property" | "hardcoded")
+                None | Some(M::UserAttribute | M::UserProperty | M::Hardcoded)
             ),
         ),
         (

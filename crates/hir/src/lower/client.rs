@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
-use crate::attrs::{ClientAttr, ClientScopeAttr};
+use crate::attrs::{ClientArchetype, ClientAttr, ClientScopeAttr};
 use crate::catalogue::extract_origin;
 use crate::ids::*;
 use crate::lower::LowerCtx;
@@ -11,7 +11,11 @@ use crate::model::*;
 
 impl LowerCtx {
     pub(super) fn lower_client(&mut self, realm_name: &str, decl: &ClientDecl) {
-        if decl.bases.iter().any(|b| b.value == "saml") {
+        if decl
+            .bases
+            .iter()
+            .any(|b| ClientArchetype::parse(&b.value) == Some(ClientArchetype::Saml))
+        {
             self.lower_saml_client(realm_name, decl);
             return;
         }
@@ -209,8 +213,8 @@ impl LowerCtx {
         base: &realmspec_source::Spanned<String>,
         visited: &mut Vec<String>,
     ) {
-        match base.value.as_str() {
-            "web" => {
+        match ClientArchetype::parse(&base.value) {
+            Some(ClientArchetype::Web) => {
                 client.public = false;
                 client.standard_flow = true;
                 client.post_logout_redirect_uris = vec!["+".to_string()];
@@ -223,7 +227,7 @@ impl LowerCtx {
                     "email".into(),
                 ]);
             }
-            "spa" => {
+            Some(ClientArchetype::Spa) => {
                 client.public = true;
                 client.pkce = Some("S256".to_string());
                 client.standard_flow = true;
@@ -237,7 +241,7 @@ impl LowerCtx {
                     "email".into(),
                 ]);
             }
-            "service" => {
+            Some(ClientArchetype::Service) => {
                 client.public = false;
                 client.standard_flow = false;
                 client.service_accounts = true;
@@ -252,7 +256,7 @@ impl LowerCtx {
                     "email".into(),
                 ]);
             }
-            "broker" => {
+            Some(ClientArchetype::Broker) => {
                 client.is_broker = true;
                 client.public = false;
                 client.standard_flow = true;
@@ -260,7 +264,9 @@ impl LowerCtx {
                 client.direct_access_grants = false;
                 client.web_origins_explicit = true;
             }
-            tpl_name => {
+            Some(ClientArchetype::Saml) => {}
+            None => {
+                let tpl_name = base.value.as_str();
                 if visited.contains(&base.value) {
                     self.diags.push(Diagnostic::error(
                         "E112",

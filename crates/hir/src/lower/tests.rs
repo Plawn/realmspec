@@ -376,7 +376,7 @@ sync = force
     assert_eq!(saml.display_name.as_deref(), Some("Corp SAML"));
     assert_eq!(saml.entity_id, "https://idp.corp.example/saml");
     assert_eq!(saml.sso_url, "https://idp.corp.example/sso");
-    assert_eq!(saml.sync_mode, "FORCE");
+    assert_eq!(saml.sync_mode, SyncMode::Force);
 }
 
 #[test]

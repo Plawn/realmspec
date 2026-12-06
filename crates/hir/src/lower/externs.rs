@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use realmspec_source::{Diagnostic, Span};
 use realmspec_syntax::ast::*;
 
-use crate::catalogue::lookup_idp_kind;
 use crate::ids::{GroupPath, ScopeName};
 use crate::lower::LowerCtx;
 use crate::model::*;
@@ -37,16 +36,20 @@ impl LowerCtx {
             ));
             return;
         }
-        if lookup_idp_kind(&decl.kind.value).is_none() {
-            self.diags.push(Diagnostic::error(
-                "E107",
-                format!(
-                    "unknown IdP provider kind `{}` on `extern idp {name}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`",
-                    decl.kind.value
-                ),
-                decl.kind.span,
-            ));
-        }
+        let kind = match IdpKind::parse(&decl.kind.value) {
+            Some(k) => k,
+            None => {
+                self.diags.push(Diagnostic::error(
+                    "E107",
+                    format!(
+                        "unknown IdP provider kind `{}` on `extern idp {name}`; expected `oidc`, `keycloak_oidc`, `saml`, `github`, `google`, `gitlab`, or `microsoft`",
+                        decl.kind.value
+                    ),
+                    decl.kind.span,
+                ));
+                IdpKind::Oidc
+            }
+        };
 
         let mut scopes = BTreeMap::new();
         let mut claims = BTreeMap::new();
@@ -120,7 +123,7 @@ impl LowerCtx {
             name.clone(),
             ExternIdp {
                 name: name.clone(),
-                kind: decl.kind.value.clone(),
+                kind,
                 scopes,
                 claims,
                 groups,

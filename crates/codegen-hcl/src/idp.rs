@@ -92,7 +92,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
         }
         w.attr_bool("trust_email", idp.trust_email);
         w.attr_bool("store_token", idp.store_token);
-        w.attr_str("sync_mode", &idp.sync_mode);
+        w.attr_str("sync_mode", idp.sync_mode.as_keycloak_str());
         w.opt_str(
             "first_broker_login_flow_alias",
             idp.first_broker_login_flow.as_deref(),
@@ -135,7 +135,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             w.attr_str("identity_provider_mapper", "oidc-advanced-group-idp-mapper");
             w.blank();
             w.block("extra_config =", |w| {
-                w.attr_str("syncMode", &m.sync_mode);
+                w.attr_str("syncMode", m.sync_mode.as_keycloak_str());
                 w.attr_raw(
                     "claims",
                     &format!(
@@ -165,7 +165,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             w.attr_str("identity_provider_mapper", "oidc-role-idp-mapper");
             w.blank();
             w.block("extra_config =", |w| {
-                w.attr_str("syncMode", &rm.sync_mode);
+                w.attr_str("syncMode", rm.sync_mode.as_keycloak_str());
                 w.attr_str("claim", &rm.claim);
                 w.attr_str("claim.value", &rm.expected_value);
                 w.attr_str("role", &rm.target_role);
@@ -233,7 +233,7 @@ pub(crate) fn emit_saml_idp(
             "name_id_policy_format",
             idp.name_id_policy_format.as_deref(),
         );
-        w.attr_str("sync_mode", &idp.sync_mode);
+        w.attr_str("sync_mode", idp.sync_mode.as_keycloak_str());
         w.attr_bool("trust_email", idp.trust_email);
         w.opt_str(
             "first_broker_login_flow_alias",

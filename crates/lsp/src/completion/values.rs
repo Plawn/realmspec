@@ -283,8 +283,8 @@ pub(crate) fn complete_assign_rhs(
             }
         }
         AttrType::BrokerClient => complete_broker_client_values(env, out),
-        AttrType::Audience => {
-            if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient)) {
+        AttrType::Audience { allow_self } => {
+            if allow_self {
                 out.add(
                     "self",
                     CompletionItemKind::KEYWORD,

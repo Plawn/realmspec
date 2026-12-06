@@ -57,7 +57,7 @@ pub(crate) fn complete_block_body(env: &CompletionEnv<'_>, out: &mut CompletionL
                 spec.canonical,
                 CompletionItemKind::PROPERTY,
                 tier,
-                Some(attr_detail(block, spec)),
+                Some(attr_detail(spec)),
                 Some(spec.doc.to_string()),
                 snippet,
                 false,
@@ -218,39 +218,11 @@ fn attr_priority_tier(
     if primary { 0 } else { 1 }
 }
 
-fn attr_detail(block: Option<BlockKind>, spec: &AttrSpec) -> String {
-    let ty = match spec.ty {
-        AttrType::Enum(vals) => {
-            let joined: Vec<&str> = vals.iter().take(4).map(|(v, _)| *v).collect();
-            let suffix = if vals.len() > 4 { " | ..." } else { "" };
-            format!("enum({}{suffix})", joined.join(" | "))
-        }
-        AttrType::Bool => "bool".to_string(),
-        AttrType::Duration(_) => "duration".to_string(),
-        AttrType::Secret => "var(secret)".to_string(),
-        AttrType::SecretMap => "var(map(secret))".to_string(),
-        AttrType::ScopeList => "list(scope)".to_string(),
-        AttrType::RoleList => "list(role)".to_string(),
-        AttrType::GroupList => "list(group)".to_string(),
-        AttrType::StringList => "list(string)".to_string(),
-        AttrType::StringMap => "map(string)".to_string(),
-        AttrType::BrokerClient => "realm.<src>.client.<id>".to_string(),
-        AttrType::Audience if block == Some(BlockKind::ClientScope) => {
-            "client.<id> | string".to_string()
-        }
-        AttrType::Audience => "self | client.<id> | string".to_string(),
-        AttrType::FlowRef => "flow.<alias>".to_string(),
-        AttrType::FlowTemplate => "template flow".to_string(),
-        AttrType::Int => "int".to_string(),
-        AttrType::BoolExpr => "expr(bool)".to_string(),
-        AttrType::String | AttrType::Url | AttrType::Email | AttrType::RawExpr => {
-            "string".to_string()
-        }
-    };
+fn attr_detail(spec: &AttrSpec) -> String {
     if spec.aliases.is_empty() {
-        ty
+        spec.ty.to_string()
     } else {
-        format!("{ty} (aliases: {})", spec.aliases.join(", "))
+        format!("{} (aliases: {})", spec.ty, spec.aliases.join(", "))
     }
 }
 
@@ -281,7 +253,7 @@ fn attr_snippet(block: Option<BlockKind>, spec: &AttrSpec) -> String {
         AttrType::Secret
         | AttrType::SecretMap
         | AttrType::BrokerClient
-        | AttrType::Audience
+        | AttrType::Audience { .. }
         | AttrType::FlowRef
         | AttrType::FlowTemplate
         | AttrType::BoolExpr

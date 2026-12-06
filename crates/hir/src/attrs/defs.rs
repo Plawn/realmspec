@@ -456,7 +456,7 @@ define_attrs! {
         PostLogout("post_logout"): StringList => "Valid post-logout redirect URIs (`[\"+\"]`)",
         DefaultScopes("default_scopes"): ScopeList => "Default OIDC scope symbols attached to this client (`[profile, email, ...]`, supports `+=` / `-=`)",
         OptionalScopes("optional_scopes"): ScopeList => "Optional OIDC scope symbols attached to this client (`[offline_access, ...]`, supports `+=` / `-=`)",
-        Audience("audience"): Audience => "Emit audience mapper (`self`, `client.<id>`, or custom string)",
+        Audience("audience"): Audience { allow_self: true } => "Emit audience mapper (`self`, `client.<id>`, or custom string)",
         ServiceAccountRoles("service_account_roles"): RoleList => "Roles granted to the service account (`[role.x, ...]`) ",
         ScopeMappings("scope_mappings"): RoleList => "Explicit role scope mappings (`keycloak_generic_role_mapper`)",
         BrowserFlow("browser_flow"): FlowRef => "Override browser authentication flow (`flow.<alias>`)",
@@ -469,7 +469,7 @@ define_attrs! {
         ConsentScreenText("consent_screen_text") => "Text displayed on user consent screen",
         IncludeInTokenScope("include_in_token_scope"): Bool => "Include scope name in `scope` claim (bool)",
         GuiOrder("gui_order"): Int => "Display order in Keycloak console (int)",
-        Audience("audience"): Audience => "Emit audience mapper (`client.<id>` or custom string)",
+        Audience("audience"): Audience { allow_self: false } => "Emit audience mapper (`client.<id>` or custom string)",
     }
 }
 

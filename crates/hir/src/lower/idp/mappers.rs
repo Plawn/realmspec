@@ -313,18 +313,16 @@ impl LowerCtx {
         default_name: String,
         allow_regex: bool,
         kind_label: &str,
-    ) -> (String, String, bool) {
-        let mut sync_mode = "FORCE".to_string();
+    ) -> (SyncMode, String, bool) {
+        let mut sync_mode = SyncMode::Force;
         let mut name = default_name;
         let mut regex = false;
         for opt in options {
             match opt {
                 MapperOption::Named { key, value } => match key.value.as_str() {
                     "sync" => {
-                        if let Some(s) =
-                            self.expect_enum_val(value, "sync", &["import", "force", "legacy"])
-                        {
-                            sync_mode = s.to_uppercase();
+                        if let Some(mode) = self.expect_sync_mode(value) {
+                            sync_mode = mode;
                         }
                     }
                     "name" => {

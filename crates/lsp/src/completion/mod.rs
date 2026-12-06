@@ -17,7 +17,7 @@ mod values;
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::{BlockKind, Program, Realm};
+use realmspec_hir::{BlockKind, IdpKind, Program, Realm};
 
 use crate::protocol::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
@@ -153,7 +153,7 @@ impl LspServer {
                     .program
                     .extern_idps
                     .get(ext_name)
-                    .is_some_and(|e| e.kind == "saml") =>
+                    .is_some_and(|e| e.kind == IdpKind::Saml) =>
             {
                 Some(BlockKind::SamlIdp)
             }

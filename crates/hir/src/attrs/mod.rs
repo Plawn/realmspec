@@ -29,10 +29,47 @@ pub enum AttrType {
     FlowRef,
     FlowTemplate,
     BrokerClient,
-    Audience,
+    Audience { allow_self: bool },
     BoolExpr,
     RawExpr,
     Enum(&'static [(&'static str, &'static str)]),
+}
+
+impl fmt::Display for AttrType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Enum(vals) => {
+                f.write_str("enum(")?;
+                for (i, (v, _)) in vals.iter().take(4).enumerate() {
+                    if i > 0 {
+                        f.write_str(" | ")?;
+                    }
+                    f.write_str(v)?;
+                }
+                if vals.len() > 4 {
+                    f.write_str(" | ...")?;
+                }
+                f.write_str(")")
+            }
+            Self::Bool => f.write_str("bool"),
+            Self::Duration(_) => f.write_str("duration"),
+            Self::Secret => f.write_str("var(secret)"),
+            Self::SecretMap => f.write_str("var(map(secret))"),
+            Self::ScopeList => f.write_str("list(scope)"),
+            Self::RoleList => f.write_str("list(role)"),
+            Self::GroupList => f.write_str("list(group)"),
+            Self::StringList => f.write_str("list(string)"),
+            Self::StringMap => f.write_str("map(string)"),
+            Self::BrokerClient => f.write_str("realm.<src>.client.<id>"),
+            Self::Audience { allow_self: true } => f.write_str("self | client.<id> | string"),
+            Self::Audience { allow_self: false } => f.write_str("client.<id> | string"),
+            Self::FlowRef => f.write_str("flow.<alias>"),
+            Self::FlowTemplate => f.write_str("template flow"),
+            Self::Int => f.write_str("int"),
+            Self::BoolExpr => f.write_str("expr(bool)"),
+            Self::String | Self::Url | Self::Email | Self::RawExpr => f.write_str("string"),
+        }
+    }
 }
 
 /// Metadata for a single DSL attribute (canonical name, optional aliases, type, documentation).

@@ -19,13 +19,38 @@ pub(crate) struct AssignRhsContext {
     pub(crate) existing_list_items: BTreeSet<String>,
 }
 
+/// Client protocol mapper source keyword (`map <source> -> claim ... (...)`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MapperSourceKind {
+    RealmRoles,
+    ClientRoles,
+    Groups,
+    UserAttribute,
+    UserProperty,
+    Hardcoded,
+}
+
+impl MapperSourceKind {
+    pub(crate) fn parse(s: &str) -> Option<Self> {
+        match s {
+            "realm_roles" => Some(Self::RealmRoles),
+            "client_roles" => Some(Self::ClientRoles),
+            "groups" => Some(Self::Groups),
+            "user_attribute" => Some(Self::UserAttribute),
+            "user_property" => Some(Self::UserProperty),
+            "hardcoded" => Some(Self::Hardcoded),
+            _ => None,
+        }
+    }
+}
+
 /// Parenthesized call / option list kind.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ParenCallKind {
     /// Flow authenticator call (`cond.user_role(...)`, `auth.deny(...)`, etc.).
     Authenticator(String),
     /// Protocol mapper options (`map groups -> claim g (...)`), with optional mapper source kind.
-    ClientMapper(Option<String>),
+    ClientMapper(Option<MapperSourceKind>),
     /// Identity Provider mapper options (`map ... -> ... (sync = ...)`).
     IdpMapper,
     /// Other parenthesized construct (e.g., `var x: map(...)` or `template flow foo(...)`).
@@ -393,7 +418,7 @@ fn classify_paren_call(
                         BlockKind::Client | BlockKind::TemplateClient | BlockKind::ClientScope,
                     ) => {
                         let source = tokens.get(k + 1).and_then(|t| match &t.kind {
-                            TokenKind::Ident(s) => Some(s.clone()),
+                            TokenKind::Ident(s) => MapperSourceKind::parse(s),
                             _ => None,
                         });
                         ParenCallKind::ClientMapper(source)
