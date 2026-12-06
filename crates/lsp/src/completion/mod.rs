@@ -2,7 +2,6 @@
 //!
 //! Organized by domain:
 //! - [`cursor`]: single-pass lexer-backed cursor context analysis
-//! - [`schema_meta`]: typed attribute enum/bool/duration metadata
 //! - [`paths`]: dotted reference paths (`var.`, `role.`, `client.`, `group.`, `flow.`, `realm.`, `auth.`, `cond.`, `builtin.`, extern IdP/claim paths)
 //! - [`calls`]: parenthesized call & option lists (`cond.user_role(...)`, `map ... (...)`, `var x: map(...)`)
 //! - [`statements`]: block headers (`:`, `idp from`), flow steps, `map`, `claim`, & `gate` statements
@@ -13,7 +12,6 @@ mod blocks;
 mod calls;
 mod cursor;
 mod paths;
-mod schema_meta;
 mod statements;
 mod values;
 

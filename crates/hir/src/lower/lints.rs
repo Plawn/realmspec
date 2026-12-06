@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use realmspec_source::{Diagnostic, DiagnosticBag, DiagnosticFix};
+use realmspec_source::{Diagnostic, DiagnosticBag, DiagnosticFix, Span};
 use realmspec_syntax::token::parse_duration_str;
 
 use crate::catalogue::is_builtin_scope;
@@ -69,18 +69,49 @@ impl LowerCtx {
         }
     }
 
+    fn warn_help(
+        &mut self,
+        code: &'static str,
+        msg: impl Into<String>,
+        span: Span,
+        help: impl Into<String>,
+    ) {
+        self.diags
+            .push(Diagnostic::warning(code, msg, span).with_help(help));
+    }
+
+    fn err_help(
+        &mut self,
+        code: &'static str,
+        msg: impl Into<String>,
+        span: Span,
+        help: impl Into<String>,
+    ) {
+        self.diags
+            .push(Diagnostic::error(code, msg, span).with_help(help));
+    }
+
+    fn warn_hardcoded_secret(&mut self, expr: &HclExpr, what: &str, span: Span, help: &str) {
+        if is_hardcoded_secret(expr) {
+            self.warn_help(
+                "W301",
+                format!("hardcoded {what} — never commit secrets to git"),
+                span,
+                help,
+            );
+        }
+    }
+
     fn check_provider_lints(&mut self) {
         if let Some(provider) = &self.program.provider {
-            if is_hardcoded_secret(&provider.password) {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W301",
-                        "hardcoded `password` literal in `provider keycloak` — never commit secrets to git",
-                        provider.password_span,
-                    )
-                    .with_help("declare `var admin_password: secret` and reference `var.admin_password`"),
-                );
-            }
+            let pwd = provider.password.clone();
+            let span = provider.password_span;
+            self.warn_hardcoded_secret(
+                &pwd,
+                "`password` literal in `provider keycloak`",
+                span,
+                "declare `var admin_password: secret` and reference `var.admin_password`",
+            );
         }
     }
 
@@ -186,23 +217,15 @@ impl LowerCtx {
             if let Some(flow) = &idp.first_broker_login_flow {
                 used_flows.insert(flow.as_str());
             }
-            match &idp.origin {
-                HirIdpOrigin::ExternalIssuer { client_secret, .. }
-                | HirIdpOrigin::Social { client_secret, .. } => {
-                    if is_hardcoded_secret(client_secret) {
-                        self.diags.push(
-                            Diagnostic::warning(
-                                "W301",
-                                format!(
-                                    "hardcoded `secret` literal on IdP `{realm_name}/{idp_alias}` — never commit secrets to git"
-                                ),
-                                idp.span,
-                            )
-                            .with_help("use a sensitive `var.*` expression instead of a literal string"),
-                        );
-                    }
-                }
-                HirIdpOrigin::SameInstanceRealm { .. } => {}
+            if let HirIdpOrigin::ExternalIssuer { client_secret, .. }
+            | HirIdpOrigin::Social { client_secret, .. } = &idp.origin
+            {
+                self.warn_hardcoded_secret(
+                    client_secret,
+                    &format!("`secret` literal on IdP `{realm_name}/{idp_alias}`"),
+                    idp.span,
+                    "use a sensitive `var.*` expression instead of a literal string",
+                );
             }
         }
 
@@ -214,35 +237,25 @@ impl LowerCtx {
 
         for (ldap_name, ldap) in &realm.ldap_providers {
             if let Some(cred) = &ldap.bind_credential {
-                if is_hardcoded_secret(cred) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W301",
-                            format!(
-                                "hardcoded `bind_credential` literal on LDAP provider `{realm_name}/{ldap_name}` — never commit secrets to git"
-                            ),
-                            ldap.span,
-                        )
-                        .with_help("use a sensitive `var.*` expression instead of a literal string"),
-                    );
-                }
+                self.warn_hardcoded_secret(
+                    cred,
+                    &format!(
+                        "`bind_credential` literal on LDAP provider `{realm_name}/{ldap_name}`"
+                    ),
+                    ldap.span,
+                    "use a sensitive `var.*` expression instead of a literal string",
+                );
             }
         }
 
         for (username, user) in &realm.users {
             if let Some(pwd) = &user.initial_password {
-                if is_hardcoded_secret(pwd) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W301",
-                            format!(
-                                "hardcoded `initial_password` literal on user `{realm_name}/{username}` — never commit secrets to git"
-                            ),
-                            user.span,
-                        )
-                        .with_help("use a sensitive `var.*` expression instead of a literal string"),
-                    );
-                }
+                self.warn_hardcoded_secret(
+                    pwd,
+                    &format!("`initial_password` literal on user `{realm_name}/{username}`"),
+                    user.span,
+                    "use a sensitive `var.*` expression instead of a literal string",
+                );
             }
         }
 
@@ -264,15 +277,13 @@ impl LowerCtx {
         for (sc_id, sc) in &realm.saml_clients {
             for uri in &sc.valid_redirect_uris {
                 if is_dangerous_wildcard(uri) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W302",
-                            format!(
-                                "SAML client `{realm_name}/{sc_id}` uses dangerous wildcard `{uri}` in `redirect`"
-                            ),
-                            sc.span,
-                        )
-                        .with_help("restrict `redirect` to explicit SAML SP hostnames"),
+                    self.warn_help(
+                        "W302",
+                        format!(
+                            "SAML client `{realm_name}/{sc_id}` uses dangerous wildcard `{uri}` in `redirect`"
+                        ),
+                        sc.span,
+                        "restrict `redirect` to explicit SAML SP hostnames",
                     );
                 }
             }
@@ -284,29 +295,25 @@ impl LowerCtx {
     fn check_realm_security_lints(&mut self, realm_name: &RealmName, realm: &Realm) {
         // W303: ssl = none
         if realm.ssl_required.eq_ignore_ascii_case("none") {
-            self.diags.push(
-                Diagnostic::warning(
-                    "W303",
-                    format!(
-                        "realm `{realm_name}` sets `ssl = none` — tokens and credentials can be transmitted over plain HTTP"
-                    ),
-                    realm.span,
-                )
-                .with_help("set `ssl = external` (or `ssl = all`), or suppress in dev with `// realmspec:allow(W303)`"),
+            self.warn_help(
+                "W303",
+                format!(
+                    "realm `{realm_name}` sets `ssl = none` — tokens and credentials can be transmitted over plain HTTP"
+                ),
+                realm.span,
+                "set `ssl = external` (or `ssl = all`), or suppress in dev with `// realmspec:allow(W303)`",
             );
         }
 
         // W309: self-registration without email verification
         if realm.registration_allowed && !realm.verify_email {
-            self.diags.push(
-                Diagnostic::warning(
-                    "W309",
-                    format!(
-                        "realm `{realm_name}` allows self-registration (`registration = true`) without `verify_email = true`"
-                    ),
-                    realm.span,
-                )
-                .with_help("enable `verify_email = true` (with an `smtp` block) to prevent unverified account spoofing"),
+            self.warn_help(
+                "W309",
+                format!(
+                    "realm `{realm_name}` allows self-registration (`registration = true`) without `verify_email = true`"
+                ),
+                realm.span,
+                "enable `verify_email = true` (with an `smtp` block) to prevent unverified account spoofing",
             );
         }
 
@@ -332,30 +339,22 @@ impl LowerCtx {
         // W307 & W301 on SMTP
         if let Some(smtp) = &realm.smtp {
             if !smtp.ssl && !smtp.starttls {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W307",
-                        format!(
-                            "realm `{realm_name}` configures `smtp` with neither `starttls = true` nor `ssl = true` — credentials and password reset links are sent in cleartext"
-                        ),
-                        realm.span,
-                    )
-                    .with_help("enable `starttls = true` (port 587) or `ssl = true` (port 465)"),
+                self.warn_help(
+                    "W307",
+                    format!(
+                        "realm `{realm_name}` configures `smtp` with neither `starttls = true` nor `ssl = true` — credentials and password reset links are sent in cleartext"
+                    ),
+                    realm.span,
+                    "enable `starttls = true` (port 587) or `ssl = true` (port 465)",
                 );
             }
             if let Some(pwd) = &smtp.password {
-                if is_hardcoded_secret(pwd) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W301",
-                            format!(
-                                "hardcoded `smtp.password` literal in realm `{realm_name}` — never commit secrets to git"
-                            ),
-                            realm.span,
-                        )
-                        .with_help("use a sensitive `var.*` expression instead of a literal string"),
-                    );
-                }
+                self.warn_hardcoded_secret(
+                    pwd,
+                    &format!("`smtp.password` literal in realm `{realm_name}`"),
+                    realm.span,
+                    "use a sensitive `var.*` expression instead of a literal string",
+                );
             }
         }
 
@@ -372,33 +371,29 @@ impl LowerCtx {
             .sso_session_max_lifespan
             .as_deref()
             .and_then(parse_duration_str);
-        if let (Some(a), Some(idle)) = (access_s, idle_s) {
-            if a > idle {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W308",
-                        format!(
-                            "realm `{realm_name}` has `tokens.access` ({a}s) longer than `tokens.session_idle` ({idle}s)"
-                        ),
-                        realm.span,
-                    )
-                    .with_help("ensure `tokens.access <= tokens.session_idle <= tokens.session_max`"),
-                );
-            }
+        if let (Some(a), Some(idle)) = (access_s, idle_s)
+            && a > idle
+        {
+            self.warn_help(
+                "W308",
+                format!(
+                    "realm `{realm_name}` has `tokens.access` ({a}s) longer than `tokens.session_idle` ({idle}s)"
+                ),
+                realm.span,
+                "ensure `tokens.access <= tokens.session_idle <= tokens.session_max`",
+            );
         }
-        if let (Some(idle), Some(max)) = (idle_s, max_s) {
-            if idle > max {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W308",
-                        format!(
-                            "realm `{realm_name}` has `tokens.session_idle` ({idle}s) longer than `tokens.session_max` ({max}s)"
-                        ),
-                        realm.span,
-                    )
-                    .with_help("ensure `tokens.session_idle <= tokens.session_max`"),
-                );
-            }
+        if let (Some(idle), Some(max)) = (idle_s, max_s)
+            && idle > max
+        {
+            self.warn_help(
+                "W308",
+                format!(
+                    "realm `{realm_name}` has `tokens.session_idle` ({idle}s) longer than `tokens.session_max` ({max}s)"
+                ),
+                realm.span,
+                "ensure `tokens.session_idle <= tokens.session_max`",
+            );
         }
     }
 
@@ -488,18 +483,12 @@ impl LowerCtx {
 
         // W301: hardcoded client secret
         if let Some(secret) = &client.secret {
-            if is_hardcoded_secret(secret) {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W301",
-                        format!(
-                            "hardcoded `secret` literal on client `{realm_name}/{client_id}` — never commit secrets to git"
-                        ),
-                        client.span,
-                    )
-                    .with_help("use `var.client_secrets.<id>`, `client_secrets = var.client_secrets` on the realm, or a `var <name>: secret` instead"),
-                );
-            }
+            self.warn_hardcoded_secret(
+                secret,
+                &format!("`secret` literal on client `{realm_name}/{client_id}`"),
+                client.span,
+                "use `var.client_secrets.<id>`, `client_secrets = var.client_secrets` on the realm, or a `var <name>: secret` instead",
+            );
         }
 
         // W310: confidential client missing secret (excluding broker clients)
@@ -511,15 +500,13 @@ impl LowerCtx {
             && client.secret.is_none()
             && (client.standard_flow || client.service_accounts)
         {
-            self.diags.push(
-                Diagnostic::warning(
-                    "W310",
-                    format!(
-                        "confidential client `{realm_name}/{client_id}` does not specify a `secret` — Keycloak will auto-generate a secret only stored in OpenTofu state"
-                    ),
-                    client.span,
-                )
-                .with_help("set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or suppress with `// realmspec:allow(W310)` if Keycloak-generated secrets are intentional"),
+            self.warn_help(
+                "W310",
+                format!(
+                    "confidential client `{realm_name}/{client_id}` does not specify a `secret` — Keycloak will auto-generate a secret only stored in OpenTofu state"
+                ),
+                client.span,
+                "set `client_secrets = var.client_secrets` on the realm, set `secret = var.client_secrets.<id>`, or suppress with `// realmspec:allow(W310)` if Keycloak-generated secrets are intentional",
             );
         }
 
@@ -527,29 +514,25 @@ impl LowerCtx {
         if client.standard_flow || client.implicit_flow {
             for uri in &client.redirect_uris {
                 if is_dangerous_wildcard(uri) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W302",
-                            format!(
-                                "client `{realm_name}/{client_id}` uses dangerous wildcard `{uri}` in `redirect` — allows open redirects and OAuth2 token theft"
-                            ),
-                            client.span,
-                        )
-                        .with_help("restrict `redirect` to explicit hostnames (e.g. `https://app.example.com/*`)"),
+                    self.warn_help(
+                        "W302",
+                        format!(
+                            "client `{realm_name}/{client_id}` uses dangerous wildcard `{uri}` in `redirect` — allows open redirects and OAuth2 token theft"
+                        ),
+                        client.span,
+                        "restrict `redirect` to explicit hostnames (e.g. `https://app.example.com/*`)",
                     );
                 }
             }
             for origin in &client.web_origins {
                 if is_dangerous_wildcard(origin) {
-                    self.diags.push(
-                        Diagnostic::warning(
-                            "W302",
-                            format!(
-                                "client `{realm_name}/{client_id}` uses dangerous wildcard `{origin}` in `origins` — allows arbitrary cross-origin token requests"
-                            ),
-                            client.span,
-                        )
-                        .with_help("omit `origins` to auto-derive concrete origins from `redirect`, or list explicit origins"),
+                    self.warn_help(
+                        "W302",
+                        format!(
+                            "client `{realm_name}/{client_id}` uses dangerous wildcard `{origin}` in `origins` — allows arbitrary cross-origin token requests"
+                        ),
+                        client.span,
+                        "omit `origins` to auto-derive concrete origins from `redirect`, or list explicit origins",
                     );
                 }
             }
@@ -557,15 +540,13 @@ impl LowerCtx {
 
         // W304: public client with PKCE disabled
         if client.public && client.standard_flow && client.pkce.is_none() {
-            self.diags.push(
-                Diagnostic::warning(
-                    "W304",
-                    format!(
-                        "public client `{realm_name}/{client_id}` has PKCE disabled (`pkce = none`) — vulnerable to authorization code interception (OAuth 2.1 requires PKCE)"
-                    ),
-                    client.span,
-                )
-                .with_help("set `pkce = S256` (the default for `: spa`), or suppress with `// realmspec:allow(W304)`"),
+            self.warn_help(
+                "W304",
+                format!(
+                    "public client `{realm_name}/{client_id}` has PKCE disabled (`pkce = none`) — vulnerable to authorization code interception (OAuth 2.1 requires PKCE)"
+                ),
+                client.span,
+                "set `pkce = S256` (the default for `: spa`), or suppress with `// realmspec:allow(W304)`",
             );
         }
 
@@ -578,30 +559,26 @@ impl LowerCtx {
             if client.direct_access_grants {
                 flows.push("`direct_access_grants = true`");
             }
-            self.diags.push(
-                Diagnostic::warning(
-                    "W305",
-                    format!(
-                        "client `{realm_name}/{client_id}` enables legacy OAuth2 grant ({}) — deprecated by OAuth 2.1",
-                        flows.join(" and ")
-                    ),
-                    client.span,
-                )
-                .with_help("prefer Authorization Code + PKCE (`standard_flow = true`), or suppress with `// realmspec:allow(W305)` for legacy clients"),
+            self.warn_help(
+                "W305",
+                format!(
+                    "client `{realm_name}/{client_id}` enables legacy OAuth2 grant ({}) — deprecated by OAuth 2.1",
+                    flows.join(" and ")
+                ),
+                client.span,
+                "prefer Authorization Code + PKCE (`standard_flow = true`), or suppress with `// realmspec:allow(W305)` for legacy clients",
             );
         }
 
         // W306: standard_flow enabled with no redirect URIs
         if client.standard_flow && client.redirect_uris.is_empty() && !client.span.is_dummy() {
-            self.diags.push(
-                Diagnostic::warning(
-                    "W306",
-                    format!(
-                        "client `{realm_name}/{client_id}` enables `standard_flow = true` but has an empty `redirect` list — Keycloak will reject all browser logins"
-                    ),
-                    client.span,
-                )
-                .with_help("add at least one `redirect = [\"https://...\"]` URI, or switch to `: service` if no browser flow is needed"),
+            self.warn_help(
+                "W306",
+                format!(
+                    "client `{realm_name}/{client_id}` enables `standard_flow = true` but has an empty `redirect` list — Keycloak will reject all browser logins"
+                ),
+                client.span,
+                "add at least one `redirect = [\"https://...\"]` URI, or switch to `: service` if no browser flow is needed",
             );
         }
 
@@ -626,22 +603,20 @@ impl LowerCtx {
 
         // E205: audience mapper referencing unknown local client
         for aud in &client.audience_mappers {
-            if let Some(target_cid) = &aud.included_client_audience {
-                if !realm.clients.contains_key(target_cid) {
-                    self.diags.push(
-                        Diagnostic::error(
-                            "E205",
-                            format!(
-                                "audience mapper `{}` on `{realm_name}/{client_id}` references unknown client `{target_cid}`",
-                                aud.name
-                            ),
-                            client.span,
-                        )
-                        .with_help(format!(
-                            "declare `client \"{target_cid}\" : ...` in realm `{realm_name}` or use a literal string audience"
-                        )),
-                    );
-                }
+            if let Some(target_cid) = &aud.included_client_audience
+                && !realm.clients.contains_key(target_cid)
+            {
+                self.err_help(
+                    "E205",
+                    format!(
+                        "audience mapper `{}` on `{realm_name}/{client_id}` references unknown client `{target_cid}`",
+                        aud.name
+                    ),
+                    client.span,
+                    format!(
+                        "declare `client \"{target_cid}\" : ...` in realm `{realm_name}` or use a literal string audience"
+                    ),
+                );
             }
         }
     }
@@ -655,30 +630,26 @@ impl LowerCtx {
     ) {
         for (scope_name, scope) in &realm.client_scopes {
             if !scope.span.is_dummy() && !used_scopes.contains(scope_name.as_str()) {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W402",
-                        format!(
-                            "client_scope `{realm_name}/{scope_name}` is declared but never attached to any client's `default_scopes` or `optional_scopes`"
-                        ),
-                        scope.span,
-                    )
-                    .with_help("attach it to a client, remove it, or suppress with `// realmspec:allow(W402)`"),
+                self.warn_help(
+                    "W402",
+                    format!(
+                        "client_scope `{realm_name}/{scope_name}` is declared but never attached to any client's `default_scopes` or `optional_scopes`"
+                    ),
+                    scope.span,
+                    "attach it to a client, remove it, or suppress with `// realmspec:allow(W402)`",
                 );
             }
         }
 
         for (flow_alias, flow) in &realm.flows {
             if !flow.span.is_dummy() && !used_flows.contains(flow_alias.as_str()) {
-                self.diags.push(
-                    Diagnostic::warning(
-                        "W402",
-                        format!(
-                            "flow `{realm_name}/{flow_alias}` is declared but never bound via `flow_bindings`, `browser_flow`, or `first_broker_login_flow`"
-                        ),
-                        flow.span,
-                    )
-                    .with_help("bind it in `flow_bindings { ... }` or a client's `browser_flow`, or suppress with `// realmspec:allow(W402)`"),
+                self.warn_help(
+                    "W402",
+                    format!(
+                        "flow `{realm_name}/{flow_alias}` is declared but never bound via `flow_bindings`, `browser_flow`, or `first_broker_login_flow`"
+                    ),
+                    flow.span,
+                    "bind it in `flow_bindings { ... }` or a client's `browser_flow`, or suppress with `// realmspec:allow(W402)`",
                 );
             }
         }

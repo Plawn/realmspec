@@ -7,12 +7,49 @@ use realmspec_syntax::ast::Path;
 
 pub use defs::*;
 
-/// Metadata for a single DSL attribute (canonical name, optional aliases, documentation).
+/// Typed value category for a DSL attribute, shared by HIR lowering, LSP completion, and schema tooling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttrType {
+    String,
+    Url,
+    Email,
+    Bool,
+    Int,
+    Duration(&'static [(&'static str, &'static str)]),
+    Secret,
+    SecretMap,
+    StringList,
+    StringMap,
+    ScopeList,
+    RoleList,
+    GroupList,
+    FlowRef,
+    FlowTemplate,
+    BrokerClient,
+    Audience,
+    BoolExpr,
+    RawExpr,
+    Enum(&'static [(&'static str, &'static str)]),
+}
+
+/// Metadata for a single DSL attribute (canonical name, optional aliases, type, documentation).
 #[derive(Debug, Clone, Copy)]
 pub struct AttrSpec {
     pub canonical: &'static str,
     pub aliases: &'static [&'static str],
+    pub ty: AttrType,
     pub doc: &'static str,
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __attr_ty_or_default {
+    ($ty:expr) => {
+        $ty
+    };
+    () => {
+        $crate::attrs::AttrType::String
+    };
 }
 
 /// Declare a strongly-typed attribute key enum with zero-allocation `from_path`,
@@ -23,7 +60,7 @@ macro_rules! define_attrs {
         $(#[$enum_meta:meta])*
         pub enum $enum_name:ident {
             $(
-                $variant:ident ( $canonical:literal $( | $alias:literal )* ) => $doc:literal
+                $variant:ident ( $canonical:literal $( | $alias:literal )* ) $( : $ty:expr )? => $doc:literal
             ),* $(,)?
         }
     ) => {
@@ -39,6 +76,7 @@ macro_rules! define_attrs {
                     $crate::attrs::AttrSpec {
                         canonical: $canonical,
                         aliases: &[ $( $alias ),* ],
+                        ty: $crate::__attr_ty_or_default!( $( $ty )? ),
                         doc: $doc,
                     },
                 )*
@@ -59,7 +97,9 @@ macro_rules! define_attrs {
                 match path.segments.as_slice() {
                     [only] => Self::parse(&only.value),
                     [a, b] => {
-                        let mut buf = String::with_capacity(a.value.len() + 1 + b.value.len());
+                        let mut buf = ::std::string::String::with_capacity(
+                            a.value.len() + 1 + b.value.len(),
+                        );
                         buf.push_str(&a.value);
                         buf.push('.');
                         buf.push_str(&b.value);

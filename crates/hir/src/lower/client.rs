@@ -406,98 +406,30 @@ impl LowerCtx {
             Some(ClientAttr::AdminUrl) => client.admin_url = self.expect_string_val(&attr.value),
             Some(ClientAttr::Redirect) => {
                 if let Some(list) = self.expect_string_list(&attr.value) {
-                    match attr.op {
-                        AssignOp::Set => client.redirect_uris = list,
-                        AssignOp::Append => {
-                            for s in list {
-                                if !client.redirect_uris.contains(&s) {
-                                    client.redirect_uris.push(s);
-                                }
-                            }
-                        }
-                        AssignOp::Remove => {
-                            client.redirect_uris.retain(|s| !list.contains(s));
-                        }
-                    }
+                    apply_list_op(&mut client.redirect_uris, attr.op, list);
                 }
             }
             Some(ClientAttr::Origins) => {
                 if let Some(list) = self.expect_string_list(&attr.value) {
-                    match attr.op {
-                        AssignOp::Set => {
-                            client.web_origins = list;
-                            client.web_origins_explicit = true;
-                        }
-                        AssignOp::Append => {
-                            for s in list {
-                                if !client.web_origins.contains(&s) {
-                                    client.web_origins.push(s);
-                                }
-                            }
-                        }
-                        AssignOp::Remove => {
-                            client.web_origins.retain(|s| !list.contains(s));
-                        }
+                    if attr.op == AssignOp::Set {
+                        client.web_origins_explicit = true;
                     }
+                    apply_list_op(&mut client.web_origins, attr.op, list);
                 }
             }
             Some(ClientAttr::PostLogout) => {
                 if let Some(list) = self.expect_string_list(&attr.value) {
-                    match attr.op {
-                        AssignOp::Set => client.post_logout_redirect_uris = list,
-                        AssignOp::Append => {
-                            for s in list {
-                                if !client.post_logout_redirect_uris.contains(&s) {
-                                    client.post_logout_redirect_uris.push(s);
-                                }
-                            }
-                        }
-                        AssignOp::Remove => {
-                            client
-                                .post_logout_redirect_uris
-                                .retain(|s| !list.contains(s));
-                        }
-                    }
+                    apply_list_op(&mut client.post_logout_redirect_uris, attr.op, list);
                 }
             }
             Some(ClientAttr::DefaultScopes) => {
                 if let Some(scopes) = self.resolve_scope_list(realm_name, &attr.value) {
-                    match attr.op {
-                        AssignOp::Set => client.default_scopes = Some(scopes),
-                        AssignOp::Append => {
-                            let target = client.default_scopes.get_or_insert_with(Vec::new);
-                            for s in scopes {
-                                if !target.contains(&s) {
-                                    target.push(s);
-                                }
-                            }
-                        }
-                        AssignOp::Remove => {
-                            if let Some(target) = client.default_scopes.as_mut() {
-                                target.retain(|s| !scopes.contains(s));
-                            }
-                        }
-                    }
+                    apply_opt_list_op(&mut client.default_scopes, attr.op, scopes);
                 }
             }
             Some(ClientAttr::OptionalScopes) => {
                 if let Some(scopes) = self.resolve_scope_list(realm_name, &attr.value) {
-                    match attr.op {
-                        AssignOp::Set => client.optional_scopes = Some(scopes),
-                        AssignOp::Append => {
-                            let target = client.optional_scopes.get_or_insert_with(Vec::new);
-                            for s in scopes {
-                                if !target.contains(&s) {
-                                    target.push(s);
-                                }
-                            }
-                        }
-                        AssignOp::Remove => {
-                            if let Some(target) = client.optional_scopes.as_mut() {
-                                target.retain(|s| !scopes.contains(s));
-                            }
-                        }
-                    }
+                    apply_opt_list_op(&mut client.optional_scopes, attr.op, scopes);
                 }
             }
             Some(ClientAttr::Audience) => match &attr.value.value {
@@ -595,6 +527,32 @@ impl LowerCtx {
                 &format!("client `{}`", client.id),
                 ClientAttr::SPECS,
             ),
+        }
+    }
+}
+
+fn apply_list_op<T: PartialEq>(target: &mut Vec<T>, op: AssignOp, items: Vec<T>) {
+    match op {
+        AssignOp::Set => *target = items,
+        AssignOp::Append => {
+            for item in items {
+                if !target.contains(&item) {
+                    target.push(item);
+                }
+            }
+        }
+        AssignOp::Remove => target.retain(|item| !items.contains(item)),
+    }
+}
+
+fn apply_opt_list_op<T: PartialEq>(target: &mut Option<Vec<T>>, op: AssignOp, items: Vec<T>) {
+    match op {
+        AssignOp::Set => *target = Some(items),
+        AssignOp::Append => apply_list_op(target.get_or_insert_with(Vec::new), op, items),
+        AssignOp::Remove => {
+            if let Some(vec) = target.as_mut() {
+                apply_list_op(vec, op, items);
+            }
         }
     }
 }

@@ -5,446 +5,249 @@ use crate::lower::LowerCtx;
 use crate::lower::lets::LetScope;
 
 impl LowerCtx {
-    pub(super) fn expand_attrs_in_scope(
-        &mut self,
-        attrs: &[Attr],
-        scope: &LetScope,
-        flow_params: &[String],
-    ) -> Vec<Attr> {
-        attrs
-            .iter()
-            .map(|a| Attr {
-                path: a.path.clone(),
-                op: a.op,
-                value: self.expand_expr_in_scope(&a.value, scope, flow_params),
-                span: a.span,
-            })
-            .collect()
-    }
-
-    fn expand_block_attrs(&mut self, block: &BlockAttrs, scope: &LetScope) -> BlockAttrs {
-        BlockAttrs {
-            attrs: self.expand_attrs_in_scope(&block.attrs, scope, &[]),
-            span: block.span,
-        }
-    }
-
-    fn expand_named_block(&mut self, block: &NamedBlockDecl, scope: &LetScope) -> NamedBlockDecl {
-        NamedBlockDecl {
-            name: block.name.clone(),
-            attrs: self.expand_attrs_in_scope(&block.attrs, scope, &[]),
-            doc: block.doc.clone(),
-            span: block.span,
-        }
-    }
-
-    pub(super) fn expand_migration(
-        &mut self,
-        block: &MigrationBlock,
-        scope: &LetScope,
-    ) -> MigrationBlock {
-        MigrationBlock {
-            attrs: self.expand_attrs_in_scope(&block.attrs, scope, &[]),
-            span: block.span,
-        }
-    }
-
-    pub(super) fn expand_extern_decl(&mut self, decl: &ExternDecl, scope: &LetScope) -> ExternDecl {
-        ExternDecl {
-            name: decl.name.clone(),
-            wire_name: decl
-                .wire_name
-                .as_ref()
-                .map(|w| self.expand_string_in_scope(w, scope, &[])),
-            values: decl
-                .values
-                .iter()
-                .map(|v| ExternClaimValue {
-                    name: v.name.clone(),
-                    wire_value: v
-                        .wire_value
-                        .as_ref()
-                        .map(|w| self.expand_string_in_scope(w, scope, &[])),
-                    doc: v.doc.clone(),
-                    span: v.span,
-                })
-                .collect(),
-            doc: decl.doc.clone(),
-            span: decl.span,
-        }
-    }
-
-    pub(super) fn expand_extern_idp(
-        &mut self,
-        decl: &ExternIdpDecl,
-        scope: &LetScope,
-    ) -> ExternIdpDecl {
-        ExternIdpDecl {
-            name: decl.name.clone(),
-            kind: decl.kind.clone(),
-            items: decl
-                .items
-                .iter()
-                .map(|item| match item {
-                    ExternIdpItem::Attr(a) => ExternIdpItem::Attr(Attr {
-                        path: a.path.clone(),
-                        op: a.op,
-                        value: self.expand_expr_in_scope(&a.value, scope, &[]),
-                        span: a.span,
-                    }),
-                    ExternIdpItem::Scope(s) => {
-                        ExternIdpItem::Scope(self.expand_extern_decl(s, scope))
+    pub(super) fn expand_top_item_in_place(&mut self, item: &mut TopItem, global_scope: &LetScope) {
+        match item {
+            TopItem::Var(v) => {
+                if let Some(d) = &mut v.default {
+                    self.expand_expr_mut(d, global_scope, &[]);
+                }
+            }
+            TopItem::Provider(p) => self.expand_attrs_mut(&mut p.attrs, global_scope, &[]),
+            TopItem::ExternScope(e) | TopItem::ExternClaim(e) => {
+                self.expand_extern_decl_mut(e, global_scope);
+            }
+            TopItem::ExternIdp(e) => {
+                for it in &mut e.items {
+                    match it {
+                        ExternIdpItem::Attr(a) => {
+                            self.expand_expr_mut(&mut a.value, global_scope, &[]);
+                        }
+                        ExternIdpItem::Scope(s) | ExternIdpItem::Claim(s) => {
+                            self.expand_extern_decl_mut(s, global_scope);
+                        }
+                        ExternIdpItem::Group(_) => {}
                     }
-                    ExternIdpItem::Claim(c) => {
-                        ExternIdpItem::Claim(self.expand_extern_decl(c, scope))
+                }
+            }
+            TopItem::Realm(r) => {
+                let scope = self.scope_for_realm(&r.name.value);
+                self.expand_realm_items_mut(&mut r.items, &scope);
+            }
+            TopItem::Moved(m) | TopItem::Import(m) => {
+                self.expand_attrs_mut(&mut m.attrs, global_scope, &[]);
+            }
+            // Templates are expanded per-realm at instantiation time.
+            TopItem::Let(_)
+            | TopItem::RealmTemplate(_)
+            | TopItem::ClientTemplate(_)
+            | TopItem::FlowTemplate(_)
+            | TopItem::Hcl(_) => {}
+        }
+    }
+
+    fn expand_attrs_mut(&mut self, attrs: &mut [Attr], scope: &LetScope, flow_params: &[String]) {
+        for a in attrs {
+            self.expand_expr_mut(&mut a.value, scope, flow_params);
+        }
+    }
+
+    fn expand_extern_decl_mut(&mut self, decl: &mut ExternDecl, scope: &LetScope) {
+        if let Some(w) = &mut decl.wire_name {
+            self.expand_string_mut(w, scope, &[]);
+        }
+        for v in &mut decl.values {
+            if let Some(w) = &mut v.wire_value {
+                self.expand_string_mut(w, scope, &[]);
+            }
+        }
+    }
+
+    pub(super) fn expand_realm_items_mut(&mut self, items: &mut [RealmItem], scope: &LetScope) {
+        for item in items {
+            match item {
+                RealmItem::Attr(a) => self.expand_expr_mut(&mut a.value, scope, &[]),
+                RealmItem::Tokens(b)
+                | RealmItem::Themes(b)
+                | RealmItem::FlowBindings(b)
+                | RealmItem::Smtp(b)
+                | RealmItem::PasswordPolicy(b)
+                | RealmItem::OtpPolicy(b)
+                | RealmItem::BruteForce(b)
+                | RealmItem::Events(b)
+                | RealmItem::WebAuthn { block: b, .. } => {
+                    self.expand_attrs_mut(&mut b.attrs, scope, &[]);
+                }
+                RealmItem::RequiredAction(ra) => self.expand_attrs_mut(&mut ra.attrs, scope, &[]),
+                RealmItem::Organization(b) | RealmItem::User(b) => {
+                    self.expand_attrs_mut(&mut b.attrs, scope, &[]);
+                }
+                RealmItem::Moved(m) | RealmItem::Import(m) => {
+                    self.expand_attrs_mut(&mut m.attrs, scope, &[]);
+                }
+                RealmItem::Roles(b) => self.expand_roles_block_mut(b, scope),
+                RealmItem::Group(g) => self.expand_group_decl_mut(g, scope),
+                RealmItem::Client(c) => self.expand_client_items_mut(&mut c.items, scope),
+                RealmItem::ClientScope(cs) => self.expand_client_items_mut(&mut cs.items, scope),
+                RealmItem::Flow(f) => {
+                    if let Some(call) = &mut f.from_template {
+                        self.expand_call_args_mut(&mut call.args, scope, &[]);
                     }
-                    ExternIdpItem::Group(g) => ExternIdpItem::Group(g.clone()),
-                })
-                .collect(),
-            doc: decl.doc.clone(),
-            span: decl.span,
+                    self.expand_flow_steps_mut(&mut f.steps, scope, &[]);
+                }
+                RealmItem::UserProfile(up) => {
+                    self.expand_attrs_mut(&mut up.attrs, scope, &[]);
+                    for a in &mut up.attributes {
+                        self.expand_attrs_mut(&mut a.attrs, scope, &[]);
+                    }
+                }
+                RealmItem::Localization(loc) => {
+                    self.expand_attrs_mut(&mut loc.attrs, scope, &[]);
+                    for l in &mut loc.locales {
+                        self.expand_attrs_mut(&mut l.attrs, scope, &[]);
+                    }
+                }
+                RealmItem::Ldap(ldap) => {
+                    self.expand_attrs_mut(&mut ldap.attrs, scope, &[]);
+                    for m in &mut ldap.attr_mappers {
+                        self.expand_string_mut(&mut m.ldap_attr, scope, &[]);
+                        self.expand_string_mut(&mut m.user_attr, scope, &[]);
+                    }
+                    if let Some(sg) = &mut ldap.sync_groups {
+                        self.expand_attrs_mut(&mut sg.attrs, scope, &[]);
+                    }
+                }
+                RealmItem::AccessGate(ag) => {
+                    self.expand_attrs_mut(&mut ag.attrs, scope, &[]);
+                    for e in &mut ag.entries {
+                        self.expand_string_mut(&mut e.app_key, scope, &[]);
+                        if let Some(l) = &mut e.label {
+                            self.expand_string_mut(l, scope, &[]);
+                        }
+                        self.expand_attrs_mut(&mut e.options, scope, &[]);
+                    }
+                }
+                RealmItem::Idp(idp) => {
+                    for ii in &mut idp.items {
+                        match ii {
+                            IdpItem::Attr(a) => self.expand_expr_mut(&mut a.value, scope, &[]),
+                            IdpItem::MapClaim(mc) => {
+                                self.expand_expr_mut(&mut mc.expected, scope, &[]);
+                                self.expand_mapper_options_mut(&mut mc.options, scope);
+                            }
+                            IdpItem::Hcl(_) => {}
+                        }
+                    }
+                }
+                RealmItem::Let(_) | RealmItem::Hcl(_) | RealmItem::HclResource(_) => {}
+            }
         }
     }
 
-    pub(super) fn expand_realm_items_in_scope(
-        &mut self,
-        items: &[RealmItem],
-        scope: &LetScope,
-    ) -> Vec<RealmItem> {
-        items
-            .iter()
-            .map(|item| match item {
-                RealmItem::Let(l) => RealmItem::Let(l.clone()),
-                RealmItem::Attr(a) => RealmItem::Attr(Attr {
-                    path: a.path.clone(),
-                    op: a.op,
-                    value: self.expand_expr_in_scope(&a.value, scope, &[]),
-                    span: a.span,
-                }),
-                RealmItem::Tokens(b) => RealmItem::Tokens(self.expand_block_attrs(b, scope)),
-                RealmItem::Themes(b) => RealmItem::Themes(self.expand_block_attrs(b, scope)),
-                RealmItem::Roles(b) => RealmItem::Roles(self.expand_roles_block(b, scope)),
-                RealmItem::Group(g) => RealmItem::Group(self.expand_group_decl(g, scope)),
-                RealmItem::Client(c) => RealmItem::Client(ClientDecl {
-                    id: c.id.clone(),
-                    bases: c.bases.clone(),
-                    items: self.expand_client_items_in_scope(&c.items, scope),
-                    doc: c.doc.clone(),
-                    span: c.span,
-                }),
-                RealmItem::ClientScope(cs) => RealmItem::ClientScope(ClientScopeDecl {
-                    name: cs.name.clone(),
-                    items: self.expand_client_items_in_scope(&cs.items, scope),
-                    doc: cs.doc.clone(),
-                    span: cs.span,
-                }),
-                RealmItem::Flow(f) => RealmItem::Flow(FlowDecl {
-                    alias: f.alias.clone(),
-                    from_template: f.from_template.as_ref().map(|call| FlowTemplateCall {
-                        template: call.template.clone(),
-                        args: self.expand_call_args(&call.args, scope, &[]),
-                        span: call.span,
-                    }),
-                    steps: self.expand_flow_steps_in_scope(&f.steps, scope, &[]),
-                    doc: f.doc.clone(),
-                    span: f.span,
-                }),
-                RealmItem::FlowBindings(b) => {
-                    RealmItem::FlowBindings(self.expand_block_attrs(b, scope))
-                }
-                RealmItem::RequiredAction(ra) => RealmItem::RequiredAction(RequiredActionDecl {
-                    alias: ra.alias.clone(),
-                    attrs: self.expand_attrs_in_scope(&ra.attrs, scope, &[]),
-                    span: ra.span,
-                }),
-                RealmItem::Smtp(b) => RealmItem::Smtp(self.expand_block_attrs(b, scope)),
-                RealmItem::PasswordPolicy(b) => {
-                    RealmItem::PasswordPolicy(self.expand_block_attrs(b, scope))
-                }
-                RealmItem::OtpPolicy(b) => RealmItem::OtpPolicy(self.expand_block_attrs(b, scope)),
-                RealmItem::BruteForce(b) => {
-                    RealmItem::BruteForce(self.expand_block_attrs(b, scope))
-                }
-                RealmItem::WebAuthn {
-                    passwordless,
-                    block,
-                } => RealmItem::WebAuthn {
-                    passwordless: *passwordless,
-                    block: self.expand_block_attrs(block, scope),
-                },
-                RealmItem::Events(b) => RealmItem::Events(self.expand_block_attrs(b, scope)),
-                RealmItem::UserProfile(up) => RealmItem::UserProfile(UserProfileDecl {
-                    attrs: self.expand_attrs_in_scope(&up.attrs, scope, &[]),
-                    attributes: up
-                        .attributes
-                        .iter()
-                        .map(|a| self.expand_named_block(a, scope))
-                        .collect(),
-                    span: up.span,
-                }),
-                RealmItem::Localization(loc) => RealmItem::Localization(LocalizationDecl {
-                    attrs: self.expand_attrs_in_scope(&loc.attrs, scope, &[]),
-                    locales: loc
-                        .locales
-                        .iter()
-                        .map(|l| self.expand_named_block(l, scope))
-                        .collect(),
-                    span: loc.span,
-                }),
-                RealmItem::Organization(o) => {
-                    RealmItem::Organization(self.expand_named_block(o, scope))
-                }
-                RealmItem::Ldap(ldap) => RealmItem::Ldap(LdapDecl {
-                    name: ldap.name.clone(),
-                    attrs: self.expand_attrs_in_scope(&ldap.attrs, scope, &[]),
-                    attr_mappers: ldap
-                        .attr_mappers
-                        .iter()
-                        .map(|m| LdapAttrMap {
-                            ldap_attr: self.expand_string_in_scope(&m.ldap_attr, scope, &[]),
-                            user_attr: self.expand_string_in_scope(&m.user_attr, scope, &[]),
-                            span: m.span,
-                        })
-                        .collect(),
-                    sync_groups: ldap
-                        .sync_groups
-                        .as_ref()
-                        .map(|sg| self.expand_block_attrs(sg, scope)),
-                    span: ldap.span,
-                }),
-                RealmItem::User(u) => RealmItem::User(self.expand_named_block(u, scope)),
-                RealmItem::AccessGate(ag) => RealmItem::AccessGate(AccessGateDecl {
-                    attrs: self.expand_attrs_in_scope(&ag.attrs, scope, &[]),
-                    entries: ag
-                        .entries
-                        .iter()
-                        .map(|e| GateEntry {
-                            client: e.client.clone(),
-                            app_key: self.expand_string_in_scope(&e.app_key, scope, &[]),
-                            label: e
-                                .label
-                                .as_ref()
-                                .map(|l| self.expand_string_in_scope(l, scope, &[])),
-                            options: self.expand_attrs_in_scope(&e.options, scope, &[]),
-                            span: e.span,
-                        })
-                        .collect(),
-                    span: ag.span,
-                }),
-                RealmItem::Idp(idp) => RealmItem::Idp(IdpDecl {
-                    alias: idp.alias.clone(),
-                    origin: idp.origin.clone(),
-                    items: idp
-                        .items
-                        .iter()
-                        .map(|ii| match ii {
-                            IdpItem::Attr(a) => IdpItem::Attr(Attr {
-                                path: a.path.clone(),
-                                op: a.op,
-                                value: self.expand_expr_in_scope(&a.value, scope, &[]),
-                                span: a.span,
-                            }),
-                            IdpItem::MapClaim(mc) => IdpItem::MapClaim(IdpClaimMapperDecl {
-                                claim: mc.claim.clone(),
-                                expected: self.expand_expr_in_scope(&mc.expected, scope, &[]),
-                                target_group: mc.target_group.clone(),
-                                options: self.expand_mapper_options(&mc.options, scope),
-                                span: mc.span,
-                            }),
-                            IdpItem::Hcl(h) => IdpItem::Hcl(h.clone()),
-                        })
-                        .collect(),
-                    span: idp.span,
-                }),
-                RealmItem::Moved(m) => RealmItem::Moved(self.expand_migration(m, scope)),
-                RealmItem::Import(m) => RealmItem::Import(self.expand_migration(m, scope)),
-                RealmItem::Hcl(h) => RealmItem::Hcl(h.clone()),
-                RealmItem::HclResource(h) => RealmItem::HclResource(h.clone()),
-            })
-            .collect()
-    }
-
-    fn expand_roles_block(&mut self, block: &RolesBlock, scope: &LetScope) -> RolesBlock {
-        RolesBlock {
-            roles: block
-                .roles
-                .iter()
-                .map(|r| RoleEntry {
-                    name: r.name.clone(),
-                    description: r
-                        .description
-                        .as_ref()
-                        .map(|d| self.expand_string_in_scope(d, scope, &[])),
-                    composite: self.expand_role_expr_list(&r.composite, scope),
-                    span: r.span,
-                })
-                .collect(),
-            span: block.span,
+    fn expand_roles_block_mut(&mut self, block: &mut RolesBlock, scope: &LetScope) {
+        for r in &mut block.roles {
+            if let Some(d) = &mut r.description {
+                self.expand_string_mut(d, scope, &[]);
+            }
+            self.expand_role_expr_list_mut(&mut r.composite, scope);
         }
     }
 
-    fn expand_group_decl(&mut self, group: &GroupDecl, scope: &LetScope) -> GroupDecl {
-        GroupDecl {
-            name: group.name.clone(),
-            description: group
-                .description
-                .as_ref()
-                .map(|d| self.expand_expr_in_scope(d, scope, &[])),
-            doc: group.doc.clone(),
-            roles: self.expand_role_expr_list(&group.roles, scope),
-            children: group
-                .children
-                .iter()
-                .map(|c| self.expand_group_decl(c, scope))
-                .collect(),
-            hcl_blocks: group.hcl_blocks.clone(),
-            span: group.span,
+    fn expand_group_decl_mut(&mut self, group: &mut GroupDecl, scope: &LetScope) {
+        if let Some(d) = &mut group.description {
+            self.expand_expr_mut(d, scope, &[]);
+        }
+        self.expand_role_expr_list_mut(&mut group.roles, scope);
+        for child in &mut group.children {
+            self.expand_group_decl_mut(child, scope);
         }
     }
 
     /// Expand expressions in `roles = [...]` / `composite = [...]`, flattening a `let` list
     /// when referenced directly (e.g. `roles = [let.admin_roles]`).
-    fn expand_role_expr_list(
-        &mut self,
-        exprs: &[Spanned<Expr>],
-        scope: &LetScope,
-    ) -> Vec<Spanned<Expr>> {
+    fn expand_role_expr_list_mut(&mut self, exprs: &mut Vec<Spanned<Expr>>, scope: &LetScope) {
         let mut out = Vec::with_capacity(exprs.len());
-        for e in exprs {
-            let expanded = self.expand_expr_in_scope(e, scope, &[]);
-            if let Expr::List(items) = expanded.value {
+        for mut e in std::mem::take(exprs) {
+            self.expand_expr_mut(&mut e, scope, &[]);
+            if let Expr::List(items) = e.value {
                 out.extend(items);
             } else {
-                out.push(expanded);
+                out.push(e);
             }
         }
-        out
+        *exprs = out;
     }
 
-    pub(super) fn expand_client_items_in_scope(
-        &mut self,
-        items: &[ClientItem],
-        scope: &LetScope,
-    ) -> Vec<ClientItem> {
-        items
-            .iter()
-            .map(|item| match item {
-                ClientItem::Attr(a) => ClientItem::Attr(Attr {
-                    path: a.path.clone(),
-                    op: a.op,
-                    value: self.expand_expr_in_scope(&a.value, scope, &[]),
-                    span: a.span,
-                }),
-                ClientItem::Roles(b) => ClientItem::Roles(self.expand_roles_block(b, scope)),
+    pub(super) fn expand_client_items_mut(&mut self, items: &mut [ClientItem], scope: &LetScope) {
+        for item in items {
+            match item {
+                ClientItem::Attr(a) => self.expand_expr_mut(&mut a.value, scope, &[]),
+                ClientItem::Roles(b) => self.expand_roles_block_mut(b, scope),
                 ClientItem::Map(m) => {
-                    let src = match &m.source.value {
-                        ClientMapperSource::RealmRoles => ClientMapperSource::RealmRoles,
-                        ClientMapperSource::ClientRoles => ClientMapperSource::ClientRoles,
-                        ClientMapperSource::Groups => ClientMapperSource::Groups,
-                        ClientMapperSource::UserAttribute(s) => ClientMapperSource::UserAttribute(
-                            self.expand_string_in_scope(s, scope, &[]),
-                        ),
-                        ClientMapperSource::UserProperty(s) => ClientMapperSource::UserProperty(
-                            self.expand_string_in_scope(s, scope, &[]),
-                        ),
-                        ClientMapperSource::Hardcoded(s) => ClientMapperSource::Hardcoded(
-                            self.expand_string_in_scope(s, scope, &[]),
-                        ),
-                    };
-                    ClientItem::Map(ClientMapperDecl {
-                        source: Spanned::new(src, m.source.span),
-                        claim: m.claim.clone(),
-                        options: self.expand_mapper_options(&m.options, scope),
-                        span: m.span,
-                    })
+                    match &mut m.source.value {
+                        ClientMapperSource::UserAttribute(s)
+                        | ClientMapperSource::UserProperty(s)
+                        | ClientMapperSource::Hardcoded(s) => self.expand_string_mut(s, scope, &[]),
+                        ClientMapperSource::RealmRoles
+                        | ClientMapperSource::ClientRoles
+                        | ClientMapperSource::Groups => {}
+                    }
+                    self.expand_mapper_options_mut(&mut m.options, scope);
                 }
-                ClientItem::Authorization(authz) => ClientItem::Authorization(AuthorizationDecl {
-                    attrs: self.expand_attrs_in_scope(&authz.attrs, scope, &[]),
-                    resources: authz
+                ClientItem::Authorization(authz) => {
+                    self.expand_attrs_mut(&mut authz.attrs, scope, &[]);
+                    for b in authz
                         .resources
-                        .iter()
-                        .map(|r| self.expand_named_block(r, scope))
-                        .collect(),
-                    role_policies: authz
-                        .role_policies
-                        .iter()
-                        .map(|p| self.expand_named_block(p, scope))
-                        .collect(),
-                    permissions: authz
-                        .permissions
-                        .iter()
-                        .map(|p| self.expand_named_block(p, scope))
-                        .collect(),
-                    span: authz.span,
-                }),
-                ClientItem::Hcl(h) => ClientItem::Hcl(h.clone()),
-            })
-            .collect()
+                        .iter_mut()
+                        .chain(&mut authz.role_policies)
+                        .chain(&mut authz.permissions)
+                    {
+                        self.expand_attrs_mut(&mut b.attrs, scope, &[]);
+                    }
+                }
+                ClientItem::Hcl(_) => {}
+            }
+        }
     }
 
-    fn expand_mapper_options(
-        &mut self,
-        opts: &[MapperOption],
-        scope: &LetScope,
-    ) -> Vec<MapperOption> {
-        opts.iter()
-            .map(|o| match o {
-                MapperOption::Flag(f) => MapperOption::Flag(f.clone()),
-                MapperOption::Named { key, value } => MapperOption::Named {
-                    key: key.clone(),
-                    value: self.expand_expr_in_scope(value, scope, &[]),
-                },
-            })
-            .collect()
+    fn expand_mapper_options_mut(&mut self, opts: &mut [MapperOption], scope: &LetScope) {
+        for o in opts {
+            if let MapperOption::Named { value, .. } = o {
+                self.expand_expr_mut(value, scope, &[]);
+            }
+        }
     }
 
-    pub(super) fn expand_flow_steps_in_scope(
+    pub(super) fn expand_flow_steps_mut(
         &mut self,
-        steps: &[FlowStep],
+        steps: &mut [FlowStep],
         scope: &LetScope,
         flow_params: &[String],
-    ) -> Vec<FlowStep> {
-        steps
-            .iter()
-            .map(|step| match step {
+    ) {
+        for step in steps {
+            match step {
                 FlowStep::Subflow {
-                    requirement,
                     name,
                     steps: children,
-                    span,
-                } => FlowStep::Subflow {
-                    requirement: requirement.clone(),
-                    name: self.expand_string_in_scope(name, scope, flow_params),
-                    steps: self.expand_flow_steps_in_scope(children, scope, flow_params),
-                    span: *span,
-                },
-                FlowStep::Execution {
-                    requirement,
-                    authenticator,
-                    args,
-                    span,
-                } => FlowStep::Execution {
-                    requirement: requirement.clone(),
-                    authenticator: authenticator.clone(),
-                    args: self.expand_call_args(args, scope, flow_params),
-                    span: *span,
-                },
-            })
-            .collect()
+                    ..
+                } => {
+                    self.expand_string_mut(name, scope, flow_params);
+                    self.expand_flow_steps_mut(children, scope, flow_params);
+                }
+                FlowStep::Execution { args, .. } => {
+                    self.expand_call_args_mut(args, scope, flow_params);
+                }
+            }
+        }
     }
 
-    fn expand_call_args(
+    fn expand_call_args_mut(
         &mut self,
-        args: &[CallArg],
+        args: &mut [CallArg],
         scope: &LetScope,
         flow_params: &[String],
-    ) -> Vec<CallArg> {
-        args.iter()
-            .map(|a| CallArg {
-                name: a.name.clone(),
-                value: self.expand_expr_in_scope(&a.value, scope, flow_params),
-                span: a.span,
-            })
-            .collect()
+    ) {
+        for a in args {
+            self.expand_expr_mut(&mut a.value, scope, flow_params);
+        }
     }
 }

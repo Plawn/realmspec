@@ -124,29 +124,29 @@ impl LowerCtx {
         let mut parts: Vec<String> = Vec::new();
         for attr in &block.attrs {
             match PasswordPolicyAttr::from_path(&attr.path) {
-                Some(PasswordPolicyAttr::MinLength) => {
+                Some(
+                    kind @ (PasswordPolicyAttr::MinLength
+                    | PasswordPolicyAttr::UpperCase
+                    | PasswordPolicyAttr::LowerCase
+                    | PasswordPolicyAttr::Digits
+                    | PasswordPolicyAttr::SpecialChars
+                    | PasswordPolicyAttr::History
+                    | PasswordPolicyAttr::ExpireDays
+                    | PasswordPolicyAttr::HashIterations),
+                ) => {
+                    let kc_fn = match kind {
+                        PasswordPolicyAttr::MinLength => "length",
+                        PasswordPolicyAttr::UpperCase => "upperCase",
+                        PasswordPolicyAttr::LowerCase => "lowerCase",
+                        PasswordPolicyAttr::Digits => "digits",
+                        PasswordPolicyAttr::SpecialChars => "specialChars",
+                        PasswordPolicyAttr::History => "passwordHistory",
+                        PasswordPolicyAttr::ExpireDays => "forceExpiredPasswordChange",
+                        PasswordPolicyAttr::HashIterations => "hashIterations",
+                        _ => unreachable!(),
+                    };
                     if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("length({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::UpperCase) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("upperCase({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::LowerCase) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("lowerCase({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::Digits) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("digits({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::SpecialChars) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("specialChars({n})"));
+                        parts.push(format!("{kc_fn}({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::NotUsername) => {
@@ -157,21 +157,6 @@ impl LowerCtx {
                 Some(PasswordPolicyAttr::NotEmail) => {
                     if self.expect_bool_val(&attr.value) == Some(true) {
                         parts.push("notEmail".to_string());
-                    }
-                }
-                Some(PasswordPolicyAttr::History) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("passwordHistory({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::ExpireDays) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("forceExpiredPasswordChange({n})"));
-                    }
-                }
-                Some(PasswordPolicyAttr::HashIterations) => {
-                    if let Some(n) = self.expect_int_val(&attr.value) {
-                        parts.push(format!("hashIterations({n})"));
                     }
                 }
                 Some(PasswordPolicyAttr::HashAlgorithm) => {
@@ -186,10 +171,10 @@ impl LowerCtx {
                 }
             }
         }
-        if !parts.is_empty() {
-            if let Some(realm) = self.program.realms.get_mut(realm_name) {
-                realm.password_policy = Some(parts.join(" and "));
-            }
+        if !parts.is_empty()
+            && let Some(realm) = self.program.realms.get_mut(realm_name)
+        {
+            realm.password_policy = Some(parts.join(" and "));
         }
     }
 
@@ -320,13 +305,7 @@ impl LowerCtx {
                             "authenticator_attachment",
                             &["platform", "cross-platform", "not-specified"],
                         )
-                        .map(|v| {
-                            if v == "not-specified" {
-                                "not specified".to_string()
-                            } else {
-                                v
-                            }
-                        });
+                        .map(normalize_not_specified);
                 }
                 Some(WebAuthnAttr::RequireResidentKey) => {
                     wa.require_resident_key = self
@@ -335,13 +314,7 @@ impl LowerCtx {
                             "require_resident_key",
                             &["Yes", "No", "not-specified"],
                         )
-                        .map(|v| {
-                            if v == "not-specified" {
-                                "not specified".to_string()
-                            } else {
-                                v
-                            }
-                        });
+                        .map(normalize_not_specified);
                 }
                 Some(WebAuthnAttr::UserVerification) => {
                     wa.user_verification_requirement = self.expect_enum_val(
@@ -465,14 +438,10 @@ impl LowerCtx {
         for attr in &decl.attrs {
             match LocalizationAttr::from_path(&attr.path) {
                 Some(LocalizationAttr::DefaultLocale) => {
-                    if let Some(s) = self.expect_string_val(&attr.value) {
-                        default_locale = s;
-                    }
+                    self.set_str(&mut default_locale, &attr.value)
                 }
                 Some(LocalizationAttr::SupportedLocales) => {
-                    if let Some(l) = self.expect_string_list(&attr.value) {
-                        supported_locales = l;
-                    }
+                    self.set_str_list(&mut supported_locales, &attr.value)
                 }
                 None => self.warn_unknown_attr(&attr.path, "localization", LocalizationAttr::SPECS),
             }
@@ -500,5 +469,13 @@ impl LowerCtx {
                 messages,
             });
         }
+    }
+}
+
+fn normalize_not_specified(v: String) -> String {
+    if v == "not-specified" {
+        "not specified".to_string()
+    } else {
+        v
     }
 }

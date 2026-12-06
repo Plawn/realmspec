@@ -4,61 +4,26 @@
 use std::collections::BTreeSet;
 
 use realmspec_hir::catalogue::{AUTHENTICATORS, AuthenticatorSpec};
+use realmspec_hir::{AttrType, Realm, VarType, lookup_attr_doc};
 
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
 
 /// Built-in Keycloak client roles for `builtin.<client>.<role>` completion.
+#[rustfmt::skip]
 pub(crate) const BUILTIN_CLIENTS: &[(&str, &str, &[&str])] = &[
-    (
-        "realm-management",
-        "Keycloak realm administration built-in client",
-        &[
-            "realm-admin",
-            "manage-realm",
-            "view-realm",
-            "manage-users",
-            "view-users",
-            "query-users",
-            "manage-clients",
-            "view-clients",
-            "query-clients",
-            "create-client",
-            "manage-events",
-            "view-events",
-            "manage-identity-providers",
-            "view-identity-providers",
-            "manage-authorization",
-            "view-authorization",
-            "impersonation",
-            "query-groups",
-            "query-realms",
-        ],
-    ),
-    (
-        "account",
-        "Keycloak Account Console built-in client",
-        &[
-            "manage-account",
-            "manage-account-links",
-            "view-profile",
-            "delete-account",
-            "view-applications",
-            "view-consent",
-            "manage-consent",
-            "view-groups",
-        ],
-    ),
-    (
-        "broker",
-        "Keycloak Identity Broker built-in client",
-        &["read-token"],
-    ),
-    (
-        "security-admin-console",
-        "Keycloak Admin Console built-in client",
-        &["admin"],
-    ),
+    ("realm-management", "Keycloak realm administration built-in client", &[
+        "realm-admin", "manage-realm", "view-realm", "manage-users", "view-users",
+        "query-users", "manage-clients", "view-clients", "query-clients", "create-client",
+        "manage-events", "view-events", "manage-identity-providers", "view-identity-providers",
+        "manage-authorization", "view-authorization", "impersonation", "query-groups", "query-realms",
+    ]),
+    ("account", "Keycloak Account Console built-in client", &[
+        "manage-account", "manage-account-links", "view-profile", "delete-account",
+        "view-applications", "view-consent", "manage-consent", "view-groups",
+    ]),
+    ("broker", "Keycloak Identity Broker built-in client", &["read-token"]),
+    ("security-admin-console", "Keycloak Admin Console built-in client", &["admin"]),
 ];
 
 /// Handle completion after a dotted qualifier (works both immediately after `.` and mid-word).
@@ -106,7 +71,6 @@ pub(crate) fn complete_dotted_path(
                 return false;
             }
             let mut seen = BTreeSet::new();
-            // Prioritize the enclosing client's own ID when inside a client block.
             if let Some(cid) = env.ctx.enclosing_client.as_deref() {
                 seen.insert(cid.to_string());
                 out.add(
@@ -153,7 +117,6 @@ pub(crate) fn complete_dotted_path(
                 .trim_start()
                 .starts_with("idp ");
             for r in env.program.realms.values() {
-                // Deprioritize the enclosing realm when writing `idp from realm.`
                 let is_self = env.ctx.enclosing_realm.as_deref() == Some(r.name.as_str());
                 let tier = if in_idp_from && is_self { 2 } else { 0 };
                 out.simple(
@@ -213,60 +176,26 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        ["realm", rname, "group"] => {
+        ["realm", rname, "group", rest @ ..] => {
             let Some(r) = env.program.realms.get(*rname) else {
                 return false;
             };
-            for g in r.groups.values() {
-                let dotted = g.path.replace('/', ".");
-                if is_already_in_list(env, &format!("realm.{rname}.group.{dotted}")) {
-                    continue;
-                }
-                out.simple(
-                    dotted,
-                    CompletionItemKind::STRUCT,
-                    0,
-                    Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                    None,
-                );
-            }
-            true
-        }
-
-        // Nested cross-realm group prefix: `realm.<r>.group.<parent>.<child>`
-        ["realm", rname, "group", rest @ ..] if !rest.is_empty() => {
-            let Some(r) = env.program.realms.get(*rname) else {
-                return false;
-            };
-            let prefix = format!("{}.", rest.join("."));
-            for g in r.groups.values() {
-                let dotted = g.path.replace('/', ".");
-                if let Some(sub) = dotted.strip_prefix(&prefix) {
-                    out.simple(
-                        sub,
-                        CompletionItemKind::STRUCT,
-                        0,
-                        Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                        None,
-                    );
-                }
-            }
+            complete_groups_in_realms(env, &[r], rest, Some(*rname), out);
             true
         }
 
         ["role"] => {
             for r in &env.target_realms {
                 for role in r.roles.values() {
-                    if is_already_in_list(env, &format!("role.{}", role.name)) {
-                        continue;
+                    if !is_already_in_list(env, &format!("role.{}", role.name)) {
+                        out.simple(
+                            role.name.as_str(),
+                            CompletionItemKind::ENUM_MEMBER,
+                            0,
+                            Some(format!("realm `{}` role", r.name)),
+                            role.description.clone(),
+                        );
                     }
-                    out.simple(
-                        role.name.as_str(),
-                        CompletionItemKind::ENUM_MEMBER,
-                        0,
-                        Some(format!("realm `{}` role", r.name)),
-                        role.description.clone(),
-                    );
                 }
             }
             true
@@ -322,58 +251,23 @@ pub(crate) fn complete_dotted_path(
             for r in &env.target_realms {
                 if let Some(c) = r.clients.get(*cid) {
                     for role in c.roles.values() {
-                        if is_already_in_list(env, &format!("client.{cid}.role.{}", role.name)) {
-                            continue;
+                        if !is_already_in_list(env, &format!("client.{cid}.role.{}", role.name)) {
+                            out.simple(
+                                role.name.as_str(),
+                                CompletionItemKind::ENUM_MEMBER,
+                                0,
+                                Some(format!("client `{cid}` role in `{}`", r.name)),
+                                role.description.clone(),
+                            );
                         }
-                        out.simple(
-                            role.name.as_str(),
-                            CompletionItemKind::ENUM_MEMBER,
-                            0,
-                            Some(format!("client `{cid}` role in `{}`", r.name)),
-                            role.description.clone(),
-                        );
                     }
                 }
             }
             true
         }
 
-        ["group"] => {
-            for r in &env.target_realms {
-                for g in r.groups.values() {
-                    let dotted = g.path.replace('/', ".");
-                    if is_already_in_list(env, &format!("group.{dotted}")) {
-                        continue;
-                    }
-                    out.simple(
-                        dotted,
-                        CompletionItemKind::STRUCT,
-                        0,
-                        Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                        None,
-                    );
-                }
-            }
-            true
-        }
-
-        // Nested local group prefix: `group.<parent>.<child>`
-        ["group", rest @ ..] if !rest.is_empty() => {
-            let prefix = format!("{}.", rest.join("."));
-            for r in &env.target_realms {
-                for g in r.groups.values() {
-                    let dotted = g.path.replace('/', ".");
-                    if let Some(sub) = dotted.strip_prefix(&prefix) {
-                        out.simple(
-                            sub,
-                            CompletionItemKind::STRUCT,
-                            0,
-                            Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                            None,
-                        );
-                    }
-                }
-            }
+        ["group", rest @ ..] => {
+            complete_groups_in_realms(env, &env.target_realms, rest, None, out);
             true
         }
 
@@ -411,16 +305,15 @@ pub(crate) fn complete_dotted_path(
             for &(cid, doc, roles) in BUILTIN_CLIENTS {
                 if cid == *client_id {
                     for &role in roles {
-                        if is_already_in_list(env, &format!("builtin.{cid}.{role}")) {
-                            continue;
+                        if !is_already_in_list(env, &format!("builtin.{cid}.{role}")) {
+                            out.simple(
+                                role,
+                                CompletionItemKind::ENUM_MEMBER,
+                                if role == "realm-admin" { 0 } else { 1 },
+                                Some(format!("built-in `{cid}` role")),
+                                Some(doc.to_string()),
+                            );
                         }
-                        out.simple(
-                            role,
-                            CompletionItemKind::ENUM_MEMBER,
-                            if role == "realm-admin" { 0 } else { 1 },
-                            Some(format!("built-in `{cid}` role")),
-                            Some(doc.to_string()),
-                        );
                     }
                     return true;
                 }
@@ -428,7 +321,6 @@ pub(crate) fn complete_dotted_path(
             false
         }
 
-        // `extern.<cursor>` -> `idp`
         ["extern"] => {
             out.add(
                 "idp",
@@ -442,7 +334,6 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        // `extern.idp.<cursor>` -> declared `extern idp` contracts
         ["extern", "idp"] => {
             for ext in env.program.extern_idps.values() {
                 out.simple(
@@ -456,10 +347,12 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        // `extern.idp.<ext>.<cursor>` -> `group`
         ["extern", "idp", ext_name] => {
-            if let Some(ext_idp) = env.program.extern_idps.get(*ext_name)
-                && !ext_idp.groups.is_empty()
+            if env
+                .program
+                .extern_idps
+                .get(*ext_name)
+                .is_some_and(|e| !e.groups.is_empty())
             {
                 out.add(
                     "group",
@@ -475,7 +368,6 @@ pub(crate) fn complete_dotted_path(
             false
         }
 
-        // `extern.idp.<ext>.group.<cursor>` -> groups declared on `extern idp <ext>`
         ["extern", "idp", ext_name, "group"] => {
             let Some(ext) = env.program.extern_idps.get(*ext_name) else {
                 return false;
@@ -492,7 +384,6 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        // `idp.<cursor>` -> IdPs declared in current realm (e.g. `auth.idp_redirector(default_provider = idp.<alias>)`)
         ["idp"] => {
             for r in &env.target_realms {
                 for idp in r.idps.values() {
@@ -517,44 +408,40 @@ pub(crate) fn complete_dotted_path(
             true
         }
 
-        // `resource.<cursor>` -> authorization resources on enclosing client
         ["resource"] => {
-            if let Some(authz) = super::values::enclosing_client_authz(env) {
-                for r in &authz.resources {
-                    let full = format!("resource.{}", r.name);
-                    if !is_already_in_list(env, &full) {
-                        out.simple(
-                            &r.name,
-                            CompletionItemKind::PROPERTY,
-                            0,
-                            Some("authorization resource".into()),
-                            None,
-                        );
-                    }
+            let Some(authz) = super::values::enclosing_client_authz(env) else {
+                return false;
+            };
+            for r in &authz.resources {
+                if !is_already_in_list(env, &format!("resource.{}", r.name)) {
+                    out.simple(
+                        &r.name,
+                        CompletionItemKind::PROPERTY,
+                        0,
+                        Some("authorization resource".into()),
+                        None,
+                    );
                 }
-                return true;
             }
-            false
+            true
         }
 
-        // `policy.<cursor>` -> authorization role_policies on enclosing client
         ["policy"] => {
-            if let Some(authz) = super::values::enclosing_client_authz(env) {
-                for p in &authz.role_policies {
-                    let full = format!("policy.{}", p.name);
-                    if !is_already_in_list(env, &full) {
-                        out.simple(
-                            &p.name,
-                            CompletionItemKind::INTERFACE,
-                            0,
-                            Some("authorization role_policy".into()),
-                            None,
-                        );
-                    }
+            let Some(authz) = super::values::enclosing_client_authz(env) else {
+                return false;
+            };
+            for p in &authz.role_policies {
+                if !is_already_in_list(env, &format!("policy.{}", p.name)) {
+                    out.simple(
+                        &p.name,
+                        CompletionItemKind::INTERFACE,
+                        0,
+                        Some("authorization role_policy".into()),
+                        None,
+                    );
                 }
-                return true;
             }
-            false
+            true
         }
 
         // `<extern_claim>.<cursor>` -> typed enum values on an `extern claim`
@@ -565,25 +452,65 @@ pub(crate) fn complete_dotted_path(
                 .as_deref()
                 .and_then(|e| env.program.extern_idps.get(e))
                 .and_then(|e| e.claims.get(*alias));
-            let ext = idp_ext.or_else(|| env.program.extern_claims.get(*alias));
-            if let Some(ext) = ext
-                && !ext.values.is_empty()
-            {
-                for v in ext.values.values() {
-                    out.simple(
-                        &v.name,
-                        CompletionItemKind::ENUM_MEMBER,
-                        0,
-                        Some(format!("\"{}\"", v.wire_value)),
-                        v.doc.clone(),
-                    );
-                }
-                return true;
+            let Some(ext) = idp_ext.or_else(|| env.program.extern_claims.get(*alias)) else {
+                return false;
+            };
+            if ext.values.is_empty() {
+                return false;
             }
-            false
+            for v in ext.values.values() {
+                out.simple(
+                    &v.name,
+                    CompletionItemKind::ENUM_MEMBER,
+                    0,
+                    Some(format!("\"{}\"", v.wire_value)),
+                    v.doc.clone(),
+                );
+            }
+            true
         }
 
         _ => false,
+    }
+}
+
+fn complete_groups_in_realms(
+    env: &CompletionEnv<'_>,
+    realms: &[&Realm],
+    rest: &[&str],
+    cross_realm: Option<&str>,
+    out: &mut CompletionList,
+) {
+    let prefix = (!rest.is_empty()).then(|| format!("{}.", rest.join(".")));
+    for r in realms {
+        for g in r.groups.values() {
+            let dotted = g.path.replace('/', ".");
+            if let Some(pfx) = prefix.as_deref() {
+                if let Some(sub) = dotted.strip_prefix(pfx) {
+                    out.simple(
+                        sub,
+                        CompletionItemKind::STRUCT,
+                        0,
+                        Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                        None,
+                    );
+                }
+            } else {
+                let full = match cross_realm {
+                    Some(rn) => format!("realm.{rn}.group.{dotted}"),
+                    None => format!("group.{dotted}"),
+                };
+                if !is_already_in_list(env, &full) {
+                    out.simple(
+                        dotted,
+                        CompletionItemKind::STRUCT,
+                        0,
+                        Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                        None,
+                    );
+                }
+            }
+        }
     }
 }
 
@@ -617,18 +544,22 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
         .ctx
         .assign_rhs
         .as_ref()
-        .map(|a| expected_var_category(env.effective_block, &a.attr));
+        .and_then(|a| {
+            env.effective_block
+                .and_then(|b| lookup_attr_doc(b, &a.attr))
+        })
+        .map(|s| s.ty);
 
     for v in env.program.variables.values() {
         let tier = match expected {
-            Some(VarCategory::Secret) => {
+            Some(AttrType::Secret) => {
                 if v.var_type.is_secret() || (v.var_type.is_map() && v.var_type.is_sensitive()) {
                     0
                 } else {
                     2
                 }
             }
-            Some(VarCategory::SecretMap) => {
+            Some(AttrType::SecretMap) => {
                 if v.var_type.is_map() && v.var_type.is_sensitive() {
                     0
                 } else if v.var_type.is_map() {
@@ -637,29 +568,29 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
                     2
                 }
             }
-            Some(VarCategory::Bool) => {
-                if matches!(v.var_type, realmspec_hir::VarType::Bool) {
+            Some(AttrType::Bool | AttrType::BoolExpr) => {
+                if matches!(v.var_type, VarType::Bool) {
                     0
                 } else {
                     2
                 }
             }
-            Some(VarCategory::Url) => {
-                if matches!(v.var_type, realmspec_hir::VarType::Url) {
+            Some(AttrType::Url) => {
+                if matches!(v.var_type, VarType::Url) {
                     0
                 } else {
                     1
                 }
             }
-            Some(VarCategory::Email) => {
-                if matches!(v.var_type, realmspec_hir::VarType::Email) {
+            Some(AttrType::Email) => {
+                if matches!(v.var_type, VarType::Email) {
                     0
                 } else {
                     1
                 }
             }
-            Some(VarCategory::Duration) => {
-                if matches!(v.var_type, realmspec_hir::VarType::Duration) {
+            Some(AttrType::Duration(_)) => {
+                if matches!(v.var_type, VarType::Duration) {
                     0
                 } else {
                     2
@@ -674,45 +605,6 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
             Some(v.var_type.display_dsl()),
             v.description.clone(),
         );
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum VarCategory {
-    Secret,
-    SecretMap,
-    Bool,
-    Url,
-    Email,
-    Duration,
-    Any,
-}
-
-fn expected_var_category(block: Option<&str>, attr: &str) -> VarCategory {
-    match (block, attr) {
-        (_, "secret" | "password" | "bind_credential" | "initial_password") => VarCategory::Secret,
-        (_, "client_secrets") => VarCategory::SecretMap,
-        (_, "enforced" | "when" | "enabled") => VarCategory::Bool,
-        (
-            _,
-            "url" | "issuer" | "root_url" | "base_url" | "admin_url" | "acs_url" | "sso_url"
-            | "slo_url",
-        ) => VarCategory::Url,
-        (Some("themes"), "email") => VarCategory::Any,
-        (_, "from" | "reply_to" | "email") => VarCategory::Email,
-        (
-            _,
-            "access"
-            | "session_idle"
-            | "session_max"
-            | "period"
-            | "expiration"
-            | "wait_increment"
-            | "max_wait"
-            | "min_quick_login_wait"
-            | "failure_reset_time",
-        ) => VarCategory::Duration,
-        _ => VarCategory::Any,
     }
 }
 

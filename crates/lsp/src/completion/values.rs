@@ -1,63 +1,34 @@
 //! Attribute RHS value completions and targeted string-enum completions.
 
 use realmspec_hir::catalogue::BUILTIN_OIDC_SCOPES;
-use realmspec_hir::{SymbolKind, VarType};
+use realmspec_hir::{AttrType, Realm, SymbolKind, VarType, lookup_attr_doc};
 
 use super::cursor::AssignRhsContext;
 use super::paths::{client_kind_label, complete_let_names, complete_var_names};
-use super::schema_meta::{duration_presets_for_attr, enum_values_for_attr, is_bool_attr};
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
 
+#[rustfmt::skip]
 const REQUIRED_ACTION_ALIASES: &[(&str, &str)] = &[
     ("CONFIGURE_TOTP", "Prompt user to configure TOTP/HOTP 2FA"),
     ("VERIFY_EMAIL", "Prompt user to verify their email address"),
     ("UPDATE_PASSWORD", "Prompt user to set a new password"),
-    (
-        "UPDATE_PROFILE",
-        "Prompt user to review/update profile fields",
-    ),
-    (
-        "TERMS_AND_CONDITIONS",
-        "Require user to accept terms and conditions",
-    ),
-    (
-        "webauthn-register",
-        "Prompt user to register a WebAuthn 2FA security key",
-    ),
-    (
-        "webauthn-register-passwordless",
-        "Prompt user to register a passwordless WebAuthn passkey",
-    ),
-    (
-        "VERIFY_PROFILE",
-        "Verify user profile against User Profile schema",
-    ),
+    ("UPDATE_PROFILE", "Prompt user to review/update profile fields"),
+    ("TERMS_AND_CONDITIONS", "Require user to accept terms and conditions"),
+    ("webauthn-register", "Prompt user to register a WebAuthn 2FA security key"),
+    ("webauthn-register-passwordless", "Prompt user to register a passwordless WebAuthn passkey"),
+    ("VERIFY_PROFILE", "Verify user profile against User Profile schema"),
     ("delete_account", "Allow user to delete their account"),
     ("update_user_locale", "Prompt user to pick preferred locale"),
 ];
 
+#[rustfmt::skip]
 const KEYCLOAK_EVENT_TYPES: &[&str] = &[
-    "LOGIN",
-    "LOGIN_ERROR",
-    "LOGOUT",
-    "LOGOUT_ERROR",
-    "REGISTER",
-    "REGISTER_ERROR",
-    "CODE_TO_TOKEN",
-    "CODE_TO_TOKEN_ERROR",
-    "REFRESH_TOKEN",
-    "REFRESH_TOKEN_ERROR",
-    "CLIENT_LOGIN",
-    "CLIENT_LOGIN_ERROR",
-    "UPDATE_PASSWORD",
-    "UPDATE_EMAIL",
-    "UPDATE_TOTP",
-    "REMOVE_TOTP",
-    "VERIFY_EMAIL",
-    "RESET_PASSWORD",
-    "IDENTITY_PROVIDER_LOGIN",
-    "IDENTITY_PROVIDER_FIRST_LOGIN",
+    "LOGIN", "LOGIN_ERROR", "LOGOUT", "LOGOUT_ERROR", "REGISTER", "REGISTER_ERROR",
+    "CODE_TO_TOKEN", "CODE_TO_TOKEN_ERROR", "REFRESH_TOKEN", "REFRESH_TOKEN_ERROR",
+    "CLIENT_LOGIN", "CLIENT_LOGIN_ERROR", "UPDATE_PASSWORD", "UPDATE_EMAIL",
+    "UPDATE_TOTP", "REMOVE_TOTP", "VERIFY_EMAIL", "RESET_PASSWORD",
+    "IDENTITY_PROVIDER_LOGIN", "IDENTITY_PROVIDER_FIRST_LOGIN",
 ];
 
 /// Targeted completions inside quoted strings (returns nothing for free-form strings like `host = "..."`).
@@ -94,7 +65,6 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
     }
 
     let trimmed = env.ctx.line_prefix.trim_start();
-
     if is_in_required_action_name(trimmed) {
         for &(alias, doc) in REQUIRED_ACTION_ALIASES {
             out.simple(
@@ -197,222 +167,64 @@ pub(crate) fn complete_assign_rhs(
     let block = env.effective_block;
     let attr = rhs.attr.as_str();
 
-    if matches!(attr, "default_scopes" | "optional_scopes") {
-        complete_scope_values(env, rhs, out);
-        return;
-    }
-
-    if block == Some("permission") && attr == "resources" {
-        if let Some(authz) = enclosing_client_authz(env) {
-            for r in &authz.resources {
-                let full = format!("resource.{}", r.name);
-                if !rhs.existing_list_items.contains(&full) {
-                    out.simple(
-                        full,
-                        CompletionItemKind::PROPERTY,
-                        0,
-                        Some("authorization resource".into()),
-                        None,
-                    );
+    // Context-specific authorization lists inside `permission` / `resource`
+    if let Some(authz) = enclosing_client_authz(env) {
+        match (block, attr) {
+            (Some("permission"), "resources") => {
+                for r in &authz.resources {
+                    let full = format!("resource.{}", r.name);
+                    if !rhs.existing_list_items.contains(&full) {
+                        out.simple(
+                            full,
+                            CompletionItemKind::PROPERTY,
+                            0,
+                            Some("authorization resource".into()),
+                            None,
+                        );
+                    }
                 }
+                return;
             }
-        }
-        return;
-    }
-
-    if block == Some("permission") && attr == "policies" {
-        if let Some(authz) = enclosing_client_authz(env) {
-            for p in &authz.role_policies {
-                let full = format!("policy.{}", p.name);
-                if !rhs.existing_list_items.contains(&full) {
-                    out.simple(
-                        full,
-                        CompletionItemKind::INTERFACE,
-                        0,
-                        Some("authorization role_policy".into()),
-                        None,
-                    );
+            (Some("permission"), "policies") => {
+                for p in &authz.role_policies {
+                    let full = format!("policy.{}", p.name);
+                    if !rhs.existing_list_items.contains(&full) {
+                        out.simple(
+                            full,
+                            CompletionItemKind::INTERFACE,
+                            0,
+                            Some("authorization role_policy".into()),
+                            None,
+                        );
+                    }
                 }
+                return;
             }
-        }
-        return;
-    }
-
-    if matches!(block, Some("permission" | "resource")) && attr == "scopes" {
-        if let Some(authz) = enclosing_client_authz(env) {
-            for s in &authz.scopes {
-                if !rhs.existing_list_items.contains(s) {
-                    out.simple(
-                        s,
-                        CompletionItemKind::CONSTANT,
-                        0,
-                        Some("authorization scope".into()),
-                        None,
-                    );
+            (Some("permission" | "resource"), "scopes") => {
+                for s in &authz.scopes {
+                    if !rhs.existing_list_items.contains(s) {
+                        out.simple(
+                            s,
+                            CompletionItemKind::CONSTANT,
+                            0,
+                            Some("authorization scope".into()),
+                            None,
+                        );
+                    }
                 }
+                return;
             }
+            _ => {}
         }
-        return;
     }
 
-    if matches!(
-        attr,
-        "roles" | "default_roles" | "service_account_roles" | "scope_mappings" | "composite"
-    ) {
+    // Special `composite` inside `role_body` (no AttrSpec table)
+    if attr == "composite" {
         complete_role_ref_values(env, rhs, out);
         return;
     }
 
-    if matches!(attr, "groups" | "default_groups") {
-        for r in &env.target_realms {
-            for g in r.groups.values() {
-                let full = format!("group.{}", g.path.replace('/', "."));
-                if !rhs.existing_list_items.contains(&full) {
-                    out.simple(
-                        full,
-                        CompletionItemKind::STRUCT,
-                        0,
-                        Some(format!("group `/{}` in `{}`", g.path, r.name)),
-                        None,
-                    );
-                }
-            }
-        }
-        return;
-    }
-
-    if attr == "allow_from_source_groups" {
-        complete_source_group_values(env, rhs, out);
-        return;
-    }
-
-    if attr == "broker_client" {
-        complete_broker_client_values(env, out);
-        return;
-    }
-
-    if attr == "audience" {
-        if matches!(block, Some("client" | "template_client")) {
-            out.add(
-                "self",
-                CompletionItemKind::KEYWORD,
-                0,
-                Some("Audience equal to this client's own ID".into()),
-                Some(
-                    "Adds an audience protocol mapper targeting this client's own `client_id`."
-                        .into(),
-                ),
-                None,
-                true,
-            );
-        }
-        for r in &env.target_realms {
-            for c in r.clients.values() {
-                if env.ctx.enclosing_client.as_deref() == Some(c.id.as_str()) {
-                    continue;
-                }
-                let kind_label = client_kind_label(c.is_broker, c.public);
-                out.simple(
-                    format!("client.{}", c.id),
-                    CompletionItemKind::CLASS,
-                    1,
-                    Some(format!("{kind_label} client in `{}`", r.name)),
-                    c.name.clone(),
-                );
-            }
-        }
-        return;
-    }
-
-    if attr == "browser_flow" || attr == "first_broker_login_flow" || block == Some("flow_bindings")
-    {
-        for r in &env.target_realms {
-            for f in r.flows.values() {
-                out.simple(
-                    format!("flow.{}", f.alias),
-                    CompletionItemKind::FUNCTION,
-                    0,
-                    Some(format!("flow in `{}`", r.name)),
-                    f.description.clone(),
-                );
-            }
-        }
-        if matches!(attr, "first_broker_login_flow" | "first_broker_login") {
-            out.simple(
-                "\"first broker login\"",
-                CompletionItemKind::VALUE,
-                1,
-                Some("built-in Keycloak flow".into()),
-                Some("Default Keycloak first broker login flow.".into()),
-            );
-        }
-        return;
-    }
-
-    if block == Some("access_gate") && attr == "flow_template" {
-        for sym in &env.program.symbols.symbols {
-            if sym.kind == SymbolKind::FlowTemplate {
-                let short = sym
-                    .qualified_name
-                    .rsplit('.')
-                    .next()
-                    .unwrap_or(&sym.qualified_name);
-                out.simple(
-                    short,
-                    CompletionItemKind::FUNCTION,
-                    0,
-                    Some("flow template".into()),
-                    sym.doc.clone(),
-                );
-            }
-        }
-        return;
-    }
-
-    if attr == "client_secrets" {
-        for v in env.program.variables.values() {
-            if v.var_type.is_map() {
-                let tier = if v.var_type.is_sensitive() { 0 } else { 1 };
-                out.add(
-                    format!("var.{}", v.name),
-                    CompletionItemKind::VARIABLE,
-                    tier,
-                    Some(v.var_type.display_dsl()),
-                    v.description.clone(),
-                    None,
-                    v.var_type.is_sensitive(),
-                );
-            }
-        }
-        return;
-    }
-
-    if matches!(
-        attr,
-        "secret" | "password" | "bind_credential" | "initial_password"
-    ) {
-        complete_secret_values(env, block, attr, out);
-        return;
-    }
-
-    if let Some(enum_items) = enum_values_for_attr(block, attr) {
-        for (idx, &(val, doc)) in enum_items.iter().enumerate() {
-            if rhs.in_list && rhs.existing_list_items.contains(val) {
-                continue;
-            }
-            out.add(
-                val,
-                CompletionItemKind::ENUM_MEMBER,
-                0,
-                Some(format!("{attr} value")),
-                Some(doc.into()),
-                None,
-                idx == 0 && !rhs.in_list,
-            );
-        }
-        return;
-    }
-
+    // Special theme / `all_group` `none` keyword completions
     if matches!(
         (block, attr),
         (Some("realm" | "template_realm" | "template"), "theme")
@@ -443,49 +255,190 @@ pub(crate) fn complete_assign_rhs(
         return;
     }
 
-    if is_bool_attr(block, attr) {
-        for v in env.program.variables.values() {
-            if matches!(v.var_type, VarType::Bool) {
-                out.simple(
-                    format!("var.{}", v.name),
-                    CompletionItemKind::VARIABLE,
+    let ty = block
+        .and_then(|b| lookup_attr_doc(b, attr))
+        .map(|s| s.ty)
+        .unwrap_or(AttrType::String);
+
+    match ty {
+        AttrType::ScopeList => complete_scope_values(env, rhs, out),
+        AttrType::RoleList => complete_role_ref_values(env, rhs, out),
+        AttrType::GroupList if attr == "allow_from_source_groups" => {
+            complete_source_group_values(env, rhs, out)
+        }
+        AttrType::GroupList => {
+            for r in &env.target_realms {
+                for g in r.groups.values() {
+                    let full = format!("group.{}", g.path.replace('/', "."));
+                    if !rhs.existing_list_items.contains(&full) {
+                        out.simple(
+                            full,
+                            CompletionItemKind::STRUCT,
+                            0,
+                            Some(format!("group `/{}` in `{}`", g.path, r.name)),
+                            None,
+                        );
+                    }
+                }
+            }
+        }
+        AttrType::BrokerClient => complete_broker_client_values(env, out),
+        AttrType::Audience => {
+            if matches!(block, Some("client" | "template_client")) {
+                out.add(
+                    "self",
+                    CompletionItemKind::KEYWORD,
                     0,
-                    Some("bool variable".into()),
-                    v.description.clone(),
+                    Some("Audience equal to this client's own ID".into()),
+                    Some(
+                        "Adds an audience protocol mapper targeting this client's own `client_id`."
+                            .into(),
+                    ),
+                    None,
+                    true,
+                );
+            }
+            for r in &env.target_realms {
+                for c in r.clients.values() {
+                    if env.ctx.enclosing_client.as_deref() == Some(c.id.as_str()) {
+                        continue;
+                    }
+                    let kind_label = client_kind_label(c.is_broker, c.public);
+                    out.simple(
+                        format!("client.{}", c.id),
+                        CompletionItemKind::CLASS,
+                        1,
+                        Some(format!("{kind_label} client in `{}`", r.name)),
+                        c.name.clone(),
+                    );
+                }
+            }
+        }
+        AttrType::FlowRef => {
+            for r in &env.target_realms {
+                for f in r.flows.values() {
+                    out.simple(
+                        format!("flow.{}", f.alias),
+                        CompletionItemKind::FUNCTION,
+                        0,
+                        Some(format!("flow in `{}`", r.name)),
+                        f.description.clone(),
+                    );
+                }
+            }
+            if matches!(attr, "first_broker_login_flow" | "first_broker_login") {
+                out.simple(
+                    "\"first broker login\"",
+                    CompletionItemKind::VALUE,
+                    1,
+                    Some("built-in Keycloak flow".into()),
+                    Some("Default Keycloak first broker login flow.".into()),
                 );
             }
         }
-        for &b in &["true", "false"] {
-            out.simple(b, CompletionItemKind::VALUE, 1, Some("bool".into()), None);
+        AttrType::FlowTemplate => {
+            for sym in &env.program.symbols.symbols {
+                if sym.kind == SymbolKind::FlowTemplate {
+                    let short = sym
+                        .qualified_name
+                        .rsplit('.')
+                        .next()
+                        .unwrap_or(&sym.qualified_name);
+                    out.simple(
+                        short,
+                        CompletionItemKind::FUNCTION,
+                        0,
+                        Some("flow template".into()),
+                        sym.doc.clone(),
+                    );
+                }
+            }
         }
-        return;
-    }
-
-    if let Some(presets) = duration_presets_for_attr(block, attr) {
-        for v in env.program.variables.values() {
-            if matches!(v.var_type, VarType::Duration) {
-                out.simple(
-                    format!("var.{}", v.name),
-                    CompletionItemKind::VARIABLE,
+        AttrType::SecretMap => {
+            for v in env.program.variables.values() {
+                if v.var_type.is_map() {
+                    let tier = if v.var_type.is_sensitive() { 0 } else { 1 };
+                    out.add(
+                        format!("var.{}", v.name),
+                        CompletionItemKind::VARIABLE,
+                        tier,
+                        Some(v.var_type.display_dsl()),
+                        v.description.clone(),
+                        None,
+                        v.var_type.is_sensitive(),
+                    );
+                }
+            }
+        }
+        AttrType::Secret => complete_secret_values(env, block, attr, out),
+        AttrType::Enum(enum_items) => {
+            for (idx, &(val, doc)) in enum_items.iter().enumerate() {
+                if rhs.in_list && rhs.existing_list_items.contains(val) {
+                    continue;
+                }
+                out.add(
+                    val,
+                    CompletionItemKind::ENUM_MEMBER,
                     0,
-                    Some("duration variable".into()),
-                    v.description.clone(),
+                    Some(format!("{attr} value")),
+                    Some(doc.into()),
+                    None,
+                    idx == 0 && !rhs.in_list,
                 );
             }
         }
-        for &(dur, doc) in presets {
-            out.simple(
-                dur,
-                CompletionItemKind::VALUE,
-                1,
-                Some("duration".into()),
-                Some(doc.into()),
-            );
+        AttrType::Bool => {
+            for v in env.program.variables.values() {
+                if matches!(v.var_type, VarType::Bool) {
+                    out.simple(
+                        format!("var.{}", v.name),
+                        CompletionItemKind::VARIABLE,
+                        0,
+                        Some("bool variable".into()),
+                        v.description.clone(),
+                    );
+                }
+            }
+            for &b in &["true", "false"] {
+                out.simple(b, CompletionItemKind::VALUE, 1, Some("bool".into()), None);
+            }
         }
-        return;
+        AttrType::Duration(presets) => {
+            for v in env.program.variables.values() {
+                if matches!(v.var_type, VarType::Duration) {
+                    out.simple(
+                        format!("var.{}", v.name),
+                        CompletionItemKind::VARIABLE,
+                        0,
+                        Some("duration variable".into()),
+                        v.description.clone(),
+                    );
+                }
+            }
+            for &(dur, doc) in presets {
+                out.simple(
+                    dur,
+                    CompletionItemKind::VALUE,
+                    1,
+                    Some("duration".into()),
+                    Some(doc.into()),
+                );
+            }
+        }
+        other => complete_matching_vars_for_rhs(env, other, out),
     }
+}
 
-    complete_matching_vars_for_rhs(env, attr, out);
+fn source_realms_for_idp<'a>(env: &CompletionEnv<'a>) -> Vec<&'a Realm> {
+    if let Some(src) = env.ctx.enclosing_idp_realm_source.as_deref() {
+        env.program.realms.get(src).into_iter().collect()
+    } else {
+        env.program
+            .realms
+            .values()
+            .filter(|r| env.ctx.enclosing_realm.as_deref() != Some(r.name.as_str()))
+            .collect()
+    }
 }
 
 fn complete_scope_values(
@@ -615,17 +568,7 @@ fn complete_source_group_values(
     rhs: &AssignRhsContext,
     out: &mut CompletionList,
 ) {
-    let realms: Vec<_> = if let Some(src) = env.ctx.enclosing_idp_realm_source.as_deref() {
-        env.program.realms.get(src).into_iter().collect()
-    } else {
-        env.program
-            .realms
-            .values()
-            .filter(|r| env.ctx.enclosing_realm.as_deref() != Some(r.name.as_str()))
-            .collect()
-    };
-
-    for r in realms {
+    for r in source_realms_for_idp(env) {
         for g in r.groups.values() {
             let full = format!("realm.{}.group.{}", r.name, g.path.replace('/', "."));
             if !rhs.existing_list_items.contains(&full) {
@@ -642,17 +585,7 @@ fn complete_source_group_values(
 }
 
 fn complete_broker_client_values(env: &CompletionEnv<'_>, out: &mut CompletionList) {
-    let realms: Vec<_> = if let Some(src) = env.ctx.enclosing_idp_realm_source.as_deref() {
-        env.program.realms.get(src).into_iter().collect()
-    } else {
-        env.program
-            .realms
-            .values()
-            .filter(|r| env.ctx.enclosing_realm.as_deref() != Some(r.name.as_str()))
-            .collect()
-    };
-
-    for r in realms {
+    for r in source_realms_for_idp(env) {
         for c in r.clients.values() {
             let tier = if c.is_broker { 0 } else { 2 };
             let kind_label = client_kind_label(c.is_broker, c.public);
@@ -728,41 +661,32 @@ fn complete_secret_values(
     }
 }
 
-fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut CompletionList) {
+fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, ty: AttrType, out: &mut CompletionList) {
     for v in env.program.variables.values() {
-        let matches_ty = match attr {
-            "url" | "issuer" | "root_url" | "base_url" | "admin_url" | "acs_url" | "sso_url"
-            | "slo_url" => matches!(v.var_type, VarType::Url | VarType::String),
-            "from" | "reply_to" | "email" => matches!(v.var_type, VarType::Email | VarType::String),
-            "when" => !v.var_type.is_sensitive(),
-            "port"
-            | "priority"
-            | "gui_order"
-            | "min_length"
-            | "upper_case"
-            | "lower_case"
-            | "digits"
-            | "special_chars"
-            | "history"
-            | "expire_days"
-            | "hash_iterations"
-            | "look_ahead"
-            | "initial_counter"
-            | "max_failures"
-            | "quick_login_check_ms" => matches!(v.var_type, VarType::Number),
-            _ => matches!(v.var_type, VarType::String | VarType::Url | VarType::Email),
+        let (matches_ty, exact) = match ty {
+            AttrType::Url => (
+                matches!(v.var_type, VarType::Url | VarType::String),
+                matches!(v.var_type, VarType::Url),
+            ),
+            AttrType::Email => (
+                matches!(v.var_type, VarType::Email | VarType::String),
+                matches!(v.var_type, VarType::Email),
+            ),
+            AttrType::BoolExpr => (
+                !v.var_type.is_sensitive(),
+                matches!(v.var_type, VarType::Bool),
+            ),
+            AttrType::Int => (matches!(v.var_type, VarType::Number), false),
+            _ => (
+                matches!(v.var_type, VarType::String | VarType::Url | VarType::Email),
+                false,
+            ),
         };
         if matches_ty {
-            let tier = match (attr, &v.var_type) {
-                ("url" | "issuer", VarType::Url)
-                | ("from" | "email", VarType::Email)
-                | ("when", VarType::Bool) => 0,
-                _ => 1,
-            };
             out.simple(
                 format!("var.{}", v.name),
                 CompletionItemKind::VARIABLE,
-                tier,
+                if exact { 0 } else { 1 },
                 Some(v.var_type.display_dsl()),
                 v.description.clone(),
             );
@@ -797,11 +721,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, attr: &str, out: &mut
 fn active_string_interpolation(line_prefix: &str) -> Option<&str> {
     let open = line_prefix.rfind("${")?;
     let after = &line_prefix[open + 2..];
-    if after.contains('}') {
-        None
-    } else {
-        Some(after.trim_start())
-    }
+    (!after.contains('}')).then(|| after.trim_start())
 }
 
 pub(super) fn enclosing_client_authz<'a>(
