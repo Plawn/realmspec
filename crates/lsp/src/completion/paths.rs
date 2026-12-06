@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use realmspec_hir::catalogue::{AUTHENTICATORS, AuthenticatorSpec};
-use realmspec_hir::{AttrType, Realm, VarType, lookup_attr_doc};
+use realmspec_hir::{AttrType, Realm, VarType};
 
 use super::{CompletionEnv, CompletionList};
 use crate::protocol::CompletionItemKind;
@@ -544,10 +544,7 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
         .ctx
         .assign_rhs
         .as_ref()
-        .and_then(|a| {
-            env.effective_block
-                .and_then(|b| lookup_attr_doc(b, &a.attr))
-        })
+        .and_then(|a| env.effective_block.and_then(|b| b.lookup_attr(&a.attr)))
         .map(|s| s.ty);
 
     for v in env.program.variables.values() {

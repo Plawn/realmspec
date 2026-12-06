@@ -20,8 +20,8 @@ baseline/       Anonymized multi-realm example (`core`, `orbit`, `ledger`) & gol
 
 ## Architectural Invariants
 
-1. **Strongly-typed domain NewTypes**: Always use the NewTypes in `crates/hir/src/ids.rs` (`RealmName`, `ClientId`, `RoleName`, `GroupPath`, `FlowAlias`, `ScopeName`, `IdpAlias`, `VarName`) and `TfAddr` in `crates/codegen-hcl/src/writer.rs` instead of bare `String` keys.
-2. **Typed attribute enums (`define_attrs!`)**: Every DSL block's attributes must live in `crates/hir/src/attrs/defs.rs` as a `define_attrs!` enum. Never match on `attr.path.as_dotted().as_str()` inside `crates/hir/src/lower/` — use `match <X>Attr::from_path(&attr.path)` and `self.warn_unknown_attr(...)` so HIR lowering, `W101` Levenshtein suggestions, LSP completion/hover, and `realmspec schema` stay strictly in sync.
+1. **Strongly-typed domain NewTypes**: Always use the NewTypes in `crates/hir/src/ids.rs` (`RealmName`, `ClientId`, `RoleName`, `GroupPath`, `FlowAlias`, `ScopeName`, `IdpAlias`, `VarName`, `TfAddr`) instead of bare `String` keys.
+2. **Typed enums over `&str` for closed sets (`BlockKind`, `ClientArchetype`, `AttrType`, `define_attrs!`)**: Never model closed sets (block kinds, client archetypes, attribute names/types, etc.) as bare `&str`/`String` or `match s { "smtp" | ... }` inside HIR, LSP, or CLI. Parse `&str` once at lexer/CLI boundaries into strongly-typed enums (`BlockKind`, `ClientArchetype`, `<X>Attr::from_path(...)`) and carry enums everywhere internally so `rustc` enforces exhaustiveness and keeps HIR lowering, `W101` suggestions, LSP completion/hover/semantic tokens, and `realmspec schema` strictly in sync. Every DSL block's attributes must live in `crates/hir/src/attrs/defs.rs` as a `define_attrs!` enum with an `AttrType`.
 3. **Coherent file sizes**: Keep Rust modules modular and focused (~150–650 lines). Split by domain rather than growing monolithic files.
 4. **Raw HCL escape hatches**: Always use balanced-brace `hcl { ... }` / `hcl_resource { ... }` (never `<<-HCL` heredocs).
 5. **Diagnostic standards**:

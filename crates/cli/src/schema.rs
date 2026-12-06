@@ -1,8 +1,8 @@
+use realmspec_hir::BlockKind;
 use realmspec_hir::catalogue::{
     AUTHENTICATORS, BUILTIN_OIDC_SCOPES, CLAIM_VALUE_TYPES, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS,
     VAR_TYPES,
 };
-use realmspec_hir::{DOCUMENTED_BLOCKS, specs_for_block};
 use realmspec_source::DIAGNOSTIC_CODES;
 use serde::Serialize;
 use serde_json::Value;
@@ -66,16 +66,18 @@ struct FullSchema {
 
 pub fn build_schema_json(block_filter: Option<&str>) -> Value {
     if let Some(block) = block_filter {
-        let attrs = specs_for_block(block).map(|specs| {
-            specs
-                .iter()
-                .map(|s| AttrEntry {
-                    name: s.canonical,
-                    aliases: s.aliases,
-                    doc: s.doc,
-                })
-                .collect::<Vec<_>>()
-        });
+        let attrs = BlockKind::parse(block)
+            .and_then(BlockKind::specs)
+            .map(|specs| {
+                specs
+                    .iter()
+                    .map(|s| AttrEntry {
+                        name: s.canonical,
+                        aliases: s.aliases,
+                        doc: s.doc,
+                    })
+                    .collect::<Vec<_>>()
+            });
         let payload = SingleBlockSchema {
             version: env!("CARGO_PKG_VERSION"),
             block,
@@ -86,8 +88,8 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
     }
 
     let mut blocks = std::collections::BTreeMap::new();
-    for &block in DOCUMENTED_BLOCKS {
-        if let Some(specs) = specs_for_block(block) {
+    for &block in BlockKind::DOCUMENTED {
+        if let Some(specs) = block.specs() {
             let list = specs
                 .iter()
                 .map(|s| AttrEntry {
@@ -96,7 +98,7 @@ pub fn build_schema_json(block_filter: Option<&str>) -> Value {
                     doc: s.doc,
                 })
                 .collect();
-            blocks.insert(block, list);
+            blocks.insert(block.as_str(), list);
         }
     }
 
@@ -172,7 +174,7 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
 
     if let Some(block) = block_filter {
         out.push_str(&format!("# RealmSpec Block `{block}`\n\n"));
-        match specs_for_block(block) {
+        match BlockKind::parse(block).and_then(BlockKind::specs) {
             Some(specs) => {
                 for s in specs {
                     let alias_str = if s.aliases.is_empty() {
@@ -184,9 +186,11 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
                 }
             }
             None => {
+                let available: Vec<&str> =
+                    BlockKind::DOCUMENTED.iter().map(|b| b.as_str()).collect();
                 out.push_str(&format!(
                     "Unknown block `{block}`. Available blocks: `{}`.\n",
-                    DOCUMENTED_BLOCKS.join("`, `")
+                    available.join("`, `")
                 ));
             }
         }
@@ -219,8 +223,8 @@ pub fn render_schema_markdown(block_filter: Option<&str>) -> String {
     }
 
     out.push_str("\n## Block Attributes\n");
-    for &block in DOCUMENTED_BLOCKS {
-        if let Some(specs) = specs_for_block(block) {
+    for &block in BlockKind::DOCUMENTED {
+        if let Some(specs) = block.specs() {
             out.push_str(&format!("\n### `{block}`\n"));
             for s in specs {
                 let alias_str = if s.aliases.is_empty() {

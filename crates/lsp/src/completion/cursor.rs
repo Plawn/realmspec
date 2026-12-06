@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use realmspec_hir::{BlockKind, ClientArchetype};
 use realmspec_source::FileId;
 use realmspec_syntax::token::{Token, TokenKind, lex};
 
@@ -47,18 +48,18 @@ pub(crate) struct CursorContext {
     pub(crate) in_comment: bool,
     pub(crate) in_raw_hcl: bool,
     pub(crate) in_string: bool,
-    pub(crate) block: Option<String>,
+    pub(crate) block: Option<BlockKind>,
     pub(crate) enclosing_realm: Option<String>,
     pub(crate) enclosing_client: Option<String>,
-    pub(crate) enclosing_client_archetype: Option<String>,
+    pub(crate) enclosing_client_archetype: Option<ClientArchetype>,
     pub(crate) enclosing_idp_extern_source: Option<String>,
     pub(crate) enclosing_idp_realm_source: Option<String>,
     pub(crate) enclosing_flow_params: Vec<String>,
     /// Attribute keys already assigned at depth 0 of the innermost enclosing block
     /// (excluding the cursor's current line).
     pub(crate) defined_attrs: BTreeSet<String>,
-    /// Child block keywords already declared at depth 0 of the innermost enclosing block.
-    pub(crate) defined_child_blocks: BTreeSet<String>,
+    /// Child block kinds already declared at depth 0 of the innermost enclosing block.
+    pub(crate) defined_child_blocks: BTreeSet<BlockKind>,
     /// Scopes already listed in `default_scopes` and `optional_scopes` of the enclosing block.
     pub(crate) default_scope_items: BTreeSet<String>,
     pub(crate) optional_scope_items: BTreeSet<String>,
@@ -118,7 +119,7 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
         }
         match &tok.kind {
             TokenKind::LBrace => {
-                let parent_kind = stack.last().map(|f| f.kind.as_str());
+                let parent_kind = stack.last().and_then(|f| f.kind);
                 stack.push(classify_block_header(&tokens, i, parent_kind));
             }
             TokenKind::RBrace => {
@@ -128,10 +129,10 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
         }
     }
 
-    let block = stack.last().map(|f| f.kind.clone());
+    let block = stack.last().and_then(|f| f.kind);
     let enclosing_realm = stack.iter().rev().find_map(|f| f.realm_name.clone());
     let enclosing_client = stack.iter().rev().find_map(|f| f.client_id.clone());
-    let enclosing_client_archetype = stack.iter().rev().find_map(|f| f.client_archetype.clone());
+    let enclosing_client_archetype = stack.iter().rev().find_map(|f| f.client_archetype);
     let enclosing_idp_extern_source = stack.iter().rev().find_map(|f| f.extern_idp_name.clone());
     let enclosing_idp_realm_source = stack.iter().rev().find_map(|f| f.realm_idp_source.clone());
     let enclosing_flow_params = stack
@@ -144,10 +145,10 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
     let block_scan_start = stack.last().map(|f| f.open_brace_idx + 1).unwrap_or(0);
 
     let (defined_attrs, defined_child_blocks, default_scope_items, optional_scope_items) =
-        scan_enclosing_block_contents(&tokens, block_scan_start, block.as_deref(), line_start, pos);
+        scan_enclosing_block_contents(&tokens, block_scan_start, block, line_start, pos);
 
     let (assign_rhs, paren_call) =
-        scan_active_assign_and_paren(&tokens, block_scan_start, text, pos, block.as_deref());
+        scan_active_assign_and_paren(&tokens, block_scan_start, text, pos, block);
 
     CursorContext {
         in_comment,
@@ -176,12 +177,12 @@ pub(crate) fn analyze_cursor(text: &str, offset: usize) -> CursorContext {
 fn scan_enclosing_block_contents(
     tokens: &[Token],
     start_idx: usize,
-    parent_kind: Option<&str>,
+    parent_kind: Option<BlockKind>,
     cursor_line_start: usize,
     cursor_offset: usize,
 ) -> (
     BTreeSet<String>,
-    BTreeSet<String>,
+    BTreeSet<BlockKind>,
     BTreeSet<String>,
     BTreeSet<String>,
 ) {
@@ -198,8 +199,8 @@ fn scan_enclosing_block_contents(
             TokenKind::LBrace => {
                 if depth == 0 {
                     let child = classify_block_header(tokens, i, parent_kind);
-                    if !child.kind.is_empty() {
-                        defined_child_blocks.insert(child.kind);
+                    if let Some(kind) = child.kind {
+                        defined_child_blocks.insert(kind);
                     }
                 }
                 depth += 1;
@@ -271,7 +272,7 @@ fn scan_active_assign_and_paren(
     start_idx: usize,
     text: &str,
     offset: usize,
-    block: Option<&str>,
+    block: Option<BlockKind>,
 ) -> (Option<AssignRhsContext>, Option<ParenCallContext>) {
     let mut brace_depth = 0isize;
     let mut bracket_depth = 0isize;
@@ -365,7 +366,11 @@ fn scan_active_assign_and_paren(
     (assign_rhs, paren_call)
 }
 
-fn classify_paren_call(tokens: &[Token], lparen_idx: usize, block: Option<&str>) -> ParenCallKind {
+fn classify_paren_call(
+    tokens: &[Token],
+    lparen_idx: usize,
+    block: Option<BlockKind>,
+) -> ParenCallKind {
     if lparen_idx >= 3
         && let TokenKind::Ident(name) = &tokens[lparen_idx - 1].kind
         && matches!(tokens[lparen_idx - 2].kind, TokenKind::Dot)
@@ -384,14 +389,16 @@ fn classify_paren_call(tokens: &[Token], lparen_idx: usize, block: Option<&str>)
             }
             TokenKind::Ident(kw) if kw == "map" => {
                 return match block {
-                    Some("client" | "template_client" | "client_scope") => {
+                    Some(
+                        BlockKind::Client | BlockKind::TemplateClient | BlockKind::ClientScope,
+                    ) => {
                         let source = tokens.get(k + 1).and_then(|t| match &t.kind {
                             TokenKind::Ident(s) => Some(s.clone()),
                             _ => None,
                         });
                         ParenCallKind::ClientMapper(source)
                     }
-                    Some("idp" | "saml_idp") => ParenCallKind::IdpMapper,
+                    Some(BlockKind::Idp | BlockKind::SamlIdp) => ParenCallKind::IdpMapper,
                     _ => ParenCallKind::Other,
                 };
             }

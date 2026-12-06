@@ -2,7 +2,7 @@ use realmspec_hir::catalogue::{
     BUILTIN_OIDC_SCOPES, CLIENT_ARCHETYPES, format_keycloak_duration, lookup_authenticator,
     lookup_claim_value_type, lookup_idp_kind, lookup_standard_claim, lookup_var_type,
 };
-use realmspec_hir::{Symbol, SymbolKind, lookup_attr_doc};
+use realmspec_hir::{BlockKind, Symbol, SymbolKind};
 use realmspec_source::SourceDb;
 use realmspec_syntax::token::parse_duration_str;
 
@@ -94,12 +94,11 @@ impl LspServer {
         // 2. Attribute key hover FIRST when cursor is on the LHS of `key = ...` / `key += ...`
         //    so attributes named `email`, `roles`, `profile`, etc. don't collide with OIDC scope docs.
         let block = enclosing_block_kind(&file.text, offset);
-        if is_attr_key_at(&file.text, offset) {
-            if let Some(block_name) = &block {
-                if let Some(spec) = lookup_attr_doc(block_name, &word) {
-                    return Some(format_attr_hover(block_name, spec));
-                }
-            }
+        if is_attr_key_at(&file.text, offset)
+            && let Some(block_kind) = block
+            && let Some(spec) = block_kind.lookup_attr(&word)
+        {
+            return Some(format_attr_hover(block_kind, spec));
         }
 
         // 3. Token-based hover (authenticators, durations, archetypes, IdP kinds, types, OIDC scopes)
@@ -180,10 +179,10 @@ impl LspServer {
         }
 
         // 4. Fallback attribute hover (e.g. cursor on attr name before `=` is typed)
-        if let Some(block_name) = &block {
-            if let Some(spec) = lookup_attr_doc(block_name, &word) {
-                return Some(format_attr_hover(block_name, spec));
-            }
+        if let Some(block_kind) = block
+            && let Some(spec) = block_kind.lookup_attr(&word)
+        {
+            return Some(format_attr_hover(block_kind, spec));
         }
 
         None
@@ -212,7 +211,7 @@ impl LspServer {
     }
 }
 
-fn format_attr_hover(block: &str, spec: &realmspec_hir::AttrSpec) -> Hover {
+fn format_attr_hover(block: BlockKind, spec: &realmspec_hir::AttrSpec) -> Hover {
     let mut md = format!("**`{block}.{}`**\n\n{}", spec.canonical, spec.doc);
     if !spec.aliases.is_empty() {
         md.push_str(&format!("\n\n*Aliases:* `{}`", spec.aliases.join("`, `")));

@@ -1,7 +1,10 @@
-//! Typed attribute key enums with single-source-of-truth metadata (`AttrSpec`)
-//! shared by HIR lowering, LSP completions/hover, and "did you mean?" typo suggestions.
+//! Typed attribute key enums with single-source-of-truth metadata (`AttrSpec`, `AttrType`,
+//! `BlockKind`, `ClientArchetype`) shared by HIR lowering, LSP completions/hover/semantic tokens,
+//! CLI `realmspec schema`, and "did you mean?" typo suggestions.
 
 mod defs;
+
+use std::fmt;
 
 use realmspec_syntax::ast::Path;
 
@@ -112,80 +115,310 @@ macro_rules! define_attrs {
     };
 }
 
-/// Canonical block keywords that carry typed [`AttrSpec`] tables.
-pub const DOCUMENTED_BLOCKS: &[&str] = &[
-    "provider",
-    "moved",
-    "import",
-    "realm",
-    "tokens",
-    "themes",
-    "flow_bindings",
-    "required_action",
-    "smtp",
-    "password_policy",
-    "otp_policy",
-    "brute_force",
-    "webauthn",
-    "events",
-    "user_profile",
-    "attribute",
-    "localization",
-    "organization",
-    "ldap",
-    "sync_groups",
-    "user",
-    "group",
-    "client",
-    "saml_client",
-    "client_scope",
-    "authorization",
-    "resource",
-    "role_policy",
-    "permission",
-    "idp",
-    "saml_idp",
-    "access_gate",
-    "gate",
-];
+/// Built-in client archetype (`client "id" : <archetype>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClientArchetype {
+    Web,
+    Spa,
+    Service,
+    Broker,
+    Saml,
+}
 
-/// Look up the static attribute specs for a block keyword (used by LSP completion & hover).
-pub fn specs_for_block(block: &str) -> Option<&'static [AttrSpec]> {
-    match block {
-        "provider" => Some(ProviderAttr::SPECS),
-        "moved" => Some(MovedAttr::SPECS),
-        "import" => Some(ImportAttr::SPECS),
-        "realm" | "template_realm" | "template" => Some(RealmAttr::SPECS),
-        "tokens" => Some(TokenAttr::SPECS),
-        "themes" => Some(ThemeAttr::SPECS),
-        "flow_bindings" => Some(FlowBindingAttr::SPECS),
-        "required_action" => Some(RequiredActionAttr::SPECS),
-        "smtp" => Some(SmtpAttr::SPECS),
-        "password_policy" => Some(PasswordPolicyAttr::SPECS),
-        "otp_policy" => Some(OtpPolicyAttr::SPECS),
-        "brute_force" => Some(BruteForceAttr::SPECS),
-        "webauthn" | "webauthn_passwordless" => Some(WebAuthnAttr::SPECS),
-        "events" => Some(EventsAttr::SPECS),
-        "user_profile" => Some(UserProfileAttr::SPECS),
-        "attribute" => Some(UserProfileFieldAttr::SPECS),
-        "localization" => Some(LocalizationAttr::SPECS),
-        "organization" => Some(OrgAttr::SPECS),
-        "ldap" => Some(LdapAttr::SPECS),
-        "sync_groups" => Some(LdapGroupSyncAttr::SPECS),
-        "user" => Some(UserAttr::SPECS),
-        "group" => Some(GroupAttr::SPECS),
-        "client" | "template_client" => Some(ClientAttr::SPECS),
-        "saml_client" => Some(SamlClientAttr::SPECS),
-        "client_scope" => Some(ClientScopeAttr::SPECS),
-        "authorization" => Some(AuthzAttr::SPECS),
-        "resource" => Some(AuthzResourceAttr::SPECS),
-        "role_policy" => Some(AuthzPolicyAttr::SPECS),
-        "permission" => Some(AuthzPermAttr::SPECS),
-        "idp" | "extern_idp" => Some(IdpAttr::SPECS),
-        "saml_idp" | "extern_saml_idp" => Some(SamlIdpAttr::SPECS),
-        "access_gate" => Some(AccessGateAttr::SPECS),
-        "gate" => Some(GateOptionAttr::SPECS),
-        _ => None,
+impl ClientArchetype {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "web" => Some(Self::Web),
+            "spa" => Some(Self::Spa),
+            "service" => Some(Self::Service),
+            "broker" => Some(Self::Broker),
+            "saml" => Some(Self::Saml),
+            _ => None,
+        }
+    }
+}
+
+/// Strongly-typed DSL block kind, shared by HIR schemas, LSP context/completion/hover/semantic
+/// tokens, and CLI `realmspec schema`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BlockKind {
+    Provider,
+    Moved,
+    Import,
+    ExternIdp,
+    ExternSamlIdp,
+    ExternClaim,
+    TemplateRealm,
+    TemplateClient,
+    Realm,
+    Tokens,
+    Themes,
+    Roles,
+    RoleBody,
+    Group,
+    Client,
+    SamlClient,
+    ClientScope,
+    Flow,
+    Subflow,
+    FlowBindings,
+    RequiredAction,
+    AccessGate,
+    Gate,
+    Idp,
+    SamlIdp,
+    Smtp,
+    PasswordPolicy,
+    OtpPolicy,
+    BruteForce,
+    WebAuthn,
+    WebAuthnPasswordless,
+    Events,
+    UserProfile,
+    UserProfileAttribute,
+    Localization,
+    Locale,
+    Organization,
+    Ldap,
+    SyncGroups,
+    User,
+    Authorization,
+    Resource,
+    RolePolicy,
+    Permission,
+    Hcl,
+    HclResource,
+}
+
+impl BlockKind {
+    /// Canonical blocks that carry typed [`AttrSpec`] tables and are documented in `realmspec schema`.
+    pub const DOCUMENTED: &'static [Self] = &[
+        Self::Provider,
+        Self::Moved,
+        Self::Import,
+        Self::Realm,
+        Self::Tokens,
+        Self::Themes,
+        Self::FlowBindings,
+        Self::RequiredAction,
+        Self::Smtp,
+        Self::PasswordPolicy,
+        Self::OtpPolicy,
+        Self::BruteForce,
+        Self::WebAuthn,
+        Self::Events,
+        Self::UserProfile,
+        Self::UserProfileAttribute,
+        Self::Localization,
+        Self::Organization,
+        Self::Ldap,
+        Self::SyncGroups,
+        Self::User,
+        Self::Group,
+        Self::Client,
+        Self::SamlClient,
+        Self::ClientScope,
+        Self::Authorization,
+        Self::Resource,
+        Self::RolePolicy,
+        Self::Permission,
+        Self::Idp,
+        Self::SamlIdp,
+        Self::AccessGate,
+        Self::Gate,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Provider => "provider",
+            Self::Moved => "moved",
+            Self::Import => "import",
+            Self::ExternIdp => "extern_idp",
+            Self::ExternSamlIdp => "extern_saml_idp",
+            Self::ExternClaim => "extern_claim",
+            Self::TemplateRealm => "template_realm",
+            Self::TemplateClient => "template_client",
+            Self::Realm => "realm",
+            Self::Tokens => "tokens",
+            Self::Themes => "themes",
+            Self::Roles => "roles",
+            Self::RoleBody => "role_body",
+            Self::Group => "group",
+            Self::Client => "client",
+            Self::SamlClient => "saml_client",
+            Self::ClientScope => "client_scope",
+            Self::Flow => "flow",
+            Self::Subflow => "subflow",
+            Self::FlowBindings => "flow_bindings",
+            Self::RequiredAction => "required_action",
+            Self::AccessGate => "access_gate",
+            Self::Gate => "gate",
+            Self::Idp => "idp",
+            Self::SamlIdp => "saml_idp",
+            Self::Smtp => "smtp",
+            Self::PasswordPolicy => "password_policy",
+            Self::OtpPolicy => "otp_policy",
+            Self::BruteForce => "brute_force",
+            Self::WebAuthn => "webauthn",
+            Self::WebAuthnPasswordless => "webauthn_passwordless",
+            Self::Events => "events",
+            Self::UserProfile => "user_profile",
+            Self::UserProfileAttribute => "attribute",
+            Self::Localization => "localization",
+            Self::Locale => "locale",
+            Self::Organization => "organization",
+            Self::Ldap => "ldap",
+            Self::SyncGroups => "sync_groups",
+            Self::User => "user",
+            Self::Authorization => "authorization",
+            Self::Resource => "resource",
+            Self::RolePolicy => "role_policy",
+            Self::Permission => "permission",
+            Self::Hcl => "hcl",
+            Self::HclResource => "hcl_resource",
+        }
+    }
+
+    /// Parse a DSL block keyword or canonical block name (used by CLI `--block` and LSP header classification).
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "provider" => Some(Self::Provider),
+            "moved" => Some(Self::Moved),
+            "import" => Some(Self::Import),
+            "extern_idp" => Some(Self::ExternIdp),
+            "extern_saml_idp" => Some(Self::ExternSamlIdp),
+            "extern_claim" => Some(Self::ExternClaim),
+            "template_realm" | "template" => Some(Self::TemplateRealm),
+            "template_client" => Some(Self::TemplateClient),
+            "realm" => Some(Self::Realm),
+            "tokens" => Some(Self::Tokens),
+            "themes" => Some(Self::Themes),
+            "roles" => Some(Self::Roles),
+            "role_body" => Some(Self::RoleBody),
+            "group" => Some(Self::Group),
+            "client" => Some(Self::Client),
+            "saml_client" => Some(Self::SamlClient),
+            "client_scope" => Some(Self::ClientScope),
+            "flow" => Some(Self::Flow),
+            "subflow" => Some(Self::Subflow),
+            "flow_bindings" => Some(Self::FlowBindings),
+            "required_action" => Some(Self::RequiredAction),
+            "access_gate" => Some(Self::AccessGate),
+            "gate" => Some(Self::Gate),
+            "idp" => Some(Self::Idp),
+            "saml_idp" => Some(Self::SamlIdp),
+            "smtp" => Some(Self::Smtp),
+            "password_policy" => Some(Self::PasswordPolicy),
+            "otp_policy" => Some(Self::OtpPolicy),
+            "brute_force" => Some(Self::BruteForce),
+            "webauthn" => Some(Self::WebAuthn),
+            "webauthn_passwordless" => Some(Self::WebAuthnPasswordless),
+            "events" => Some(Self::Events),
+            "user_profile" => Some(Self::UserProfile),
+            "attribute" => Some(Self::UserProfileAttribute),
+            "localization" => Some(Self::Localization),
+            "locale" => Some(Self::Locale),
+            "organization" => Some(Self::Organization),
+            "ldap" => Some(Self::Ldap),
+            "sync_groups" => Some(Self::SyncGroups),
+            "user" => Some(Self::User),
+            "authorization" => Some(Self::Authorization),
+            "resource" => Some(Self::Resource),
+            "role_policy" => Some(Self::RolePolicy),
+            "permission" => Some(Self::Permission),
+            "hcl" => Some(Self::Hcl),
+            "hcl_resource" => Some(Self::HclResource),
+            _ => None,
+        }
+    }
+
+    /// True if `kw` can open a block header in `.realm` source (including compound `extern`/`template`).
+    pub fn is_header_keyword(kw: &str) -> bool {
+        kw == "extern" || Self::parse(kw).is_some()
+    }
+
+    /// Typed attribute specs for this block, if it accepts declarative `key = value` attributes.
+    pub const fn specs(self) -> Option<&'static [AttrSpec]> {
+        match self {
+            Self::Provider => Some(ProviderAttr::SPECS),
+            Self::Moved => Some(MovedAttr::SPECS),
+            Self::Import => Some(ImportAttr::SPECS),
+            Self::Realm | Self::TemplateRealm => Some(RealmAttr::SPECS),
+            Self::Tokens => Some(TokenAttr::SPECS),
+            Self::Themes => Some(ThemeAttr::SPECS),
+            Self::FlowBindings => Some(FlowBindingAttr::SPECS),
+            Self::RequiredAction => Some(RequiredActionAttr::SPECS),
+            Self::Smtp => Some(SmtpAttr::SPECS),
+            Self::PasswordPolicy => Some(PasswordPolicyAttr::SPECS),
+            Self::OtpPolicy => Some(OtpPolicyAttr::SPECS),
+            Self::BruteForce => Some(BruteForceAttr::SPECS),
+            Self::WebAuthn | Self::WebAuthnPasswordless => Some(WebAuthnAttr::SPECS),
+            Self::Events => Some(EventsAttr::SPECS),
+            Self::UserProfile => Some(UserProfileAttr::SPECS),
+            Self::UserProfileAttribute => Some(UserProfileFieldAttr::SPECS),
+            Self::Localization => Some(LocalizationAttr::SPECS),
+            Self::Organization => Some(OrgAttr::SPECS),
+            Self::Ldap => Some(LdapAttr::SPECS),
+            Self::SyncGroups => Some(LdapGroupSyncAttr::SPECS),
+            Self::User => Some(UserAttr::SPECS),
+            Self::Group => Some(GroupAttr::SPECS),
+            Self::Client | Self::TemplateClient => Some(ClientAttr::SPECS),
+            Self::SamlClient => Some(SamlClientAttr::SPECS),
+            Self::ClientScope => Some(ClientScopeAttr::SPECS),
+            Self::Authorization => Some(AuthzAttr::SPECS),
+            Self::Resource => Some(AuthzResourceAttr::SPECS),
+            Self::RolePolicy => Some(AuthzPolicyAttr::SPECS),
+            Self::Permission => Some(AuthzPermAttr::SPECS),
+            Self::Idp | Self::ExternIdp => Some(IdpAttr::SPECS),
+            Self::SamlIdp | Self::ExternSamlIdp => Some(SamlIdpAttr::SPECS),
+            Self::AccessGate => Some(AccessGateAttr::SPECS),
+            Self::Gate => Some(GateOptionAttr::SPECS),
+            Self::ExternClaim
+            | Self::Roles
+            | Self::RoleBody
+            | Self::Flow
+            | Self::Subflow
+            | Self::Locale
+            | Self::Hcl
+            | Self::HclResource => None,
+        }
+    }
+
+    /// Look up documentation & type metadata for an attribute inside this block.
+    pub fn lookup_attr(self, attr_name: &str) -> Option<&'static AttrSpec> {
+        self.specs()?
+            .iter()
+            .find(|s| s.canonical == attr_name || s.aliases.contains(&attr_name))
+    }
+
+    /// True if this block can only meaningfully appear once inside its parent block.
+    pub const fn is_singleton(self) -> bool {
+        matches!(
+            self,
+            Self::Provider
+                | Self::Tokens
+                | Self::Themes
+                | Self::Roles
+                | Self::FlowBindings
+                | Self::AccessGate
+                | Self::Smtp
+                | Self::PasswordPolicy
+                | Self::OtpPolicy
+                | Self::BruteForce
+                | Self::WebAuthn
+                | Self::WebAuthnPasswordless
+                | Self::Events
+                | Self::UserProfile
+                | Self::Localization
+                | Self::Authorization
+                | Self::SyncGroups
+        )
+    }
+}
+
+impl fmt::Display for BlockKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 
@@ -216,14 +449,6 @@ pub fn suggest_closest_str<'a>(
         }
     }
     best.map(|(_, name)| name)
-}
-
-/// Look up documentation for an attribute name within a specific enclosing block.
-pub fn lookup_attr_doc(block: &str, attr_name: &str) -> Option<&'static AttrSpec> {
-    let specs = specs_for_block(block)?;
-    specs
-        .iter()
-        .find(|s| s.canonical == attr_name || s.aliases.contains(&attr_name))
 }
 
 /// Borrow single-segment path as `&str` without allocating, or format multi-segment path.

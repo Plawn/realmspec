@@ -17,7 +17,7 @@ mod values;
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::{Program, Realm};
+use realmspec_hir::{BlockKind, Program, Realm};
 
 use crate::protocol::{
     CompletionItem, CompletionItemKind, Documentation, InsertTextFormat, MarkupContent, MarkupKind,
@@ -30,7 +30,7 @@ use cursor::{CursorContext, analyze_cursor};
 pub(crate) struct CompletionEnv<'a> {
     pub(crate) program: &'a Program,
     pub(crate) ctx: &'a CursorContext,
-    pub(crate) effective_block: Option<&'a str>,
+    pub(crate) effective_block: Option<BlockKind>,
     pub(crate) target_realms: Vec<&'a Realm>,
 }
 
@@ -147,18 +147,15 @@ impl LspServer {
             return Vec::new();
         }
 
-        let effective_block = match (
-            ctx.block.as_deref(),
-            ctx.enclosing_idp_extern_source.as_deref(),
-        ) {
-            (Some("idp"), Some(ext_name))
+        let effective_block = match (ctx.block, ctx.enclosing_idp_extern_source.as_deref()) {
+            (Some(BlockKind::Idp), Some(ext_name))
                 if snap
                     .program
                     .extern_idps
                     .get(ext_name)
                     .is_some_and(|e| e.kind == "saml") =>
             {
-                Some("saml_idp")
+                Some(BlockKind::SamlIdp)
             }
             (other, _) => other,
         };

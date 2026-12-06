@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use realmspec_hir::{DOCUMENTED_BLOCKS, specs_for_block};
+use realmspec_hir::BlockKind;
 use realmspec_lsp::LspServer;
 use realmspec_source::{FileId, LineIndex};
 use realmspec_syntax::token::{TokenKind, lex};
@@ -274,12 +274,12 @@ fn assert_no_variable_length_lookbehind(pattern: &str) {
     }
 }
 
-/// Every documented block in `DOCUMENTED_BLOCKS` must return non-empty `AttrSpec`s.
+/// Every documented block in `BlockKind::DOCUMENTED` must return non-empty `AttrSpec`s.
 #[test]
 fn all_documented_blocks_have_specs() {
-    for &block in DOCUMENTED_BLOCKS {
-        let specs = specs_for_block(block).unwrap_or_else(|| {
-            panic!("block `{block}` in DOCUMENTED_BLOCKS missing from specs_for_block")
+    for &block in BlockKind::DOCUMENTED {
+        let specs = block.specs().unwrap_or_else(|| {
+            panic!("block `{block}` in BlockKind::DOCUMENTED missing from BlockKind::specs")
         });
         assert!(!specs.is_empty(), "block `{block}` has empty SPECS");
         for spec in specs {

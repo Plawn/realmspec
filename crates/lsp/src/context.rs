@@ -3,37 +3,38 @@
 //! Uses `realmspec_syntax::token::lex` so strings, `//` comments, and balanced
 //! `hcl { ... }` blocks never corrupt brace depth or block detection.
 
+use realmspec_hir::{BlockKind, ClientArchetype};
 use realmspec_source::FileId;
 use realmspec_syntax::token::{Token, TokenKind, lex};
 
 /// Enclosing block entry tracked on a single-pass lexer stack.
 #[derive(Debug, Clone)]
 pub(crate) struct BlockFrame {
-    pub(crate) kind: String,
+    pub(crate) kind: Option<BlockKind>,
     pub(crate) open_brace_idx: usize,
-    /// Realm name when `kind == "realm"`.
+    /// Realm name when `kind == Some(BlockKind::Realm)`.
     pub(crate) realm_name: Option<String>,
-    /// Client ID when `kind == "client" | "saml_client"`.
+    /// Client ID when `kind == Some(BlockKind::Client | BlockKind::SamlClient)`.
     pub(crate) client_id: Option<String>,
     /// First built-in client archetype (`web`, `spa`, `service`, `broker`, `saml`).
-    pub(crate) client_archetype: Option<String>,
-    /// Referenced `extern idp <name>` when `kind == "idp"` and header has `from <name>`.
+    pub(crate) client_archetype: Option<ClientArchetype>,
+    /// Referenced `extern idp <name>` when `kind == Some(BlockKind::Idp)` and header has `from extern.idp.<name>`.
     pub(crate) extern_idp_name: Option<String>,
-    /// Referenced source realm when `kind == "idp"` and header has `from realm.<src>`.
+    /// Referenced source realm when `kind == Some(BlockKind::Idp)` and header has `from realm.<src>`.
     pub(crate) realm_idp_source: Option<String>,
     /// Parameter names when inside `template flow name(p1, p2) { ... }`.
     pub(crate) flow_params: Vec<String>,
 }
 
 /// Determine the block kind for every token index in O(N).
-pub(crate) fn block_context_per_token(tokens: &[Token]) -> Vec<Option<String>> {
+pub(crate) fn block_context_per_token(tokens: &[Token]) -> Vec<Option<BlockKind>> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut stack: Vec<BlockFrame> = Vec::new();
     for (i, tok) in tokens.iter().enumerate() {
-        out.push(stack.last().map(|f| f.kind.clone()));
+        out.push(stack.last().and_then(|f| f.kind));
         match &tok.kind {
             TokenKind::LBrace => {
-                let parent_kind = stack.last().map(|f| f.kind.as_str());
+                let parent_kind = stack.last().and_then(|f| f.kind);
                 stack.push(classify_block_header(tokens, i, parent_kind));
             }
             TokenKind::RBrace => {
@@ -46,8 +47,8 @@ pub(crate) fn block_context_per_token(tokens: &[Token]) -> Vec<Option<String>> {
 }
 
 /// Find the innermost enclosing block kind and enclosing realm name at byte `offset`.
-/// Distinguishes `client "x" : saml` -> `"saml_client"` and `idp "x" : saml` -> `"saml_idp"`.
-pub(crate) fn enclosing_context(text: &str, offset: usize) -> (Option<String>, Option<String>) {
+/// Distinguishes `client "x" : saml` -> `SamlClient` and `idp "x" : saml` -> `SamlIdp`.
+pub(crate) fn enclosing_context(text: &str, offset: usize) -> (Option<BlockKind>, Option<String>) {
     let (tokens, _) = lex(FileId(0), text);
     let mut stack: Vec<BlockFrame> = Vec::new();
     for (i, tok) in tokens.iter().enumerate() {
@@ -56,7 +57,7 @@ pub(crate) fn enclosing_context(text: &str, offset: usize) -> (Option<String>, O
         }
         match &tok.kind {
             TokenKind::LBrace => {
-                let parent_kind = stack.last().map(|f| f.kind.as_str());
+                let parent_kind = stack.last().and_then(|f| f.kind);
                 stack.push(classify_block_header(&tokens, i, parent_kind));
             }
             TokenKind::RBrace => {
@@ -65,12 +66,12 @@ pub(crate) fn enclosing_context(text: &str, offset: usize) -> (Option<String>, O
             _ => {}
         }
     }
-    let block = stack.last().map(|f| f.kind.clone());
+    let block = stack.last().and_then(|f| f.kind);
     let realm = stack.iter().rev().find_map(|f| f.realm_name.clone());
     (block, realm)
 }
 
-pub(crate) fn enclosing_block_kind(text: &str, offset: usize) -> Option<String> {
+pub(crate) fn enclosing_block_kind(text: &str, offset: usize) -> Option<BlockKind> {
     enclosing_context(text, offset).0
 }
 
@@ -113,7 +114,7 @@ pub(crate) fn enclosing_list_assign_attr(text: &str, offset: usize) -> Option<St
 pub(crate) fn classify_block_header(
     tokens: &[Token],
     brace_idx: usize,
-    parent_kind: Option<&str>,
+    parent_kind: Option<BlockKind>,
 ) -> BlockFrame {
     let mut start = brace_idx;
     while start > 0 {
@@ -144,7 +145,7 @@ pub(crate) fn classify_block_header(
     let mut kw_pos = None;
     for (idx, t) in slice.iter().enumerate() {
         if let TokenKind::Ident(s) = &t.kind {
-            if !is_block_keyword(s) {
+            if !BlockKind::is_header_keyword(s) {
                 continue;
             }
             let next_is_dot = matches!(slice.get(idx + 1).map(|n| &n.kind), Some(TokenKind::Dot));
@@ -164,11 +165,7 @@ pub(crate) fn classify_block_header(
 
     let Some(pos) = kw_pos else {
         // Inside `roles { admin "Desc" { ... } }`, the inner `{ ... }` is a role body.
-        let kind = if parent_kind == Some("roles") {
-            "role_body".to_string()
-        } else {
-            String::new()
-        };
+        let kind = (parent_kind == Some(BlockKind::Roles)).then_some(BlockKind::RoleBody);
         return BlockFrame {
             kind,
             open_brace_idx: brace_idx,
@@ -207,11 +204,7 @@ pub(crate) fn classify_block_header(
 
     let client_archetype = if first == "client" {
         header.iter().skip(1).find_map(|t| match &t.kind {
-            TokenKind::Ident(s)
-                if matches!(s.as_str(), "web" | "spa" | "service" | "broker" | "saml") =>
-            {
-                Some(s.clone())
-            }
+            TokenKind::Ident(s) => ClientArchetype::parse(s),
             _ => None,
         })
     } else {
@@ -266,24 +259,22 @@ pub(crate) fn classify_block_header(
         .any(|t| matches!(&t.kind, TokenKind::Ident(s) if s == "saml"));
 
     let kind = match first {
-        "client" if has_saml_base => "saml_client".to_string(),
-        "idp" if has_saml_base => "saml_idp".to_string(),
+        "client" if has_saml_base => Some(BlockKind::SamlClient),
+        "idp" if has_saml_base => Some(BlockKind::SamlIdp),
         "extern" => match header.get(1).map(|t| &t.kind) {
-            Some(TokenKind::Ident(sub)) if sub == "idp" => {
-                if has_saml_base {
-                    "extern_saml_idp".to_string()
-                } else {
-                    "extern_idp".to_string()
-                }
-            }
-            _ => "extern_claim".to_string(),
+            Some(TokenKind::Ident(sub)) if sub == "idp" => Some(if has_saml_base {
+                BlockKind::ExternSamlIdp
+            } else {
+                BlockKind::ExternIdp
+            }),
+            _ => Some(BlockKind::ExternClaim),
         },
         "template" => match header.get(1).map(|t| &t.kind) {
-            Some(TokenKind::Ident(sub)) if sub == "client" => "template_client".to_string(),
-            Some(TokenKind::Ident(sub)) if sub == "flow" => "flow".to_string(),
-            _ => "template_realm".to_string(),
+            Some(TokenKind::Ident(sub)) if sub == "client" => Some(BlockKind::TemplateClient),
+            Some(TokenKind::Ident(sub)) if sub == "flow" => Some(BlockKind::Flow),
+            _ => Some(BlockKind::TemplateRealm),
         },
-        other => other.to_string(),
+        other => BlockKind::parse(other),
     };
 
     BlockFrame {
@@ -310,52 +301,6 @@ fn extract_flow_template_params(header: &[Token]) -> Vec<String> {
         }
     }
     params
-}
-
-fn is_block_keyword(kw: &str) -> bool {
-    matches!(
-        kw,
-        "provider"
-            | "moved"
-            | "import"
-            | "extern"
-            | "template"
-            | "realm"
-            | "tokens"
-            | "themes"
-            | "roles"
-            | "group"
-            | "client"
-            | "client_scope"
-            | "flow"
-            | "subflow"
-            | "flow_bindings"
-            | "required_action"
-            | "access_gate"
-            | "gate"
-            | "idp"
-            | "smtp"
-            | "password_policy"
-            | "otp_policy"
-            | "brute_force"
-            | "webauthn"
-            | "webauthn_passwordless"
-            | "events"
-            | "user_profile"
-            | "attribute"
-            | "localization"
-            | "locale"
-            | "organization"
-            | "ldap"
-            | "sync_groups"
-            | "user"
-            | "authorization"
-            | "resource"
-            | "role_policy"
-            | "permission"
-            | "hcl"
-            | "hcl_resource"
-    )
 }
 
 pub(crate) fn scan_line_comment_and_string(prefix: &str) -> (bool, bool) {

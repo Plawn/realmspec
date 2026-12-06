@@ -2,7 +2,7 @@ use realmspec_hir::catalogue::{
     CLIENT_ARCHETYPES, is_builtin_scope, lookup_authenticator, lookup_claim_value_type,
     lookup_idp_kind, lookup_var_type,
 };
-use realmspec_hir::{SymbolKind, lookup_attr_doc};
+use realmspec_hir::{BlockKind, SymbolKind};
 use realmspec_source::{FileId, Span};
 use realmspec_syntax::token::{TokenKind, lex};
 
@@ -212,7 +212,7 @@ fn collect_lexer_tokens(
     let mut bracket_depth: usize = 0;
 
     for (i, tok) in tokens.iter().enumerate() {
-        let block = blocks.get(i).and_then(|b| b.as_deref());
+        let block = blocks.get(i).copied().flatten();
         match &tok.kind {
             TokenKind::LBracket => bracket_depth += 1,
             TokenKind::RBracket => bracket_depth = bracket_depth.saturating_sub(1),
@@ -295,10 +295,10 @@ fn collect_lexer_tokens(
                     tokens.get(i + 1).map(|t| &t.kind),
                     Some(TokenKind::Eq | TokenKind::PlusEq | TokenKind::MinusEq)
                 ) {
-                    if let Some(block_name) = block {
-                        if lookup_attr_doc(block_name, ident).is_some() {
-                            push_span_token(out, lines, text, tok.span, TOK_PROPERTY, 0, 1);
-                        }
+                    if let Some(block_kind) = block
+                        && block_kind.lookup_attr(ident).is_some()
+                    {
+                        push_span_token(out, lines, text, tok.span, TOK_PROPERTY, 0, 1);
                     }
                 } else {
                     let is_claim_type_val = i >= 2
@@ -323,7 +323,12 @@ fn collect_lexer_tokens(
                     let is_builtin_scope_sym = bracket_depth > 0
                         && matches!(
                             block,
-                            Some("client" | "template_client" | "idp" | "extern_idp")
+                            Some(
+                                BlockKind::Client
+                                    | BlockKind::TemplateClient
+                                    | BlockKind::Idp
+                                    | BlockKind::ExternIdp
+                            )
                         )
                         && is_builtin_scope(ident)
                         && !matches!(tokens.get(i - 1).map(|t| &t.kind), Some(TokenKind::Dot))

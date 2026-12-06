@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use realmspec_hir::SymbolKind;
 use realmspec_hir::catalogue::{
     AUTHENTICATORS, CLIENT_ARCHETYPES, IDP_PROVIDER_KINDS, STANDARD_OIDC_CLAIMS, VAR_TYPES,
 };
+use realmspec_hir::{BlockKind, SymbolKind};
 
 use super::paths::{authenticator_snippet, client_kind_label, format_authenticator_doc};
 use super::{CompletionEnv, CompletionList};
@@ -37,7 +37,7 @@ pub(crate) fn complete_statement_or_header(
     // 1c. `extern scope/claim <alias> = <cursor>` or `scope/claim <alias> = <cursor>` in `extern idp`
     if (trimmed.starts_with("extern scope ")
         || trimmed.starts_with("extern claim ")
-        || (env.effective_block == Some("extern_idp")
+        || (env.effective_block == Some(BlockKind::ExternIdp)
             && (trimmed.starts_with("scope ") || trimmed.starts_with("claim "))))
         && trimmed.ends_with('=')
     {
@@ -56,12 +56,13 @@ pub(crate) fn complete_statement_or_header(
     }
 
     // 4. Inside `flow` / `subflow`: after `required ` / `alternative ` / `conditional ` / `disabled `
-    if matches!(env.effective_block, Some("flow" | "subflow"))
-        && matches!(
-            trimmed,
-            "required" | "alternative" | "conditional" | "disabled"
-        )
-    {
+    if matches!(
+        env.effective_block,
+        Some(BlockKind::Flow | BlockKind::Subflow)
+    ) && matches!(
+        trimmed,
+        "required" | "alternative" | "conditional" | "disabled"
+    ) {
         complete_flow_step(trimmed, out);
         return true;
     }
@@ -75,7 +76,7 @@ pub(crate) fn complete_statement_or_header(
     // 6. Inside `client` / `template_client` / `client_scope`: `map ...` statement
     if matches!(
         env.effective_block,
-        Some("client" | "template_client" | "client_scope")
+        Some(BlockKind::Client | BlockKind::TemplateClient | BlockKind::ClientScope)
     ) && (trimmed == "map" || trimmed.starts_with("map "))
     {
         complete_client_map_clause(trimmed, out);
@@ -83,15 +84,17 @@ pub(crate) fn complete_statement_or_header(
     }
 
     // 7. Inside `idp` / `saml_idp`: `map ...` statement
-    if matches!(env.effective_block, Some("idp" | "saml_idp"))
-        && (trimmed == "map" || trimmed.starts_with("map "))
+    if matches!(
+        env.effective_block,
+        Some(BlockKind::Idp | BlockKind::SamlIdp)
+    ) && (trimmed == "map" || trimmed.starts_with("map "))
     {
         complete_idp_map_clause(env, trimmed, out);
         return true;
     }
 
     // 8. Inside `access_gate`: `gate ...` statement
-    if env.effective_block == Some("access_gate")
+    if env.effective_block == Some(BlockKind::AccessGate)
         && (trimmed == "gate" || trimmed.starts_with("gate "))
     {
         complete_gate_clause(env, trimmed, out);

@@ -1,7 +1,7 @@
 //! Attribute RHS value completions and targeted string-enum completions.
 
 use realmspec_hir::catalogue::BUILTIN_OIDC_SCOPES;
-use realmspec_hir::{AttrType, Realm, SymbolKind, VarType, lookup_attr_doc};
+use realmspec_hir::{AttrType, BlockKind, Realm, SymbolKind, VarType};
 
 use super::cursor::AssignRhsContext;
 use super::paths::{client_kind_label, complete_let_names, complete_var_names};
@@ -80,7 +80,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
 
     if matches!(
         env.effective_block,
-        Some("client" | "template_client" | "client_scope")
+        Some(BlockKind::Client | BlockKind::TemplateClient | BlockKind::ClientScope)
     ) && trimmed.starts_with("map user_property \"")
         && !trimmed.contains("->")
     {
@@ -106,7 +106,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
     };
 
     match (env.effective_block, rhs.attr.as_str()) {
-        (Some("events"), "listeners") => {
+        (Some(BlockKind::Events), "listeners") => {
             for &(l, doc) in &[
                 (
                     "jboss-logging",
@@ -125,7 +125,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 }
             }
         }
-        (Some("events"), "enabled_event_types") => {
+        (Some(BlockKind::Events), "enabled_event_types") => {
             for &ev in KEYCLOAK_EVENT_TYPES {
                 if !rhs.existing_list_items.contains(ev) {
                     out.simple(
@@ -138,7 +138,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 }
             }
         }
-        (Some("attribute"), "required_for" | "view_by" | "edit_by") => {
+        (Some(BlockKind::UserProfileAttribute), "required_for" | "view_by" | "edit_by") => {
             for &(role, doc) in &[
                 ("user", "End users (Account Console / registration)"),
                 ("admin", "Realm administrators"),
@@ -170,7 +170,7 @@ pub(crate) fn complete_assign_rhs(
     // Context-specific authorization lists inside `permission` / `resource`
     if let Some(authz) = enclosing_client_authz(env) {
         match (block, attr) {
-            (Some("permission"), "resources") => {
+            (Some(BlockKind::Permission), "resources") => {
                 for r in &authz.resources {
                     let full = format!("resource.{}", r.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -185,7 +185,7 @@ pub(crate) fn complete_assign_rhs(
                 }
                 return;
             }
-            (Some("permission"), "policies") => {
+            (Some(BlockKind::Permission), "policies") => {
                 for p in &authz.role_policies {
                     let full = format!("policy.{}", p.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -200,7 +200,7 @@ pub(crate) fn complete_assign_rhs(
                 }
                 return;
             }
-            (Some("permission" | "resource"), "scopes") => {
+            (Some(BlockKind::Permission | BlockKind::Resource), "scopes") => {
                 for s in &authz.scopes {
                     if !rhs.existing_list_items.contains(s) {
                         out.simple(
@@ -227,9 +227,9 @@ pub(crate) fn complete_assign_rhs(
     // Special theme / `all_group` `none` keyword completions
     if matches!(
         (block, attr),
-        (Some("realm" | "template_realm" | "template"), "theme")
-            | (Some("themes"), "login" | "account" | "email")
-            | (Some("access_gate"), "all_group")
+        (Some(BlockKind::Realm | BlockKind::TemplateRealm), "theme")
+            | (Some(BlockKind::Themes), "login" | "account" | "email")
+            | (Some(BlockKind::AccessGate), "all_group")
     ) {
         out.simple(
             "none",
@@ -256,7 +256,7 @@ pub(crate) fn complete_assign_rhs(
     }
 
     let ty = block
-        .and_then(|b| lookup_attr_doc(b, attr))
+        .and_then(|b| b.lookup_attr(attr))
         .map(|s| s.ty)
         .unwrap_or(AttrType::String);
 
@@ -284,7 +284,7 @@ pub(crate) fn complete_assign_rhs(
         }
         AttrType::BrokerClient => complete_broker_client_values(env, out),
         AttrType::Audience => {
-            if matches!(block, Some("client" | "template_client")) {
+            if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient)) {
                 out.add(
                     "self",
                     CompletionItemKind::KEYWORD,
@@ -604,11 +604,11 @@ fn complete_broker_client_values(env: &CompletionEnv<'_>, out: &mut CompletionLi
 
 fn complete_secret_values(
     env: &CompletionEnv<'_>,
-    block: Option<&str>,
+    block: Option<BlockKind>,
     attr: &str,
     out: &mut CompletionList,
 ) {
-    if matches!(block, Some("client" | "template_client"))
+    if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient))
         && attr == "secret"
         && let Some(cid) = env.ctx.enclosing_client.as_deref()
     {
@@ -650,7 +650,7 @@ fn complete_secret_values(
         }
     }
 
-    if matches!(block, Some("client" | "template_client")) && attr == "secret" {
+    if matches!(block, Some(BlockKind::Client | BlockKind::TemplateClient)) && attr == "secret" {
         out.simple(
             "none",
             CompletionItemKind::KEYWORD,
