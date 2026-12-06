@@ -1,4 +1,5 @@
 use crate::attrs::AttrType::*;
+use crate::catalogue::SYNC_MODES;
 use crate::define_attrs;
 
 const SSL_MODES: &[(&str, &str)] = &[
@@ -24,11 +25,6 @@ const SIGNATURE_ALGS: &[(&str, &str)] = &[
 const PKCE_METHODS: &[(&str, &str)] = &[
     ("S256", "SHA-256 PKCE code challenge (recommended)"),
     ("none", "Disable PKCE (triggers W304 on public clients)"),
-];
-const SYNC_MODES: &[(&str, &str)] = &[
-    ("import", "Import user profile/mappers only on first login"),
-    ("force", "Synchronize user profile/mappers on every login"),
-    ("legacy", "Use Keycloak legacy sync behavior"),
 ];
 const ADMIN_ROLE_MAPPING: &[(&str, &str)] = &[
     (
@@ -248,7 +244,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum TokenAttr as Token {
+    pub enum TokenAttr as Tokens {
         Access("access"): Duration(DUR_ACCESS) => "Access token lifespan (e.g. `5m`)",
         SessionIdle("session_idle"): Duration(DUR_SESSION_IDLE) => "SSO session idle timeout (e.g. `14d`)",
         SessionMax("session_max"): Duration(DUR_SESSION_MAX) => "SSO session max lifespan (e.g. `60d`)",
@@ -256,7 +252,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum ThemeAttr as Theme {
+    pub enum ThemeAttr as Themes {
         Login("login") => "Login page theme name (or `none`)",
         Account("account") => "Account console theme name (or `none`)",
         Email("email") => "Email template theme name (or `none`)",
@@ -264,7 +260,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum FlowBindingAttr as FlowBinding {
+    pub enum FlowBindingAttr as FlowBindings {
         Browser("browser"): FlowRef => "Default realm browser authentication flow",
         Registration("registration"): FlowRef => "Default realm registration flow",
         DirectGrant("direct_grant"): FlowRef => "Default realm direct grant flow",
@@ -368,7 +364,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum UserProfileFieldAttr as UserProfileField {
+    pub enum UserProfileFieldAttr as UserProfileAttribute {
         DisplayName("display_name") => "Display label for this user attribute",
         RequiredFor("required_for"): StringList => "Roles for which this attribute is required (`[\"user\", \"admin\"]`)",
         ViewBy("view_by"): StringList => "Roles allowed to view this attribute",
@@ -385,7 +381,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum OrgAttr as Org {
+    pub enum OrgAttr as Organization {
         Alias("alias") => "Organization URL alias",
         Description("description") => "Organization description",
         Enabled("enabled"): Bool => "Enable/disable organization (bool)",
@@ -409,7 +405,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum LdapGroupSyncAttr as LdapGroupSync {
+    pub enum LdapGroupSyncAttr as SyncGroups {
         GroupsDn("groups_dn") => "Base DN where LDAP groups reside",
         Mode("mode"): Enum(LDAP_GROUP_MODES) => "Sync mode (`READ_ONLY`, `LDAP_ONLY`, or `IMPORT`)",
         GroupNameAttr("group_name_attr") => "LDAP attribute for group name (`\"cn\"`)",
@@ -489,7 +485,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzAttr as Authz {
+    pub enum AuthzAttr as Authorization {
         PolicyEnforcementMode("policy_enforcement_mode"): Enum(AUTHZ_ENFORCEMENT) => "`ENFORCING`, `PERMISSIVE`, or `DISABLED`",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Scopes("scopes"): StringList => "Authorization scope symbols (`[read, write]`)",
@@ -497,14 +493,14 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzResourceAttr as AuthzResource {
+    pub enum AuthzResourceAttr as Resource {
         Uris("uris"): StringList => "Protected resource URI patterns (`[\"/api/projects/*\"]`)",
         Scopes("scopes"): StringList => "Authorization scope symbols applicable to this resource (`[read, write]`)",
     }
 }
 
 define_attrs! {
-    pub enum AuthzPolicyAttr as AuthzPolicy {
+    pub enum AuthzPolicyAttr as RolePolicy {
         Description("description") => "Human-readable description of this role policy",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Logic("logic"): Enum(AUTHZ_LOGIC) => "`POSITIVE` or `NEGATIVE`",
@@ -513,7 +509,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum AuthzPermAttr as AuthzPerm {
+    pub enum AuthzPermAttr as Permission {
         Description("description") => "Human-readable description of this permission",
         DecisionStrategy("decision_strategy"): Enum(AUTHZ_DECISION) => "`UNANIMOUS` or `AFFIRMATIVE`",
         Resources("resources"): StringList => "Protected authorization resource references (`[resource.<name>, ...]`)",
@@ -572,7 +568,7 @@ define_attrs! {
 }
 
 define_attrs! {
-    pub enum GateOptionAttr as GateOption {
+    pub enum GateOptionAttr as Gate {
         Always("always"): Bool => "Attach gate unconditionally even when global `enforced` is false (bool)",
         Grouped("grouped"): Bool => "Create `apps/<app>` group and include in `apps/all` (default `true`)",
     }

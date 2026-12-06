@@ -72,47 +72,6 @@ impl fmt::Display for AttrType {
     }
 }
 
-/// Sum type over every strongly-typed block attribute enum (`define_attrs!`).
-///
-/// Carried on [`AttrSpec::id`] so LSP completion, hover, and schema tooling can match
-/// exhaustively on typed enum variants instead of `&str` attribute names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum AttrId {
-    Provider(ProviderAttr),
-    Moved(MovedAttr),
-    Import(ImportAttr),
-    Realm(RealmAttr),
-    Token(TokenAttr),
-    Theme(ThemeAttr),
-    FlowBinding(FlowBindingAttr),
-    RequiredAction(RequiredActionAttr),
-    Smtp(SmtpAttr),
-    PasswordPolicy(PasswordPolicyAttr),
-    OtpPolicy(OtpPolicyAttr),
-    BruteForce(BruteForceAttr),
-    WebAuthn(WebAuthnAttr),
-    Events(EventsAttr),
-    UserProfile(UserProfileAttr),
-    UserProfileField(UserProfileFieldAttr),
-    Localization(LocalizationAttr),
-    Org(OrgAttr),
-    Ldap(LdapAttr),
-    LdapGroupSync(LdapGroupSyncAttr),
-    User(UserAttr),
-    Group(GroupAttr),
-    Client(ClientAttr),
-    SamlClient(SamlClientAttr),
-    ClientScope(ClientScopeAttr),
-    Authz(AuthzAttr),
-    AuthzResource(AuthzResourceAttr),
-    AuthzPolicy(AuthzPolicyAttr),
-    AuthzPerm(AuthzPermAttr),
-    Idp(IdpAttr),
-    SamlIdp(SamlIdpAttr),
-    AccessGate(AccessGateAttr),
-    GateOption(GateOptionAttr),
-}
-
 /// Metadata for a single DSL attribute (typed id, canonical name, optional aliases, type, documentation).
 #[derive(Debug, Clone, Copy)]
 pub struct AttrSpec {
@@ -261,8 +220,28 @@ macro_rules! __collect_documented {
     };
 }
 
-/// Declare [`BlockKind`] once as a single source of truth for its canonical name,
-/// parser aliases, attribute specs, singleton flag, and `DOCUMENTED` list.
+macro_rules! __define_attr_id {
+    (@acc [ $( $v:ident ( $ty:ty ) ),* ]) => {
+        /// Sum type over every strongly-typed block attribute enum (`define_attrs!`),
+        /// generated directly from [`define_blocks!`] so `BlockKind` and `AttrId` stay 1:1.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub enum AttrId {
+            $( $v($ty), )*
+        }
+    };
+    (@acc [ $( $out:ident ( $oty:ty ) ),* ] $v:ident => attrs($ty:ty); $($rest:tt)*) => {
+        __define_attr_id!(@acc [ $( $out($oty), )* $v($ty) ] $($rest)*);
+    };
+    (@acc [ $( $out:ident ( $oty:ty ) ),* ] $v:ident => shared($ty:ty); $($rest:tt)*) => {
+        __define_attr_id!(@acc [ $( $out($oty) ),* ] $($rest)*);
+    };
+    (@acc [ $( $out:ident ( $oty:ty ) ),* ] $v:ident => none; $($rest:tt)*) => {
+        __define_attr_id!(@acc [ $( $out($oty) ),* ] $($rest)*);
+    };
+}
+
+/// Declare [`BlockKind`] and [`AttrId`] once as a single source of truth for canonical block
+/// names, parser aliases, attribute specs, singleton flags, and `DOCUMENTED` list.
 macro_rules! define_blocks {
     (
         $(
@@ -270,6 +249,8 @@ macro_rules! define_blocks {
                 => $spec_kind:ident $( ( $attr_ty:ty ) )? $( , $singleton:ident )? ;
         )*
     ) => {
+        __define_attr_id!(@acc [] $( $variant => $spec_kind $( ( $attr_ty ) )? ; )*);
+
         /// Strongly-typed DSL block kind, shared by HIR schemas, LSP context/completion/hover/semantic
         /// tokens, and CLI `realmspec schema`.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

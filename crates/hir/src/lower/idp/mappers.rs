@@ -1,6 +1,7 @@
 use realmspec_source::Diagnostic;
 use realmspec_syntax::ast::*;
 
+use crate::catalogue::IdpMapperOption;
 use crate::ids::*;
 use crate::lower::LowerCtx;
 use crate::model::*;
@@ -319,26 +320,26 @@ impl LowerCtx {
         let mut regex = false;
         for opt in options {
             match opt {
-                MapperOption::Named { key, value } => match key.value.as_str() {
-                    "sync" => {
+                MapperOption::Named { key, value } => match IdpMapperOption::parse(&key.value) {
+                    Some(IdpMapperOption::Sync) => {
                         if let Some(mode) = self.expect_sync_mode(value) {
                             sync_mode = mode;
                         }
                     }
-                    "name" => {
+                    Some(IdpMapperOption::Name) => {
                         if let Some(s) = self.expect_string_val(value) {
                             name = s;
                         }
                     }
-                    "regex" if allow_regex => {
+                    Some(IdpMapperOption::Regex) if allow_regex => {
                         if let Some(b) = self.expect_bool_val(value) {
                             regex = b;
                         }
                     }
-                    other => {
+                    _ => {
                         self.diags.push(Diagnostic::warning(
                             "W102",
-                            format!("unknown {kind_label} option `{other}`"),
+                            format!("unknown {kind_label} option `{}`", key.value),
                             key.span,
                         ));
                     }

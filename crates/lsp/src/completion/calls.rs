@@ -1,6 +1,9 @@
 //! Parenthesized call & option list completions (`cond.user_role(...)`, `map ... (...)`, `var x: map(...)`).
 
-use realmspec_hir::catalogue::{CLAIM_VALUE_TYPES, VAR_TYPES, lookup_authenticator};
+use realmspec_hir::catalogue::{
+    CLAIM_VALUE_TYPES, ClientMapperFlag, ClientMapperOption, IdpMapperOption, SYNC_MODES,
+    VAR_TYPES, lookup_authenticator,
+};
 
 use super::cursor::{MapperSourceKind, ParenCallContext, ParenCallKind};
 use super::paths::client_kind_label;
@@ -184,8 +187,8 @@ fn complete_client_mapper_options(
     out: &mut CompletionList,
 ) {
     if let Some(arg) = call.named_arg.as_deref() {
-        match arg {
-            "type" => {
+        match ClientMapperOption::parse(arg) {
+            Some(ClientMapperOption::ClaimType) => {
                 for &(ty, doc) in CLAIM_VALUE_TYPES {
                     out.add(
                         ty,
@@ -198,7 +201,7 @@ fn complete_client_mapper_options(
                     );
                 }
             }
-            "client" => {
+            Some(ClientMapperOption::Client) => {
                 for r in &env.target_realms {
                     for c in r.clients.values() {
                         let kind_label = client_kind_label(c.is_broker, c.public);
@@ -212,131 +215,120 @@ fn complete_client_mapper_options(
                     }
                 }
             }
-            "full_path" | "multivalued" | "aggregate_attributes" => {
+            Some(
+                ClientMapperOption::FullPath
+                | ClientMapperOption::Multivalued
+                | ClientMapperOption::AggregateAttributes,
+            ) => {
                 for &b in &["true", "false"] {
                     out.simple(b, CompletionItemKind::VALUE, 0, Some("bool".into()), None);
                 }
             }
-            _ => {}
+            Some(ClientMapperOption::Name) | None => {}
         }
         return;
     }
 
-    for &(flag, doc) in &[
-        ("id", "Include claim in ID tokens"),
-        ("access", "Include claim in access tokens"),
-        ("userinfo", "Include claim in UserInfo endpoint response"),
-    ] {
-        if !call.existing_args.contains(flag) {
+    for &flag in ClientMapperFlag::ALL {
+        let name = flag.as_str();
+        if !call.existing_args.contains(name) {
             out.simple(
-                flag,
+                name,
                 CompletionItemKind::KEYWORD,
                 0,
                 Some("token flag".into()),
-                Some(doc.into()),
+                Some(flag.doc().into()),
             );
         }
     }
 
     use MapperSourceKind as M;
-    let named_opts: &[(&str, &str, &str, bool)] = &[
-        (
-            "client",
-            "client.<id>",
-            "Client whose roles are mapped (`map client_roles`)",
-            matches!(source, None | Some(M::ClientRoles)),
-        ),
-        (
-            "full_path",
-            "bool",
-            "Include full group path with leading `/` (`map groups`)",
-            matches!(source, None | Some(M::Groups)),
-        ),
-        (
-            "multivalued",
-            "bool",
-            "Emit claim as JSON array (`map user_attribute`, `map realm_roles`, `map client_roles`)",
-            matches!(
+    for &opt in ClientMapperOption::ALL {
+        let applicable = match opt {
+            ClientMapperOption::Client => matches!(source, None | Some(M::ClientRoles)),
+            ClientMapperOption::FullPath => matches!(source, None | Some(M::Groups)),
+            ClientMapperOption::Multivalued => matches!(
                 source,
                 None | Some(M::UserAttribute | M::RealmRoles | M::ClientRoles)
             ),
-        ),
-        (
-            "aggregate_attributes",
-            "bool",
-            "Aggregate values across user and groups (`map user_attribute`)",
-            matches!(source, None | Some(M::UserAttribute)),
-        ),
-        (
-            "type",
-            "String | long | int | boolean | JSON",
-            "Keycloak OIDC claim value type",
-            matches!(
+            ClientMapperOption::AggregateAttributes => {
+                matches!(source, None | Some(M::UserAttribute))
+            }
+            ClientMapperOption::ClaimType => matches!(
                 source,
                 None | Some(M::UserAttribute | M::UserProperty | M::Hardcoded)
             ),
-        ),
-        (
-            "name",
-            "string",
-            "Custom Keycloak protocol mapper name",
-            true,
-        ),
-    ];
-
-    for &(opt, ty, doc, applicable) in named_opts {
-        if !applicable || call.existing_args.contains(opt) {
+            ClientMapperOption::Name => true,
+        };
+        let name = opt.as_str();
+        if !applicable || call.existing_args.contains(name) {
             continue;
         }
         let snippet = match opt {
-            "full_path" | "multivalued" | "aggregate_attributes" => {
-                format!("{opt} = ${{1|false,true|}}")
+            ClientMapperOption::FullPath
+            | ClientMapperOption::Multivalued
+            | ClientMapperOption::AggregateAttributes => {
+                format!("{name} = ${{1|false,true|}}")
             }
-            "type" => "type = ${1|String,long,int,boolean,JSON|}".into(),
-            "client" => "client = client.$0".into(),
-            "name" => "name = \"$1\"".into(),
-            _ => format!("{opt} = $0"),
+            ClientMapperOption::ClaimType => "type = ${1|String,long,int,boolean,JSON|}".into(),
+            ClientMapperOption::Client => "client = client.$0".into(),
+            ClientMapperOption::Name => "name = \"$1\"".into(),
         };
         out.snippet(
-            opt,
+            name,
             CompletionItemKind::PROPERTY,
             1,
-            Some(ty.into()),
-            Some(doc.into()),
+            Some(opt.type_label().into()),
+            Some(opt.doc().into()),
             snippet,
         );
     }
 }
 
 fn complete_idp_mapper_options(call: &ParenCallContext, out: &mut CompletionList) {
-    if call.named_arg.as_deref() == Some("sync") {
-        for &(val, doc) in &[
-            ("force", "Always overwrite mapped role/group on every login"),
-            ("import", "Apply mapping only on first broker login"),
-            ("legacy", "Use legacy Keycloak sync mode"),
-        ] {
-            out.add(
-                val,
-                CompletionItemKind::ENUM_MEMBER,
-                0,
-                Some("sync mode".into()),
-                Some(doc.into()),
-                None,
-                val == "force",
-            );
+    if let Some(arg) = call.named_arg.as_deref() {
+        match IdpMapperOption::parse(arg) {
+            Some(IdpMapperOption::Sync) => {
+                for &(val, doc) in SYNC_MODES {
+                    out.add(
+                        val,
+                        CompletionItemKind::ENUM_MEMBER,
+                        0,
+                        Some("sync mode".into()),
+                        Some(doc.into()),
+                        None,
+                        val == "force",
+                    );
+                }
+            }
+            Some(IdpMapperOption::Regex) => {
+                for &b in &["true", "false"] {
+                    out.simple(b, CompletionItemKind::VALUE, 0, Some("bool".into()), None);
+                }
+            }
+            Some(IdpMapperOption::Name) | None => {}
         }
         return;
     }
 
-    if !call.existing_args.contains("sync") {
+    for &opt in IdpMapperOption::ALL {
+        let name = opt.as_str();
+        if call.existing_args.contains(name) {
+            continue;
+        }
+        let (tier, snippet, preselect) = match opt {
+            IdpMapperOption::Sync => (0, "sync = ${1|force,import,legacy|}", true),
+            IdpMapperOption::Name => (1, "name = \"$1\"", false),
+            IdpMapperOption::Regex => (1, "regex = ${1|false,true|}", false),
+        };
         out.add(
-            "sync",
+            name,
             CompletionItemKind::PROPERTY,
-            0,
-            Some("force | import | legacy".into()),
-            Some("Synchronization mode for this IdP mapper.".into()),
-            Some("sync = ${1|force,import,legacy|}".into()),
-            true,
+            tier,
+            Some(opt.type_label().into()),
+            Some(opt.doc().into()),
+            Some(snippet.into()),
+            preselect,
         );
     }
 }

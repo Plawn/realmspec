@@ -2,6 +2,7 @@ use realmspec_source::{Diagnostic, Spanned};
 use realmspec_syntax::ast::*;
 
 use crate::attrs::{AuthzAttr, AuthzPermAttr, AuthzPolicyAttr, AuthzResourceAttr, SamlClientAttr};
+use crate::catalogue::{CLAIM_VALUE_TYPE_NAMES, ClientMapperFlag, ClientMapperOption};
 use crate::ids::*;
 use crate::lower::LowerCtx;
 use crate::model::*;
@@ -501,45 +502,42 @@ impl LowerCtx {
 
         for opt in &m.options {
             match opt {
-                MapperOption::Flag(f) => match f.value.as_str() {
-                    "id" => add_id = true,
-                    "access" => add_access = true,
-                    "userinfo" => add_userinfo = true,
-                    other => {
+                MapperOption::Flag(f) => match ClientMapperFlag::parse(&f.value) {
+                    Some(ClientMapperFlag::Id) => add_id = true,
+                    Some(ClientMapperFlag::Access) => add_access = true,
+                    Some(ClientMapperFlag::Userinfo) => add_userinfo = true,
+                    None => {
                         self.diags.push(Diagnostic::warning(
                             "W102",
-                            format!("unknown mapper flag `{other}`"),
+                            format!("unknown mapper flag `{}`", f.value),
                             f.span,
                         ));
                     }
                 },
-                MapperOption::Named { key, value } => match key.value.as_str() {
-                    "full_path" => {
+                MapperOption::Named { key, value } => match ClientMapperOption::parse(&key.value) {
+                    Some(ClientMapperOption::FullPath) => {
                         if let Some(b) = self.expect_bool_val(value) {
                             full_path = b;
                         }
                     }
-                    "multivalued" => {
+                    Some(ClientMapperOption::Multivalued) => {
                         if let Some(b) = self.expect_bool_val(value) {
                             multivalued = b;
                             multivalued_explicit = true;
                         }
                     }
-                    "aggregate_attributes" => {
+                    Some(ClientMapperOption::AggregateAttributes) => {
                         if let Some(b) = self.expect_bool_val(value) {
                             aggregate_attributes = b;
                         }
                     }
-                    "type" => {
-                        if let Some(s) = self.expect_enum_val(
-                            value,
-                            "type",
-                            &["String", "long", "int", "boolean", "JSON"],
-                        ) {
+                    Some(ClientMapperOption::ClaimType) => {
+                        if let Some(s) = self.expect_enum_val(value, "type", CLAIM_VALUE_TYPE_NAMES)
+                        {
                             claim_value_type = s;
                         }
                     }
-                    "client" => match &value.value {
+                    Some(ClientMapperOption::Client) => match &value.value {
                         Expr::Path(p) if p.segments.len() == 2 && p.first() == Some("client") => {
                             let cid = p.segments[1].value.clone();
                             self.program
@@ -555,11 +553,11 @@ impl LowerCtx {
                             ));
                         }
                     },
-                    "name" => custom_name = self.expect_string_val(value),
-                    other => {
+                    Some(ClientMapperOption::Name) => custom_name = self.expect_string_val(value),
+                    None => {
                         self.diags.push(Diagnostic::warning(
                             "W102",
-                            format!("unknown mapper option `{other}`"),
+                            format!("unknown mapper option `{}`", key.value),
                             key.span,
                         ));
                     }

@@ -326,6 +326,167 @@ pub const CLAIM_VALUE_TYPES: &[(&str, &str)] = &[
     ),
 ];
 
+/// Valid `claim_value_type` names derived from [`CLAIM_VALUE_TYPES`].
+pub const CLAIM_VALUE_TYPE_NAMES: &[&str] = &["String", "long", "int", "boolean", "JSON"];
+
+/// Keycloak Identity Provider / mapper synchronization modes (`sync = ...`).
+pub const SYNC_MODES: &[(&str, &str)] = &[
+    ("force", "Synchronize user profile/mappers on every login"),
+    ("import", "Import user profile/mappers only on first login"),
+    ("legacy", "Use Keycloak legacy sync behavior"),
+];
+
+/// Token inclusion flags accepted in client / scope `map ... (<flags>)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClientMapperFlag {
+    Id,
+    Access,
+    Userinfo,
+}
+
+impl ClientMapperFlag {
+    pub const ALL: &'static [Self] = &[Self::Id, Self::Access, Self::Userinfo];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "id" => Some(Self::Id),
+            "access" => Some(Self::Access),
+            "userinfo" => Some(Self::Userinfo),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Id => "id",
+            Self::Access => "access",
+            Self::Userinfo => "userinfo",
+        }
+    }
+
+    pub const fn doc(self) -> &'static str {
+        match self {
+            Self::Id => "Include claim in ID tokens",
+            Self::Access => "Include claim in access tokens",
+            Self::Userinfo => "Include claim in UserInfo endpoint response",
+        }
+    }
+}
+
+/// Named options accepted in client / scope `map ... (<key> = <val>)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ClientMapperOption {
+    Client,
+    FullPath,
+    Multivalued,
+    AggregateAttributes,
+    ClaimType,
+    Name,
+}
+
+impl ClientMapperOption {
+    pub const ALL: &'static [Self] = &[
+        Self::Client,
+        Self::FullPath,
+        Self::Multivalued,
+        Self::AggregateAttributes,
+        Self::ClaimType,
+        Self::Name,
+    ];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "client" => Some(Self::Client),
+            "full_path" => Some(Self::FullPath),
+            "multivalued" => Some(Self::Multivalued),
+            "aggregate_attributes" => Some(Self::AggregateAttributes),
+            "type" => Some(Self::ClaimType),
+            "name" => Some(Self::Name),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Client => "client",
+            Self::FullPath => "full_path",
+            Self::Multivalued => "multivalued",
+            Self::AggregateAttributes => "aggregate_attributes",
+            Self::ClaimType => "type",
+            Self::Name => "name",
+        }
+    }
+
+    pub const fn type_label(self) -> &'static str {
+        match self {
+            Self::Client => "client.<id>",
+            Self::FullPath | Self::Multivalued | Self::AggregateAttributes => "bool",
+            Self::ClaimType => "String | long | int | boolean | JSON",
+            Self::Name => "string",
+        }
+    }
+
+    pub const fn doc(self) -> &'static str {
+        match self {
+            Self::Client => "Client whose roles are mapped (`map client_roles`)",
+            Self::FullPath => "Include full group path with leading `/` (`map groups`)",
+            Self::Multivalued => {
+                "Emit claim as JSON array (`map user_attribute`, `map realm_roles`, `map client_roles`)"
+            }
+            Self::AggregateAttributes => {
+                "Aggregate values across user and groups (`map user_attribute`)"
+            }
+            Self::ClaimType => "Keycloak OIDC claim value type",
+            Self::Name => "Custom Keycloak protocol mapper name",
+        }
+    }
+}
+
+/// Named options accepted in IdP `map ... (<key> = <val>)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum IdpMapperOption {
+    Sync,
+    Name,
+    Regex,
+}
+
+impl IdpMapperOption {
+    pub const ALL: &'static [Self] = &[Self::Sync, Self::Name, Self::Regex];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "sync" => Some(Self::Sync),
+            "name" => Some(Self::Name),
+            "regex" => Some(Self::Regex),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sync => "sync",
+            Self::Name => "name",
+            Self::Regex => "regex",
+        }
+    }
+
+    pub const fn type_label(self) -> &'static str {
+        match self {
+            Self::Sync => "force | import | legacy",
+            Self::Name => "string",
+            Self::Regex => "bool",
+        }
+    }
+
+    pub const fn doc(self) -> &'static str {
+        match self {
+            Self::Sync => "Synchronization mode for this IdP mapper.",
+            Self::Name => "Custom Keycloak identity provider mapper name.",
+            Self::Regex => "Match the claim value as a regular expression.",
+        }
+    }
+}
+
 /// Built-in Keycloak required action aliases (`required_action "<alias>" { ... }`).
 pub const REQUIRED_ACTION_ALIASES: &[(&str, &str)] = &[
     ("CONFIGURE_TOTP", "Prompt user to configure TOTP/HOTP 2FA"),

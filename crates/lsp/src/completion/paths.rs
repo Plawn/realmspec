@@ -675,7 +675,7 @@ pub(crate) fn complete_var_names(env: &CompletionEnv<'_>, out: &mut CompletionLi
             v.name.as_str(),
             CompletionItemKind::VARIABLE,
             tier,
-            Some(v.var_type.display_dsl()),
+            Some(v.var_type.to_string()),
             v.description.clone(),
         );
     }

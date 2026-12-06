@@ -6,6 +6,7 @@ mod idp;
 mod realm;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use realmspec_source::{FileId, Span, Spanned};
 use realmspec_syntax::ast::{BinaryOp, Expr};
@@ -317,7 +318,7 @@ impl VarType {
                             for (k, v) in entries {
                                 let inner = Self::from_expr(v)?;
                                 sensitive |= inner.is_sensitive();
-                                dsl_parts.push(format!("{} = {}", k.value, inner.display_dsl()));
+                                dsl_parts.push(format!("{} = {}", k.value, inner));
                                 hcl_parts.push(format!("{} = {}", k.value, inner.hcl_type()));
                             }
                             Some(VarType::RawHcl {
@@ -337,7 +338,7 @@ impl VarType {
                             for it in items {
                                 let inner = Self::from_expr(it)?;
                                 sensitive |= inner.is_sensitive();
-                                dsl_parts.push(inner.display_dsl());
+                                dsl_parts.push(inner.to_string());
                                 hcl_parts.push(inner.hcl_type());
                             }
                             Some(VarType::RawHcl {
@@ -353,23 +354,6 @@ impl VarType {
                 }
             }
             _ => None,
-        }
-    }
-
-    pub fn display_dsl(&self) -> String {
-        match self {
-            VarType::String => "string".to_string(),
-            VarType::Bool => "bool".to_string(),
-            VarType::Number => "number".to_string(),
-            VarType::Any => "any".to_string(),
-            VarType::Secret => "secret".to_string(),
-            VarType::Url => "url".to_string(),
-            VarType::Email => "email".to_string(),
-            VarType::Duration => "duration".to_string(),
-            VarType::List(t) => format!("list({})", t.display_dsl()),
-            VarType::Set(t) => format!("set({})", t.display_dsl()),
-            VarType::Map(t) => format!("map({})", t.display_dsl()),
-            VarType::RawHcl { dsl, .. } => dsl.clone(),
         }
     }
 
@@ -411,6 +395,25 @@ impl VarType {
         match self {
             VarType::Map(v) => Some(v),
             _ => None,
+        }
+    }
+}
+
+impl fmt::Display for VarType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::String => f.write_str("string"),
+            Self::Bool => f.write_str("bool"),
+            Self::Number => f.write_str("number"),
+            Self::Any => f.write_str("any"),
+            Self::Secret => f.write_str("secret"),
+            Self::Url => f.write_str("url"),
+            Self::Email => f.write_str("email"),
+            Self::Duration => f.write_str("duration"),
+            Self::List(t) => write!(f, "list({t})"),
+            Self::Set(t) => write!(f, "set({t})"),
+            Self::Map(t) => write!(f, "map({t})"),
+            Self::RawHcl { dsl, .. } => f.write_str(dsl),
         }
     }
 }

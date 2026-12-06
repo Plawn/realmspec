@@ -188,7 +188,7 @@ impl LowerCtx {
         });
 
         let sensitive = var_type.is_sensitive();
-        let dsl_ty = var_type.display_dsl();
+        let dsl_ty = var_type.to_string();
         let var_doc = match &decl.doc {
             Some(d) => format!("`var.{}`: `{dsl_ty}` — {d}", decl.name.value),
             None => format!("`var.{}`: `{dsl_ty}`", decl.name.value),
@@ -230,7 +230,7 @@ impl LowerCtx {
             VarType::String | VarType::Secret => self.push_e105(
                 format!(
                     "default value for `var.{name}: {}` must be a string literal",
-                    ty.display_dsl()
+                    ty
                 ),
                 expr.span,
             ),
@@ -281,7 +281,7 @@ impl LowerCtx {
                 _ => self.push_e105(
                     format!(
                         "default value for `var.{name}: {}` must be a list",
-                        ty.display_dsl()
+                        ty
                     ),
                     expr.span,
                 ),
@@ -295,7 +295,7 @@ impl LowerCtx {
                 _ => self.push_e105(
                     format!(
                         "default value for `var.{name}: {}` must be a map (`{{ ... }}`)",
-                        ty.display_dsl()
+                        ty
                     ),
                     expr.span,
                 ),

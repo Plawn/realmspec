@@ -117,7 +117,7 @@ pub(crate) fn complete_inside_string(env: &CompletionEnv<'_>, out: &mut Completi
                 }
             }
         }
-        AttrId::UserProfileField(
+        AttrId::UserProfileAttribute(
             UserProfileFieldAttr::RequiredFor
             | UserProfileFieldAttr::ViewBy
             | UserProfileFieldAttr::EditBy,
@@ -159,7 +159,7 @@ pub(crate) fn complete_assign_rhs(
     // Context-specific authorization lists inside `permission` / `resource`
     if let Some(authz) = enclosing_client_authz(env) {
         match attr_id {
-            Some(AttrId::AuthzPerm(AuthzPermAttr::Resources)) => {
+            Some(AttrId::Permission(AuthzPermAttr::Resources)) => {
                 for r in &authz.resources {
                     let full = format!("resource.{}", r.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -174,7 +174,7 @@ pub(crate) fn complete_assign_rhs(
                 }
                 return;
             }
-            Some(AttrId::AuthzPerm(AuthzPermAttr::Policies)) => {
+            Some(AttrId::Permission(AuthzPermAttr::Policies)) => {
                 for p in &authz.role_policies {
                     let full = format!("policy.{}", p.name);
                     if !rhs.existing_list_items.contains(&full) {
@@ -190,8 +190,8 @@ pub(crate) fn complete_assign_rhs(
                 return;
             }
             Some(
-                AttrId::AuthzPerm(AuthzPermAttr::Scopes)
-                | AttrId::AuthzResource(AuthzResourceAttr::Scopes),
+                AttrId::Permission(AuthzPermAttr::Scopes)
+                | AttrId::Resource(AuthzResourceAttr::Scopes),
             ) => {
                 for s in &authz.scopes {
                     if !rhs.existing_list_items.contains(s) {
@@ -215,7 +215,7 @@ pub(crate) fn complete_assign_rhs(
         attr_id,
         Some(
             AttrId::Realm(RealmAttr::Theme)
-                | AttrId::Theme(ThemeAttr::Login | ThemeAttr::Account | ThemeAttr::Email)
+                | AttrId::Themes(ThemeAttr::Login | ThemeAttr::Account | ThemeAttr::Email)
                 | AttrId::AccessGate(AccessGateAttr::AllGroup)
         )
     ) {
@@ -289,7 +289,7 @@ pub(crate) fn complete_assign_rhs(
                 Some(
                     AttrId::Idp(IdpAttr::FirstBrokerLoginFlow)
                         | AttrId::SamlIdp(SamlIdpAttr::FirstBrokerLoginFlow)
-                        | AttrId::FlowBinding(FlowBindingAttr::FirstBrokerLogin)
+                        | AttrId::FlowBindings(FlowBindingAttr::FirstBrokerLogin)
                 )
             ) {
                 out.simple(
@@ -327,7 +327,7 @@ pub(crate) fn complete_assign_rhs(
                         format!("var.{}", v.name),
                         CompletionItemKind::VARIABLE,
                         tier,
-                        Some(v.var_type.display_dsl()),
+                        Some(v.var_type.to_string()),
                         v.description.clone(),
                         None,
                         v.var_type.is_sensitive(),
@@ -537,10 +537,7 @@ fn complete_secret_values(
                     format!("var.{}.{cid}", v.name),
                     CompletionItemKind::VARIABLE,
                     0,
-                    Some(format!(
-                        "secret entry for `{cid}` in `{}`",
-                        v.var_type.display_dsl()
-                    )),
+                    Some(format!("secret entry for `{cid}` in `{}`", v.var_type)),
                     v.description.clone(),
                     None,
                     true,
@@ -563,7 +560,7 @@ fn complete_secret_values(
                 format!("var.{}.", v.name),
                 CompletionItemKind::VARIABLE,
                 1,
-                Some(v.var_type.display_dsl()),
+                Some(v.var_type.to_string()),
                 v.description.clone(),
             );
         }
@@ -606,7 +603,7 @@ fn complete_matching_vars_for_rhs(env: &CompletionEnv<'_>, ty: AttrType, out: &m
                 format!("var.{}", v.name),
                 CompletionItemKind::VARIABLE,
                 if exact { 0 } else { 1 },
-                Some(v.var_type.display_dsl()),
+                Some(v.var_type.to_string()),
                 v.description.clone(),
             );
         }

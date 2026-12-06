@@ -67,7 +67,7 @@ impl LowerCtx {
                         } else if matches!(tf_var.var_type, VarType::RawHcl { .. } | VarType::Any) {
                             HclExpr::Raw(p.as_dotted())
                         } else {
-                            let ty_name = tf_var.var_type.display_dsl();
+                            let ty_name = tf_var.var_type.to_string();
                             self.push_e105(
                                 format!(
                                     "cannot access key `.{key}` on `var.{vname}` of type `{ty_name}` (expected `map(...)` or `object(...)`)"
@@ -117,7 +117,7 @@ impl LowerCtx {
                                 VarType::List(_) | VarType::Any | VarType::RawHcl { .. }
                             )
                         {
-                            let ty_name = tf_var.var_type.display_dsl();
+                            let ty_name = tf_var.var_type.to_string();
                             self.push_e105(
                                 format!(
                                     "cannot index `var.{vname}` of type `{ty_name}` (expected `map(...)` or `list(...)`)"
@@ -458,7 +458,7 @@ impl LowerCtx {
                     "E105",
                     format!(
                         "`var.{vname}` has type `{}` — expected {expected_desc} for {context}",
-                        tf_var.var_type.display_dsl()
+                        tf_var.var_type
                     ),
                     span,
                 )

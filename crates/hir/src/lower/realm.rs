@@ -668,7 +668,7 @@ impl LowerCtx {
                                     "E105",
                                     format!(
                                         "`client_secrets` requires a `map(secret)` variable, but `var.{vname}` has type `{}`",
-                                        tf_var.var_type.display_dsl()
+                                        tf_var.var_type
                                     ),
                                     attr.value.span,
                                 )
