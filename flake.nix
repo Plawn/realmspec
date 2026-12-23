@@ -21,7 +21,7 @@
         let
           realmspec = pkgs.rustPlatform.buildRustPackage {
             pname = "realmspec";
-            version = "0.3.1";
+            version = "0.4.0";
             src = self;
 
             cargoLock = {
