@@ -193,6 +193,7 @@ impl LowerCtx {
                     store_token: draft.store_token,
                     sync_mode: draft.sync_mode,
                     first_broker_login_flow: draft.first_broker_login_flow,
+                    post_broker_login_flow: None,
                     pkce_enabled: draft.pkce_enabled,
                     pkce_method: draft.pkce_method,
                     allow_admin_role_mapping,
@@ -486,6 +487,7 @@ impl LowerCtx {
             sync_mode: SyncMode::Import,
             trust_email: false,
             first_broker_login_flow: None,
+            post_broker_login_flow: None,
             hcl_blocks: Vec::new(),
             span: decl.span,
         };

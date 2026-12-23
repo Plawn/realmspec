@@ -951,3 +951,39 @@ realm "spoke" {
         )
     );
 }
+
+#[test]
+fn access_gate_is_wired_to_every_idp_of_the_realm() {
+    let src = r#"
+var idp_secret: secret
+var enforced: bool = false
+extern idp corp : oidc {
+  issuer    = "https://sso.acme.example"
+  client_id = "apps"
+  secret    = var.idp_secret
+}
+extern idp legacy : saml {
+  entity_id = "https://saml.acme.example"
+  sso_url   = "https://saml.acme.example/sso"
+}
+realm "hub" {
+  client "wiki" : spa { redirect = ["https://wiki.acme.example/callback"] }
+  access_gate {
+    enforced = var.enforced
+    gate client.wiki as "wiki"
+  }
+  idp from extern.idp.corp {}
+  idp from extern.idp.legacy {}
+}
+"#;
+    let parsed = parse_source(FileId(0), src);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let lowered = lower(&[parsed.ast]);
+    assert!(!lowered.diagnostics.has_errors());
+
+    let hub_tf = &emit(&lowered.program).files["hub.gen.tf"];
+    let binding = "post_broker_login_flow_alias = keycloak_authentication_flow.hub__flow__post_broker_gate.alias";
+    assert_eq!(hub_tf.matches(binding).count(), 2);
+    assert!(hub_tf.contains("requirement = var.enforced ? \"CONDITIONAL\" : \"DISABLED\""));
+    assert!(hub_tf.contains("client_scope = \"gate-wiki\""));
+}

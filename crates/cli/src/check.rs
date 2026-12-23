@@ -6,7 +6,7 @@ use realmspec_source::{DIAGNOSTIC_CODES, Severity};
 use serde::Serialize;
 use url::Url;
 
-use crate::{load_and_compile, print_diagnostics, print_json};
+use crate::{ConfineArgs, load_and_compile, print_diagnostics, print_json};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub(crate) enum OutputFormat {
@@ -189,10 +189,11 @@ pub(crate) fn cmd_check(
     input: &Path,
     deny_warnings: bool,
     allow: &[String],
+    confine: &ConfineArgs,
     format: OutputFormat,
     use_color: bool,
 ) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(input, allow) {
+    let (db, _asts, program, diags) = match load_and_compile(input, allow, confine) {
         Ok(res) => res,
         Err(msg) => {
             match format {

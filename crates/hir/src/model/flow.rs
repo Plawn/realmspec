@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use realmspec_source::Span;
-use realmspec_syntax::ast::Requirement;
+pub use realmspec_syntax::ast::Requirement;
 
 use crate::ids::{ClientId, FlowAlias, RoleName};
+use crate::model::HclExpr;
 
 #[derive(Debug, Clone)]
 pub struct Flow {
@@ -18,6 +19,8 @@ pub enum HirFlowStep {
     Subflow {
         requirement: Requirement,
         alias: String,
+        /// When set, the subflow is `DISABLED` unless this expression is true.
+        condition: Option<HclExpr>,
         steps: Vec<HirFlowStep>,
     },
     Execution {

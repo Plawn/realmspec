@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::ValueEnum;
 use realmspec_codegen_hcl::emit;
 
-use crate::{load_and_compile, print_diagnostics};
+use crate::{ConfineArgs, load_and_compile, print_diagnostics};
 
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum VerifyEngine {
@@ -22,6 +22,7 @@ pub struct VerifyOptions<'a> {
     pub engine: VerifyEngine,
     pub deny_warnings: bool,
     pub allow: &'a [String],
+    pub confine: &'a ConfineArgs,
     pub no_init: bool,
     pub skip_if_missing: bool,
     pub keep_dir: Option<&'a Path>,
@@ -42,7 +43,7 @@ impl Drop for TempDirGuard {
 }
 
 pub fn cmd_verify(opts: VerifyOptions<'_>) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(opts.input, opts.allow) {
+    let (db, _asts, program, diags) = match load_and_compile(opts.input, opts.allow, opts.confine) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");

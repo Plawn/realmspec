@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use realmspec_codegen_hcl::emit;
 
-use crate::{load_and_compile, print_diagnostics};
+use crate::{ConfineArgs, load_and_compile, print_diagnostics};
 
 pub(crate) fn cmd_build(
     input: &Path,
@@ -12,9 +12,10 @@ pub(crate) fn cmd_build(
     clean: bool,
     dry_run: bool,
     allow: &[String],
+    confine: &ConfineArgs,
     use_color: bool,
 ) -> ExitCode {
-    let (db, _asts, program, diags) = match load_and_compile(input, allow) {
+    let (db, _asts, program, diags) = match load_and_compile(input, allow, confine) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");

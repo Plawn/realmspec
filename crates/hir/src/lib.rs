@@ -8,5 +8,5 @@ pub mod model;
 
 pub use attrs::{AttrId, AttrSpec, AttrType, BlockKind, ClientArchetype};
 pub use ids::*;
-pub use lower::{LowerResult, lower};
+pub use lower::{LowerResult, lower, lower_confined};
 pub use model::*;

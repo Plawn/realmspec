@@ -188,6 +188,12 @@ pub const DIAGNOSTIC_CODES: &[DiagnosticSpec] = &[
         severity: Severity::Error,
         summary: "Two distinct declarations sanitize to the same OpenTofu resource address",
     },
+    // ── Confined policy errors (E4xx) ───────────────────────────────────────
+    DiagnosticSpec {
+        code: "E401",
+        severity: Severity::Error,
+        summary: "Construct not allowed in a confined policy (`--confine`)",
+    },
     // ── Warnings (W1xx–W4xx) ────────────────────────────────────────────────
     DiagnosticSpec {
         code: "W101",

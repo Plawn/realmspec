@@ -112,10 +112,11 @@ This emits `providers.gen.tf`, `variables.gen.tf`, and one `<realm>.gen.tf` file
 |---|---|
 | **Realms & reuse** | `template realm`, compile-time `let` bindings, strongly-typed `var` (`secret`, `url`, `email`, `map(secret)`), realm `client_secrets`, `tokens` (`5m`, `14d`, `60d`), `themes`, `roles` (incl. `composite`), nested `group`, `default_roles`, `default_groups`, auto `builtin.<client>.<role>` data lookups |
 | **Clients & scopes** | Archetypes (`web`, `spa`, `service`, `broker`, `saml`), `template client`, `+=`/`-=` inheritance, auto `web_origins`, typed bare scope symbols, `client_scope`, `extern scope` / `extern claim`, full OIDC mappers (`realm_roles`, `client_roles`, `groups`, `user_attribute`, `user_property`, `hardcoded`, `audience`), `service_account_roles`, `scope_mappings`, typed `authorization` (UMA `resource.*` / `policy.*`) |
-| **Flows & gating** | Tree-structured `flow`, parameterized `template flow`, typed `idp.<alias>` redirector refs, `flow_bindings`, `required_action`, `access_gate` |
+| **Flows & gating** | Tree-structured `flow`, parameterized `template flow`, typed `idp.<alias>` redirector refs, `flow_bindings`, `required_action`, `access_gate` (also enforced after an IdP login) |
 | **Federation & directory** | Intra-instance `idp from realm.<src>` (auto broker client + secret + 6 OIDC URLs + `I204`), reusable `extern idp <name> : <kind>` contracts (`idp from extern.idp.<name>`, `oidc`, `keycloak_oidc`, `github`, `google`, `gitlab`, `microsoft`, `saml`), `ldap` (`map_attr`, `sync_groups`), `organization`, declarative `user` |
 | **Security & ops** | `smtp` (+ `W205`), `password_policy`, `otp_policy`, `brute_force`, `webauthn`, `webauthn_passwordless`, `events`, `user_profile`, `localization` |
 | **State & escape hatches** | Native `moved {}` & `import {}`, balanced-brace `hcl { ... }` & `hcl_resource { ... }` |
+| **Untrusted policies** | `--confine <realm> --platform <path>` limits the input to the inside of one realm (`E401`) |
 | **Tooling** | `realmspec fmt`, `realmspec check [--format json|sarif] [--allow ...]`, `realmspec verify`, `realmspec doc`, `realmspec schema`, `realmspec inspect`, `realmspec lsp` (LSP 3.17 + semantic tokens + quick fixes + rename), VS Code extension (`editors/vscode`) |
 
 ---

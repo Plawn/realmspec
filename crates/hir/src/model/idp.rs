@@ -3,7 +3,7 @@ use std::fmt;
 
 use realmspec_source::Span;
 
-use crate::ids::{ClientId, GroupPath, IdpAlias, RealmName, RoleName};
+use crate::ids::{ClientId, FlowAlias, GroupPath, IdpAlias, RealmName, RoleName};
 use crate::model::HclExpr;
 
 #[derive(Debug, Clone)]
@@ -134,6 +134,8 @@ pub struct Idp {
     pub store_token: bool,
     pub sync_mode: SyncMode,
     pub first_broker_login_flow: Option<String>,
+    /// Flow enforcing the realm's `access_gate` once this IdP has authenticated the user.
+    pub post_broker_login_flow: Option<FlowAlias>,
     pub pkce_enabled: bool,
     pub pkce_method: Option<String>,
     pub allow_admin_role_mapping: bool,
@@ -178,6 +180,8 @@ pub struct SamlIdp {
     pub sync_mode: SyncMode,
     pub trust_email: bool,
     pub first_broker_login_flow: Option<String>,
+    /// Flow enforcing the realm's `access_gate` once this IdP has authenticated the user.
+    pub post_broker_login_flow: Option<FlowAlias>,
     pub hcl_blocks: Vec<String>,
     pub span: Span,
 }

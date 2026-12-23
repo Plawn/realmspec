@@ -1,9 +1,11 @@
 mod client;
 mod collisions;
+mod confine;
 mod directory;
 mod expr;
 mod externs;
 mod flow;
+mod gate;
 mod idp;
 mod lets;
 mod lints;
@@ -25,7 +27,9 @@ use crate::attrs::{
 use crate::ids::*;
 use crate::model::*;
 
+pub use confine::lower_confined;
 use expr::{extract_group_path_from_ref, interpolate};
+use gate::AccessGate;
 
 pub struct LowerResult {
     pub program: Program,
@@ -38,7 +42,7 @@ pub fn lower(files: &[FileAst]) -> LowerResult {
     ctx.collect_globals(&expanded);
     ctx.lower_realms(&expanded);
     ctx.lower_cross_realm_idps(&expanded);
-    ctx.lower_access_gates(&expanded);
+    ctx.lower_access_gates();
     ctx.resolve_pending_flow_idp_refs();
     ctx.lower_top_raw_hcl(&expanded);
     ctx.validate_program();
@@ -80,6 +84,8 @@ pub(super) struct LowerCtx {
     pub(super) pending_user_groups: Vec<(RealmName, String, Spanned<Expr>)>,
     /// Deferred authz role policy roles: `(realm, client_id, policy_idx, role_expr)`.
     pub(super) pending_authz_policy_roles: Vec<(RealmName, ClientId, usize, Spanned<Expr>)>,
+    /// Access gates declared with their realm, completed once IdPs and broker clients exist.
+    pending_access_gates: Vec<AccessGate>,
     /// Deferred flow authenticator IdP references (`idp.<alias>`) verified after IdPs are lowered.
     pub(super) pending_flow_idp_refs: Vec<(RealmName, Spanned<String>)>,
 }

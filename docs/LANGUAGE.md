@@ -17,6 +17,8 @@ realmspec verify <path> --deny-warnings   # Compile to temp dir + run `tofu init
 realmspec build <path> -o <out> --clean   # Emit deterministic `*.gen.tf` files
 ```
 
+`check`, `verify` and `build` accept `--confine <realm> [--platform <path>]...`: the input is then an untrusted policy that may only describe the inside of that realm, on top of trusted platform files. No `var`, `provider`, `extern idp`, raw HCL, `moved`/`import`, function call, other realm, `broker` client, `smtp`, `ldap`, IdP endpoint or secret, nor `builtin.realm-management.*` role (`E401`).
+
 Key properties of RealmSpec:
 - **Multi-file workspace**: Passing a directory compiles all `*.realm` files recursively in sorted order into a single shared namespace (templates, `extern` symbols, `var.*`, and cross-realm `realm.<name>` references work across files without explicit imports).
 - **One file per realm**: `realmspec build` emits `providers.gen.tf`, `variables.gen.tf`, `<realm>.gen.tf` (one per realm), plus `migrations.gen.tf` and `raw.gen.tf` when top-level `moved`/`import`/`hcl` blocks are present.
@@ -370,7 +372,10 @@ realm "gated" {
 1. Client role `client.<id>.role.access`,
 2. Group `<group_prefix>/<app>` holding `client.<id>.role.access` (and adds it to `<group_prefix>/<all_group>`, or skips both groups when `{ grouped = false }`; set `all_group = none` to skip only `<group_prefix>/<all_group>`),
 3. Authentication flow `gated-<app>` instantiated from `flow_template(client.<id>.role.access, label)`,
-4. Binds the client's `browser_flow` to that flow (conditionally via `enforced`, or always if `{ always = true }`).
+4. Binds the client's `browser_flow` to that flow (conditionally via `enforced`, or always if `{ always = true }`),
+5. When the realm has an `idp`: flow `post-broker-gate`, set as post-login flow on every IdP, and a `gate-<app>` client scope on each gated client. Keycloak skips the browser flow after an IdP login, so the gate is enforced there too.
+
+These groups and roles are referenceable: `group.apps.grafana` in `user` / `map`, `client.grafana.access` in `roles`.
 
 ---
 
@@ -660,6 +665,7 @@ realm "demo" {
 | `E205` | error | `audience = client.<id>` references an unknown client |
 | `E206` | error | Unknown OIDC scope (not built-in, `client_scope`, or `extern scope`) |
 | `E207` | error | Cyclic composite role inheritance |
+| `E401` | error | Construct not allowed in a confined policy (`--confine <realm>`) |
 | `W101` | warning | Unknown attribute in a block (includes Levenshtein "did you mean ...?" hint) |
 | `W102` | warning | Unknown protocol mapper flag or option |
 | `W202` | warning | Public (`: spa`) client defines a `secret` — remove `secret` or switch to `: web` |

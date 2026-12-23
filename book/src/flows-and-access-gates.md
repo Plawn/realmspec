@@ -151,3 +151,6 @@ For `gate client.grafana as "grafana"`, RealmSpec emits:
 5. **Client browser flow binding**: sets `authentication_flow_binding_overrides.browser_id` on `client.grafana`:
    - Controlled by `enforced` (e.g. `var.access_gate_enforced ? flow.id : null` so you can populate `apps/*` groups *before* flipping enforcement on!),
    - Or unconditionally attached when `{ always = true }` is set.
+6. **IdP login gate** (only when the realm has an `idp`): Keycloak skips the client's browser flow for a login coming back from an identity provider. RealmSpec therefore also generates a `post-broker-gate` flow, sets it as `post_broker_login_flow_alias` on every IdP of the realm, and marks each gated client with a `gate-<app>` default client scope. `enforced` and `always` apply to it as well.
+
+The generated groups and roles can be referenced like declared ones: `user "carol" { groups = [group.apps.grafana] }`, `map extern.idp.partner.group.ops -> group.apps.grafana`, `roles = [client.grafana.access]`.

@@ -41,6 +41,7 @@ fn emit_flow_steps(
             HirFlowStep::Subflow {
                 requirement,
                 alias,
+                condition,
                 steps: children,
             } => {
                 let sf_addr = tf_ident(&[flow_addr_prefix, "sf", &step_num.to_string()]);
@@ -48,7 +49,18 @@ fn emit_flow_steps(
                     w.attr_raw("realm_id", realm_id_ref);
                     w.attr_raw("parent_flow_alias", parent_alias_ref);
                     w.attr_str("alias", alias);
-                    w.attr_str("requirement", requirement.as_keycloak_str());
+                    match condition {
+                        Some(cond) => w.attr_raw(
+                            "requirement",
+                            &format!(
+                                "{} ? \"{}\" : \"{}\"",
+                                format_hcl_expr(cond),
+                                requirement.as_keycloak_str(),
+                                Requirement::Disabled.as_keycloak_str()
+                            ),
+                        ),
+                        None => w.attr_str("requirement", requirement.as_keycloak_str()),
+                    }
                     w.attr_int("priority", priority);
                 });
 

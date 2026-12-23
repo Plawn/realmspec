@@ -137,6 +137,9 @@ impl LowerCtx {
             if let Some(flow) = &idp.first_broker_login_flow {
                 used_flows.insert(flow.as_str());
             }
+            if let Some(flow) = &idp.post_broker_login_flow {
+                used_flows.insert(flow.as_str());
+            }
             if let HirIdpOrigin::ExternalIssuer { client_secret, .. }
             | HirIdpOrigin::Social { client_secret, .. } = &idp.origin
             {
@@ -151,6 +154,9 @@ impl LowerCtx {
 
         for saml_idp in realm.saml_idps.values() {
             if let Some(flow) = &saml_idp.first_broker_login_flow {
+                used_flows.insert(flow.as_str());
+            }
+            if let Some(flow) = &saml_idp.post_broker_login_flow {
                 used_flows.insert(flow.as_str());
             }
         }

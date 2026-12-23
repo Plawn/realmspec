@@ -97,6 +97,7 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
             "first_broker_login_flow_alias",
             idp.first_broker_login_flow.as_deref(),
         );
+        emit_post_broker_login_flow(w, realm_name, idp.post_broker_login_flow.as_ref());
         if idp.allow_admin_role_mapping {
             w.attr_bool("allow_admin_role_mapping", true);
         }
@@ -174,6 +175,16 @@ pub(crate) fn emit_idp(w: &mut HclWriter, realm_name: &str, realm_id_ref: &str, 
     }
 }
 
+fn emit_post_broker_login_flow(w: &mut HclWriter, realm_name: &str, flow: Option<&FlowAlias>) {
+    if let Some(alias) = flow {
+        let f_addr = flow_addr(realm_name, alias);
+        w.attr_raw(
+            "post_broker_login_flow_alias",
+            &format!("keycloak_authentication_flow.{f_addr}.alias"),
+        );
+    }
+}
+
 fn emit_oidc_endpoints(w: &mut HclWriter, issuer: &str, is_template: bool) {
     let emit = |w: &mut HclWriter, key: &str, val: &str| {
         if is_template {
@@ -239,6 +250,7 @@ pub(crate) fn emit_saml_idp(
             "first_broker_login_flow_alias",
             idp.first_broker_login_flow.as_deref(),
         );
+        emit_post_broker_login_flow(w, realm_name, idp.post_broker_login_flow.as_ref());
         w.hcl_snippets(&idp.hcl_blocks);
     });
 }

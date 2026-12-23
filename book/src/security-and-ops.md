@@ -136,3 +136,20 @@ realm "core" {
   }
 }
 ```
+
+---
+
+## Confined Policies (`--confine`)
+
+When someone you do not fully trust (a team, a tenant, an AI agent) writes the policy of *one* realm, compile it confined:
+
+```bash
+realmspec build policy.realm -o out/ --confine team-a --platform platform.realm
+```
+
+- `--platform` files are trusted and unrestricted. They hold the `provider`, the `var` declarations, the `extern idp` contracts **with their `client_id` and `secret`**, and a `template realm` for SMTP and hardening.
+- The input is untrusted: it may only describe the inside of realm `team-a` (roles, groups, users, clients, scopes, flows, `access_gate`, group mappings from a platform IdP). Anything else is an [`E401`](diagnostics.md#e401) error, and errors cannot be suppressed.
+
+On an `idp` block, a confined policy sets only `display_name`, `enabled`, `sync` and `map`: overriding the endpoint would send the platform's secret to another server. `builtin.realm-management.*` roles are refused because their holder could rewrite the realm through the Keycloak API.
+
+The same check is available to Rust programs as `realmspec_hir::lower_confined(platform, policy, realm)`.

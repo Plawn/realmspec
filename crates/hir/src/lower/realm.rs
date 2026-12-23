@@ -15,6 +15,9 @@ impl LowerCtx {
                 }
             }
         }
+        // Gate groups and roles exist before any reference to them is resolved.
+        self.declare_access_gates(files);
+
         // Resolve deferred group roles & client flow bindings
         let pending_roles = std::mem::take(&mut self.pending_group_roles);
         for (realm_name, group_path, role_expr) in pending_roles {

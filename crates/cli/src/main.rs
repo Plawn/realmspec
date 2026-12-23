@@ -8,8 +8,8 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
-use realmspec_hir::{Program, lower};
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use realmspec_hir::{Program, RealmName, lower, lower_confined};
 use realmspec_source::{
     DiagnosticBag, SourceDb, collect_realm_files, filter_diagnostics, render_diagnostic,
 };
@@ -31,6 +31,18 @@ struct Cli {
 
     #[command(subcommand)]
     command: Command,
+}
+
+/// Compile `input` as an untrusted policy limited to one realm.
+#[derive(Debug, Default, Args)]
+pub(crate) struct ConfineArgs {
+    /// Treat `input` as an untrusted policy that may only describe the inside of this realm (`E401`)
+    #[arg(long, value_name = "REALM")]
+    confine: Option<String>,
+
+    /// Trusted `.realm` file or directory the confined policy builds on (repeatable)
+    #[arg(long, value_name = "PATH", requires = "confine")]
+    platform: Vec<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -55,6 +67,9 @@ enum Command {
         /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
         #[arg(long, value_delimiter = ',')]
         allow: Vec<String>,
+
+        #[command(flatten)]
+        confine: ConfineArgs,
     },
 
     /// Parse, resolve, and run static Keycloak lints without writing any files.
@@ -69,6 +84,9 @@ enum Command {
         /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
         #[arg(long, value_delimiter = ',')]
         allow: Vec<String>,
+
+        #[command(flatten)]
+        confine: ConfineArgs,
 
         /// Output format (`text` for terminal, `json` for CI/LLMs, `sarif` for SARIF 2.1.0 / GitHub Code Scanning)
         #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
@@ -91,6 +109,9 @@ enum Command {
         /// Suppress specific warning/info codes (comma-separated or repeated, e.g. `--allow W303,W305`)
         #[arg(long, value_delimiter = ',')]
         allow: Vec<String>,
+
+        #[command(flatten)]
+        confine: ConfineArgs,
 
         /// Skip `<engine> init -backend=false` (useful with `--keep-dir` already initialized)
         #[arg(long)]
@@ -167,18 +188,21 @@ fn main() -> ExitCode {
             clean,
             dry_run,
             allow,
-        } => cmd_build(&input, &out, clean, dry_run, &allow, use_color),
+            confine,
+        } => cmd_build(&input, &out, clean, dry_run, &allow, &confine, use_color),
         Command::Check {
             input,
             deny_warnings,
             allow,
+            confine,
             format,
-        } => cmd_check(&input, deny_warnings, &allow, format, use_color),
+        } => cmd_check(&input, deny_warnings, &allow, &confine, format, use_color),
         Command::Verify {
             input,
             engine,
             deny_warnings,
             allow,
+            confine,
             no_init,
             skip_if_missing,
             keep_dir,
@@ -187,6 +211,7 @@ fn main() -> ExitCode {
             engine,
             deny_warnings,
             allow: &allow,
+            confine: &confine,
             no_init,
             skip_if_missing,
             keep_dir: keep_dir.as_deref(),
@@ -230,30 +255,47 @@ pub(crate) fn print_json<T: Serialize>(value: &T) {
     }
 }
 
-pub(crate) fn load_and_compile(
-    input: &Path,
-    cli_allow: &[String],
-) -> Result<(SourceDb, Vec<FileAst>, Program, DiagnosticBag), String> {
-    let paths = collect_realm_files(input)?;
+fn parse_path(
+    path: &Path,
+    db: &mut SourceDb,
+    diags: &mut DiagnosticBag,
+) -> Result<Vec<FileAst>, String> {
+    let paths = collect_realm_files(path)?;
     if paths.is_empty() {
-        return Err(format!("no `.realm` files found in {}", input.display()));
+        return Err(format!("no `.realm` files found in {}", path.display()));
     }
-
-    let mut db = SourceDb::new();
     let mut asts = Vec::with_capacity(paths.len());
-    let mut diags = DiagnosticBag::new();
-
     for path in paths {
         let text = fs::read_to_string(&path)
             .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
         let file_id = db.add_file(&path, text);
-        if let Some(parsed) = parse_file(&db, file_id) {
+        if let Some(parsed) = parse_file(db, file_id) {
             diags.extend(parsed.diagnostics);
             asts.push(parsed.ast);
         }
     }
+    Ok(asts)
+}
 
-    let lowered = lower(&asts);
+pub(crate) fn load_and_compile(
+    input: &Path,
+    cli_allow: &[String],
+    confine: &ConfineArgs,
+) -> Result<(SourceDb, Vec<FileAst>, Program, DiagnosticBag), String> {
+    let mut db = SourceDb::new();
+    let mut diags = DiagnosticBag::new();
+    let asts = parse_path(input, &mut db, &mut diags)?;
+
+    let lowered = match &confine.confine {
+        Some(realm) => {
+            let mut platform = Vec::new();
+            for path in &confine.platform {
+                platform.extend(parse_path(path, &mut db, &mut diags)?);
+            }
+            lower_confined(&platform, &asts, &RealmName::from(realm.clone()))
+        }
+        None => lower(&asts),
+    };
     diags.extend(lowered.diagnostics.items().iter().cloned());
     let diags = filter_diagnostics(&db, diags, cli_allow);
 
@@ -314,7 +356,7 @@ fn cmd_fmt(input: &Path, check: bool) -> ExitCode {
 }
 
 fn cmd_inspect(stage: InspectStage, input: &Path, use_color: bool) -> ExitCode {
-    let (db, asts, program, diags) = match load_and_compile(input, &[]) {
+    let (db, asts, program, diags) = match load_and_compile(input, &[], &ConfineArgs::default()) {
         Ok(res) => res,
         Err(msg) => {
             eprintln!("error: {msg}");
